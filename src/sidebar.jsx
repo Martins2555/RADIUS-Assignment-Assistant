@@ -152,7 +152,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
   return (
     <>
       <div onClick={onClose} style={styles.sidebarOverlay} />
-      <div style={{ ...styles.sidebarPanel, backgroundColor: c.surface, borderColor: c.border }}>
+      <div style={{ ...styles.sidebarPanel, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
             <Logo small />
@@ -265,7 +265,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
       {rowMenu && (
         <>
           <div onClick={() => setRowMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 65 }} />
-          <div style={{ ...styles.attachMenu, position: 'fixed', top: menuTop, left: menuLeft, zIndex: 70, backgroundColor: c.bg, borderColor: c.border }}>
+          <div style={{ ...styles.attachMenu, position: 'fixed', top: menuTop, left: menuLeft, zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
             <button
               type="button"
               style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}

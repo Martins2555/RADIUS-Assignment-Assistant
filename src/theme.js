@@ -43,8 +43,8 @@ export const SUBJECTS = [
 ]
 
 export const modeBase = {
-  dark: { bg: '#0a0c12', surface: '#121622', surfaceAlt: '#1a2030', border: '#262d42', text: '#eef1f8', subtext: '#8f98ae' },
-  light: { bg: '#f3f5fa', surface: '#ffffff', surfaceAlt: '#eaeef6', border: '#dde2ee', text: '#0f1320', subtext: '#586179' },
+  dark: { bg: '#06070a', surface: '#101217', surfaceAlt: '#181b22', border: 'rgba(255, 255, 255, 0.09)', text: '#f2f4f8', subtext: '#8a919e' },
+  light: { bg: '#f2f2f7', surface: '#ffffff', surfaceAlt: '#ebebf0', border: 'rgba(60, 60, 67, 0.14)', text: '#0b0c10', subtext: '#6b6f7a' },
 }
 
 export function hexToRgba(hex, alpha) {
@@ -63,10 +63,16 @@ export function getPalette(theme, accentColor) {
     accent: a1,
     accent2: a2,
     accentGrad: `linear-gradient(135deg, ${a1}, ${a2})`,
+    glass: light ? 'rgba(255, 255, 255, 0.66)' : 'rgba(16, 18, 24, 0.60)',
+    glassStrong: light ? 'rgba(255, 255, 255, 0.90)' : 'rgba(12, 14, 19, 0.86)',
+    glassBorder: light ? 'rgba(60, 60, 67, 0.12)' : 'rgba(255, 255, 255, 0.10)',
+    fill: light ? 'rgba(60, 60, 67, 0.07)' : 'rgba(255, 255, 255, 0.06)',
+    bgFade0: hexToRgba(base.bg, 0),
+    bgFade1: hexToRgba(base.bg, 0.92),
     warn: light ? '#b45309' : '#fbbf24', // friendly amber for error messages
     accentText: light ? ac.onLight : ac.onDark,
     accentSoft: hexToRgba(a1, light ? 0.16 : 0.22),
     accentGlow: hexToRgba(a1, light ? 0.28 : 0.34),
-    bgGlow: `radial-gradient(900px 480px at 100% -5%, ${hexToRgba(a1, light ? 0.1 : 0.13)}, transparent 62%), radial-gradient(700px 420px at -10% 105%, ${hexToRgba(a2, light ? 0.07 : 0.09)}, transparent 62%)`,
+    bgGlow: `radial-gradient(900px 480px at 100% -5%, ${hexToRgba(a1, light ? 0.08 : 0.10)}, transparent 62%), radial-gradient(700px 420px at -10% 105%, ${hexToRgba(a2, light ? 0.05 : 0.07)}, transparent 62%)`,
   }
 }

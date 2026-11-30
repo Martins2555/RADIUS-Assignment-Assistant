@@ -1,16 +1,14 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react'
 import { supabase } from './supabaseClient'
 import ReactMarkdown from 'react-markdown'
 import remarkMath from 'remark-math'
 import remarkGfm from 'remark-gfm'
 import rehypeKatex from 'rehype-katex'
-import { renderToStaticMarkup } from 'react-dom/server'
 import 'katex/dist/katex.min.css'
 import { diagramComponents, stripDiagrams } from './DiagramBlock.jsx'
 import { getPalette } from './theme.js'
 import { MicIcon, MenuIcon, NewChatIcon, PlusIcon, PhotosIcon, FileAttachIcon, CameraIcon, SendIcon, StopIcon, ReplyIcon } from './icons.jsx'
 import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows } from './helpers.js'
-import { AboutScreen, SettingsScreen } from './settings.jsx'
 import { ActionBar, LibraryScreen, ProjectHome, QuizOverlay, TempCards } from './study.jsx'
 import { styles } from './styles.js'
 import { Sidebar } from './sidebar.jsx'
@@ -20,6 +18,10 @@ import { HOURLY_LIMIT, TOOLS, TOOL_INFO, TOOL_PLACEHOLDERS } from './constants.j
 import { Cube3D } from './visuals.jsx'
 import { GyroHero, LaunchSplash, SignInOverlay } from './motion.jsx'
 import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.jsx'
+
+// Settings and About are only opened occasionally, so they load on demand.
+const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
+const AboutScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.AboutScreen })))
 
 const SPLASH_MS = 2600
 
@@ -57,6 +59,12 @@ function Dashboard({ session }) {
     root.setProperty('--accent-soft', pal.accentSoft)
     root.setProperty('--bg-glow', pal.bgGlow)
     root.setProperty('--text', pal.text)
+    root.setProperty('--glass-a', pal.glass)
+    root.setProperty('--glass-strong-a', pal.glassStrong)
+    root.setProperty('--glass-border', pal.glassBorder)
+    root.setProperty('--fill', pal.fill)
+    root.setProperty('--bg-fade0', pal.bgFade0)
+    root.setProperty('--bg-fade1', pal.bgFade1)
     root.setProperty('color-scheme', theme === 'light' ? 'light' : 'dark')
   }, [theme, accentColor])
   const [mode, setMode] = useState('calculative')
@@ -112,6 +120,45 @@ function Dashboard({ session }) {
   activeProjectRef.current = activeProject
   conversationsRef.current = conversations
   const messagesEndRef = useRef(null)
+  const topBarRef = useRef(null)
+  const bottomBarRef = useRef(null)
+  // Stable handlers for message bubbles (they read the latest functions through a ref),
+  // so memoised bubbles are not re-rendered just because this component re-rendered.
+  const handlersRef = useRef({})
+  const bubbleHandlers = useMemo(() => ({
+    onSaveLibrary: (...a) => handlersRef.current.save(...a),
+    onLongPress: (x, y, msg) => handlersRef.current.longPress(x, y, msg),
+    onCopy: (...a) => handlersRef.current.copy(...a),
+    onShare: (...a) => handlersRef.current.share(...a),
+    onExportPdf: (...a) => handlersRef.current.pdf(...a),
+    onFeedback: (...a) => handlersRef.current.feedback(...a),
+    onReply: (...a) => handlersRef.current.reply(...a),
+  }), [])
+  handlersRef.current = {
+    save: handleSaveMessage,
+    longPress: (x, y, msg) => setLongPressMenu({ x, y, ...msg }),
+    copy: handleCopyText,
+    share: handleShareText,
+    pdf: handleExportPdf,
+    feedback: handleSetFeedback,
+    reply: startReply,
+  }
+  // The glass top bar and input area float over the chat, so the chat needs to know how tall they are.
+  useEffect(() => {
+    const t = topBarRef.current
+    const b = bottomBarRef.current
+    if (!t || !b || typeof ResizeObserver === 'undefined') return
+    const root = document.documentElement.style
+    const measure = () => {
+      root.setProperty('--bar-t', t.offsetHeight + 'px')
+      root.setProperty('--bar-b', b.offsetHeight + 'px')
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(t)
+    ro.observe(b)
+    return () => ro.disconnect()
+  }, [view])
   const textAreaRef = useRef(null)
   const photosInputRef = useRef(null)
   const filesInputRef = useRef(null)
@@ -183,7 +230,9 @@ function Dashboard({ session }) {
   }, [accentColor])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth' })
+    // One scroll per screen frame, however many chunks arrived
+    const id = requestAnimationFrame(() => messagesEndRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth' }))
+    return () => cancelAnimationFrame(id)
   }, [messages, loading, streaming])
 
   useEffect(() => {
@@ -220,8 +269,9 @@ function Dashboard({ session }) {
 
   // Opens the phone's print sheet with only this reply on the page. Choose
   // "Save as PDF" there. Done in a hidden iframe so no popup blocker applies.
-  function handleExportPdf(text) {
+  async function handleExportPdf(text) {
     try {
+      const { renderToStaticMarkup } = await import('react-dom/server')
       const html = renderToStaticMarkup(
         <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]} rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]} components={diagramComponents(getPalette('light', accentColor), true)}>{text || ''}</ReactMarkdown>
       )
@@ -1478,20 +1528,21 @@ function Dashboard({ session }) {
   }
 
   if (view === 'about') {
-    return <AboutScreen theme={theme} accentColor={accentColor} onBack={() => setView('main')} />
+    return <Suspense fallback={null}><AboutScreen theme={theme} accentColor={accentColor} onBack={() => setView('main')} /></Suspense>
   }
 
   if (view === 'library') {
     return (
       <>
         <LibraryScreen theme={theme} accentColor={accentColor} projects={projects} onBack={() => setView('main')} onToast={showToast} />
-        {toast && <div style={{ position: 'fixed', left: '50%', bottom: '1.6rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: c.surface, border: `1px solid ${c.border}`, color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>{toast}</div>}
+        {toast && <div style={{ position: 'fixed', left: '50%', bottom: '1.6rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', border: '1px solid var(--glass-border)', color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>{toast}</div>}
       </>
     )
   }
 
   if (view === 'settings') {
     return (
+      <Suspense fallback={null}>
       <SettingsScreen
         session={session}
         theme={theme}
@@ -1509,6 +1560,7 @@ function Dashboard({ session }) {
         onDeleteAccount={handleDeleteAccount}
         onBack={() => setView('main')}
       />
+      </Suspense>
     )
   }
 
@@ -1563,6 +1615,7 @@ function Dashboard({ session }) {
         />
       )}
 
+      <div ref={topBarRef} className="radius-glass-top">
       <div style={styles.topBar}>
         <button onClick={() => setSidebarOpen(true)} style={styles.iconBtn}><MenuIcon color={c.text} /></button>
         {tool === 'chat' ? (
@@ -1583,8 +1636,10 @@ function Dashboard({ session }) {
         placeholder="Subject (optional, e.g. Physics)"
         value={subject}
         onChange={(e) => setSubject(e.target.value)}
-        style={{ ...styles.subjectInput, marginTop: '0.5rem', flexShrink: 0, backgroundColor: c.surface, borderColor: c.border, color: c.text }}
+        style={{ ...styles.subjectInput, marginTop: '0.3rem', flexShrink: 0, backgroundColor: 'var(--fill)', borderColor: 'var(--glass-border)', color: c.text }}
       />
+
+      </div>
 
       <div style={styles.messagesArea}>
         {tool === 'project' && activeProject && messages.length > 0 && (
@@ -1648,13 +1703,7 @@ function Dashboard({ session }) {
               accentColor={accentColor}
               feedback={m.feedback}
               defaultOpen={!!m.fresh}
-              onSaveLibrary={handleSaveMessage}
-              onLongPress={(x, y, msg) => setLongPressMenu({ x, y, ...msg })}
-              onCopy={handleCopyText}
-              onShare={handleShareText}
-              onExportPdf={handleExportPdf}
-              onFeedback={handleSetFeedback}
-              onReply={startReply}
+              {...bubbleHandlers}
             />
             {!loading && i === messages.length - 1 && m.role === 'assistant' && m.responseType === 'assignment' && ['chat', 'project', 'notes', 'pastq'].includes(tool) && (
               <ActionBar
@@ -1717,6 +1766,7 @@ function Dashboard({ session }) {
         <div ref={messagesEndRef} />
       </div>
 
+      <div ref={bottomBarRef} className="radius-glass-bottom">
       <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
         {TOOLS.map((t) => (
           <button
@@ -1845,12 +1895,12 @@ function Dashboard({ session }) {
       )}
 
       {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: '5.5rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: c.surface, border: `1px solid ${c.border}`, color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>
+        <div style={{ position: 'fixed', left: '50%', bottom: '5.5rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', border: '1px solid var(--glass-border)', color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>
           {toast}
         </div>
       )}
 
-      <form ref={formRef} onSubmit={handleSubmit} style={{ ...styles.bottomBar, backgroundColor: c.surface, borderColor: c.border }}>
+      <form ref={formRef} onSubmit={handleSubmit} style={styles.bottomBar}>
         <input ref={photosInputRef} type="file" accept="image/*" multiple onChange={handleFileChange} style={{ display: 'none' }} />
         <input ref={filesInputRef} type="file" accept="application/pdf,image/*" multiple onChange={handleFileChange} style={{ display: 'none' }} />
         <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFileChange} style={{ display: 'none' }} />
@@ -1862,7 +1912,7 @@ function Dashboard({ session }) {
             <PlusIcon color={c.text} />
           </button>
           {attachMenuOpen && (
-            <div style={{ ...styles.attachMenu, backgroundColor: c.surface, borderColor: c.border, minWidth: '190px', padding: '0.5rem' }}>
+            <div style={{ ...styles.attachMenu, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)', minWidth: '190px', padding: '0.5rem' }}>
               <button
                 type="button"
                 style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%' }}
@@ -1950,6 +2000,7 @@ function Dashboard({ session }) {
           </button>
         )}
       </form>
+      </div>
     </div>
   )
 }
@@ -1994,7 +2045,7 @@ function App() {
       document.head.appendChild(el)
     }
     addTag('link', { rel: 'manifest', href: '/manifest.webmanifest' }, 'link[rel="manifest"]')
-    addTag('meta', { name: 'theme-color', content: '#0a0c12' }, 'meta[name="theme-color"]')
+    addTag('meta', { name: 'theme-color', content: '#06070a' }, 'meta[name="theme-color"]')
     addTag('link', { rel: 'apple-touch-icon', href: '/logo.png' }, 'link[rel="apple-touch-icon"]')
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       navigator.serviceWorker.register('/sw.js').catch(() => {})

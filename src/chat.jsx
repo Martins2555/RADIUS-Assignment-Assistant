@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { getPalette } from './theme.js'
 import { BookmarkIcon, CopyIcon, DownloadIcon, PencilIcon, ReplyIcon, ShareIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons.jsx'
 import ReactMarkdown from 'react-markdown'
@@ -44,7 +44,7 @@ function SourceChips({ sources, c }) {
   )
 }
 
-export function MessageBubble({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onReply, onSaveLibrary }) {
+function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onReply, onSaveLibrary }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
@@ -89,7 +89,7 @@ export function MessageBubble({ id, role, content, theme, accentColor, feedback,
         style={{
           maxWidth: '85%',
           padding: '0.7rem 1rem',
-          borderRadius: isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
+          borderRadius: isUser ? '20px 20px 6px 20px' : '20px 20px 20px 6px',
           backgroundColor: isUser ? c.accent : c.surface,
           backgroundImage: isUser ? c.accentGrad : 'none',
           boxShadow: isUser ? `0 6px 16px ${c.accentSoft}` : '0 2px 10px rgba(0,0,0,0.12)',
@@ -244,7 +244,7 @@ export function LongPressMenu({ menu, onClose, theme, accentColor, onCopy, onEdi
   return (
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 65 }} />
-      <div style={{ ...styles.attachMenu, position: 'fixed', top, left, zIndex: 70, backgroundColor: c.surface, borderColor: c.border }}>
+      <div style={{ ...styles.attachMenu, position: 'fixed', top, left, zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
         <button
           type="button"
           style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
@@ -272,3 +272,7 @@ export function LongPressMenu({ menu, onClose, theme, accentColor, onCopy, onEdi
     </>
   )
 }
+
+// Bubbles only re-render when their own content changes, so a streaming reply no
+// longer re-parses the Markdown and maths of every earlier message on each frame.
+export const MessageBubble = memo(MessageBubbleImpl)

@@ -3,13 +3,28 @@
    --bg --text --accent --accent2 --accent-soft --bg-glow --warn */
 
 :root {
-  --bg: #0a0c12;
+  --bg: #06070a;
   --text: #eef1f8;
   --accent: #22c55e;
   --accent2: #16a34a;
   --accent-soft: rgba(34, 197, 94, 0.22);
   --warn: #fbbf24;
+  /* Glass layers (App.jsx overwrites the -a values to match dark / light) */
+  --glass-a: rgba(16, 18, 24, 0.60);
+  --glass-strong-a: rgba(12, 14, 19, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --fill: rgba(255, 255, 255, 0.06);
+  --bg-fade0: rgba(6, 7, 10, 0);
+  --bg-fade1: rgba(6, 7, 10, 0.92);
+  --glass: var(--glass-a);
+  --glass-strong: var(--glass-strong-a);
+  --blur: blur(24px) saturate(180%);
+  --blur-heavy: blur(34px) saturate(190%);
   color-scheme: dark;
+}
+/* Browsers without backdrop-filter get a solid-ish layer instead of nothing */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: var(--glass-strong-a); --blur: none; --blur-heavy: none; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -26,7 +41,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background-color: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior-y: none;
@@ -58,6 +73,7 @@ img { max-width: 100%; }
 
 /* ---- App shell ---------------------------------------------------------- */
 .radius-app-shell {
+  position: relative;
   height: 100vh;
   height: 100dvh;
   min-height: 0;
@@ -312,4 +328,41 @@ img { max-width: 100%; }
   .radius-entrance, .reply-bar { animation: none; }
   .r3d-ring, .r3d-dot, .r3d-core, .r3d-glow { animation: none; }
   .r3d-stage { transition: none; }
+}
+
+/* ---- Glass shell (top bar, input area, menus) ---------------------------- */
+.radius-glass-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border-bottom: 1px solid var(--glass-border);
+}
+.radius-glass-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  padding-top: 1.4rem;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: linear-gradient(to top, var(--bg-fade1) 40%, var(--bg-fade0));
+  pointer-events: none;
+}
+.radius-glass-bottom > * { pointer-events: auto; }
+
+@keyframes radius-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes radius-slide-in { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes radius-pop { from { opacity: 0; transform: scale(0.96) translateY(6px); } to { opacity: 1; transform: none; } }
+
+button { transition: opacity 0.15s ease; }
+button:not(:disabled):active { opacity: 0.8; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; }
 }
