@@ -265,7 +265,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
       {rowMenu && (
         <>
           <div onClick={() => setRowMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 65, backgroundColor: 'rgba(0,0,0,0.4)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)' }} />
-          <div style={{ ...styles.attachMenu, position: 'fixed', top: menuTop, left: menuLeft, zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
+          <div style={{ ...styles.attachMenu, position: 'fixed', top: menuTop, left: menuLeft, bottom: 'auto', right: 'auto', zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
             <button
               type="button"
               style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}

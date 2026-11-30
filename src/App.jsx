@@ -8,7 +8,7 @@ import 'katex/dist/katex.min.css'
 import { diagramComponents, stripDiagrams } from './DiagramBlock.jsx'
 import { getPalette } from './theme.js'
 import { MicIcon, MenuIcon, NewChatIcon, PlusIcon, PhotosIcon, FileAttachIcon, CameraIcon, SendIcon, StopIcon, ReplyIcon } from './icons.jsx'
-import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows } from './helpers.js'
+import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows, smartTitle } from './helpers.js'
 import { ActionBar, LibraryScreen, ProjectHome, QuizOverlay, TempCards } from './study.jsx'
 import { styles } from './styles.js'
 import { Sidebar } from './sidebar.jsx'
@@ -1081,7 +1081,7 @@ function Dashboard({ session }) {
       let conversationId = activeConversationId
 
       if (!conversationId) {
-        const title = (userText || 'Image assignment').slice(0, 60)
+        const title = smartTitle(userText, { tool, subject }) || 'Image assignment'
         const convRow = { user_id: session.user.id, title, mode, subject: subject || null }
         if (tool === 'project' && activeProject) convRow.project_id = activeProject.id
         let { data: newConv, error: convError } = await supabase.from('conversations').insert(convRow).select().single()

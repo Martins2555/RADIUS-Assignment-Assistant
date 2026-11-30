@@ -157,3 +157,59 @@ export function urlBase64ToUint8Array(base64String) {
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
   return out
 }
+
+// Short, readable chat names made from the question itself (no extra request, so no delay):
+// greetings, "please solve", "Question 1:" and similar are dropped, the first clause is kept,
+// and Graph / Study pack / Past Qs chats get a short label in front.
+const TITLE_LEADS = [
+  /^(?:hi|hello|hey|good (?:morning|afternoon|evening))\b[\s,!.:;-]*(?:claude|radius|there|assistant)?[\s,!.:;-]*/i,
+  /^(?:please|pls|kindly|can you|could you|would you|will you|i (?:want|need|would like|'d like) (?:you )?to|help me(?: to)?|i need help (?:with|on)|i want to know)\b[\s,:;-]*/i,
+  /^(?:question|q|problem|exercise|task)\s*\d+[a-z]?\s*[:.)-]*\s*/i,
+  /^\(?\d+[a-z]?[.):]\s+/,
+  /^(?:solve|answer|attempt|find|calculate|compute|determine|work out|evaluate|explain|describe|define|tell me about|give me|show me|write|what (?:is|are|was|were)|what's)\b[\s,:;-]*/i,
+  /^(?:the following|following|(?:this|these|my)\s+(?:question|questions|problem|problems|assignment))\b[\s,:;-]*/i,
+]
+const TITLE_STOP = /\s+(?:the|of|and|to|a|an|in|on|by|for|with|at|is|are|from|that|which)$/i
+const TITLE_TOOLS = { graph: 'Graph', notes: 'Study pack', pastq: 'Past Qs', cite: 'Citation', plan: 'Plan' }
+
+export function smartTitle(text, opts = {}) {
+  let t = String(text || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\\frac\s*\{([^}]*)\}\s*\{([^}]*)\}/g, '$1/$2')
+    .replace(/\\[a-zA-Z]+/g, ' ')
+    .replace(/[$*_`#>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!t) return ''
+  for (let pass = 0; pass < 5; pass++) {
+    const before = t
+    for (const re of TITLE_LEADS) t = t.replace(re, '')
+    if (t === before) break
+  }
+  const prefix = TITLE_TOOLS[opts.tool] || ''
+  const limit = prefix ? 38 : 46
+  let seg = (t.split(/[.?!;:]\s/).find((x) => x.trim().length > 3) || t).trim()
+  if (seg.length > limit) {
+    // Prefer to stop at a natural break (a comma, or a word such as "from" / "and"), otherwise at a word boundary.
+    const brk = /,\s|\s(?:from|and|then|where|given|if|using)\s/g
+    let cut = -1
+    for (let m = brk.exec(seg); m; m = brk.exec(seg)) {
+      if (m.index >= 16 && m.index <= limit) { cut = m.index; break }
+    }
+    if (cut > 0) seg = seg.slice(0, cut)
+    else {
+      seg = seg.slice(0, limit + 1)
+      const sp = seg.lastIndexOf(' ')
+      seg = sp > 14 ? seg.slice(0, sp) : seg.slice(0, limit)
+    }
+  }
+  seg = seg.replace(/[\s,:;.?!=+*/^<>-]+$/, '')
+  for (let i = 0; i < 3 && TITLE_STOP.test(seg); i++) seg = seg.replace(TITLE_STOP, '')
+  if (seg.length < 3) seg = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40)
+  if (!seg) return ''
+  seg = seg.charAt(0).toUpperCase() + seg.slice(1)
+  if (prefix && !seg.toLowerCase().startsWith(prefix.toLowerCase())) return `${prefix}: ${seg}`
+  return seg
+}
