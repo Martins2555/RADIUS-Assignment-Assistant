@@ -196,8 +196,8 @@ let clipCounter = 0
 // `problems` (for the server, which asks the model to fix it) and, when the
 // student asked for it, in `notes` (shown under the graph).
 // ---------------------------------------------------------------------------
-const KNOWN_KEYS = new Set(['type', 'title', 'caption', 'subtitle', 'xlabel', 'ylabel', 'xmin', 'xmax', 'ymin', 'ymax', 'xstep', 'ystep', 'equal', 'markers', 'legend', 'grid', 'curves', 'functions', 'series', 'points', 'vlines', 'hlines', 'lines', 'expect', 'y2label', 'y2min', 'y2max', 'y2step'])
-const LIMITS = { curves: 6, series: 8, seriesPoints: 1500, points: 40, lines: 6, guides: 8 }
+const KNOWN_KEYS = new Set(['type', 'title', 'caption', 'subtitle', 'xlabel', 'ylabel', 'xmin', 'xmax', 'ymin', 'ymax', 'xstep', 'ystep', 'equal', 'markers', 'legend', 'grid', 'curves', 'functions', 'series', 'points', 'vlines', 'hlines', 'lines', 'expect', 'y2label', 'y2min', 'y2max', 'y2step', 'shade'])
+const LIMITS = { curves: 6, series: 8, seriesPoints: 1500, points: 40, lines: 6, guides: 8, shades: 3 }
 const num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN)
 const lc = (v) => String(v ?? '').trim().toLowerCase()
 
@@ -244,6 +244,32 @@ function readSpec(spec) {
       notes.push(`Curve ${i + 1}: ${e.message}`)
       problems.push(`Curve ${i + 1} (${c && (c.label || c.expr) || '?'}) could not be read: ${e.message}`)
     }
+  })
+
+  // Shaded regions: the area between a curve and the x-axis (or another horizontal line, or a second curve).
+  const shades = []
+  const rawShade = Array.isArray(spec.shade) ? spec.shade : spec.shade && typeof spec.shade === 'object' ? [spec.shade] : []
+  if (rawShade.length > LIMITS.shades) problems.push(`Only ${LIMITS.shades} shaded regions can be drawn, but ${rawShade.length} were given.`)
+  const curveAt = (ref, dflt) => {
+    if (ref === undefined || ref === null || ref === '') return dflt
+    if (typeof ref === 'number' || /^\d+$/.test(String(ref).trim())) {
+      const k = Number(ref) - 1
+      return k >= 0 && k < curves.length ? k : -1
+    }
+    const w = lc(ref)
+    return w ? curves.findIndex((c) => lc(c.label).includes(w)) : -1
+  }
+  rawShade.slice(0, LIMITS.shades).forEach((q, i) => {
+    const first = curves.findIndex((c) => !c.param)
+    const ci = curveAt(q && q.curve, first)
+    const cj = q && q.other !== undefined && q.other !== null && q.other !== '' ? curveAt(q.other, -1) : -1
+    if (ci < 0 || curves[ci].param) { problems.push(`Shaded region ${i + 1} must name a curve that is drawn from an equation (use \"curve\":1 for the first curve).`); return }
+    if (q && q.other !== undefined && q.other !== null && q.other !== '' && (cj < 0 || curves[cj].param)) { problems.push(`Shaded region ${i + 1} names a second curve (\"other\") that is not drawn.`); return }
+    let a = num(q && q.from)
+    let b = num(q && q.to)
+    if (isNum(a) && isNum(b) && a > b) { const t = a; a = b; b = t }
+    const base = num(q && q.y)
+    shades.push({ ci, cj, a: isNum(a) ? a : NaN, b: isNum(b) ? b : NaN, y: isNum(base) ? base : 0, label: String((q && q.label) || ''), color: q && q.color })
   })
 
   const rawSeries = Array.isArray(spec.series) ? spec.series : []
@@ -346,7 +372,7 @@ function readSpec(spec) {
     throw new Error(notes.length ? `I could not read the equation (${notes[0]}).` : 'Nothing to plot.')
   }
   const expect = (Array.isArray(spec.expect) ? spec.expect : []).map((e) => String(e)).filter(Boolean).slice(0, 20)
-  return { curves, series, points, pointSpecs, lineSpecs, lines: [], vlines, hlines, notes, problems, fixes, expect, y2 }
+  return { curves, series, points, pointSpecs, lineSpecs, lines: [], vlines, hlines, shades, notes, problems, fixes, expect, y2 }
 }
 
 // ---------------------------------------------------------------------------
@@ -559,6 +585,11 @@ function describeGraph(R, view, shownLabels, y2v) {
   })
   R.lines.forEach((l, i) => parts.push(`${l.label || `line ${i + 1}`} (${l.dashed ? 'dashed' : 'solid'} line)`))
   R.vlines.concat(R.hlines).forEach((g) => { if (g.label) parts.push(`${g.label} (guide line)`) })
+  R.shades.forEach((sh) => {
+    const c1 = R.curves[sh.ci]
+    const what = sh.cj >= 0 ? `between ${c1.label || 'curve ' + (sh.ci + 1)} and ${R.curves[sh.cj].label || 'curve ' + (sh.cj + 1)}` : `under ${c1.label || 'curve ' + (sh.ci + 1)}`
+    parts.push(`shaded area ${what} from x = ${fmtVal(isNum(sh.a) ? sh.a : view.xmin)} to x = ${fmtVal(isNum(sh.b) ? sh.b : view.xmax)}`)
+  })
   const marks = shownLabels.map((m) => `${m.text} at (${fmtVal(m.x)}, ${fmtVal(m.y)})`)
   let out = parts.length ? `Drawn: ${parts.join('; ')}.` : ''
   if (marks.length) out += `${out ? ' ' : ''}Marked: ${marks.join('; ')}.`
@@ -598,6 +629,7 @@ function autoView(R, spec) {
   R.points.forEach((q) => { dataX.push(q.x); if (!q.right) dataY.push(q.y) })
   R.vlines.forEach((q) => dataX.push(q.x))
   R.hlines.forEach((q) => dataY.push(q.y))
+  R.shades.forEach((q) => { if (isNum(q.a)) dataX.push(q.a); if (isNum(q.b)) dataX.push(q.b); dataY.push(q.y) })
 
   if (!(isNum(xmin) && isNum(xmax) && xmax > xmin)) {
     const par = R.curves.filter((c) => c.param)
@@ -874,6 +906,40 @@ export function renderGraph(spec, p, viewOverride) {
   R.hlines.forEach((q) => {
     body += `<line x1="${left}" y1="${r1(Y(q.y))}" x2="${right}" y2="${r1(Y(q.y))}" stroke="${p.sub}" stroke-width="1.4" stroke-dasharray="6 4"/>`
     if (q.label) body += `<text x="${right - 4}" y="${r1(Y(q.y)) - 4}" text-anchor="end" font-size="11" fill="${p.sub}" font-family="${FONT}">${esc(q.label)}</text>`
+  })
+  // shaded regions (drawn before the curves so the lines stay on top)
+  R.shades.forEach((sh) => {
+    const c1 = R.curves[sh.ci]
+    const c2 = sh.cj >= 0 ? R.curves[sh.cj] : null
+    const lo = Math.max(isNum(sh.a) ? sh.a : xmin, c1.domain ? c1.domain[0] : -Infinity, c2 && c2.domain ? c2.domain[0] : -Infinity)
+    const hi = Math.min(isNum(sh.b) ? sh.b : xmax, c1.domain ? c1.domain[1] : Infinity, c2 && c2.domain ? c2.domain[1] : Infinity)
+    if (!(hi > lo)) { renderProblems.push('A shaded region has no width, so it is not shown.'); return }
+    const upper = []
+    const lower = []
+    for (let k = 0; k <= 180; k++) {
+      const x = lo + ((hi - lo) * k) / 180
+      const y1 = c1.f(x)
+      const y2 = c2 ? c2.f(x) : sh.y
+      if (!isFinite(y1) || !isFinite(y2)) continue
+      upper.push([X(x), Math.max(-1e4, Math.min(1e4, Y(y1)))])
+      lower.push([X(x), Math.max(-1e4, Math.min(1e4, Y(y2)))])
+    }
+    if (upper.length < 2) { renderProblems.push('A shaded region could not be drawn (the curve has no values there).'); return }
+    const col = pickColor(sh.color, curveCols[sh.ci], p)
+    const ring = upper.concat(lower.reverse())
+    body += `<polygon points="${ring.map((q) => `${r1(q[0])},${r1(q[1])}`).join(' ')}" fill="${col}" fill-opacity="0.28" stroke="none"/>`
+    if (sh.label) {
+      const xm = (lo + hi) / 2
+      const ya = c1.f(xm)
+      const yb = c2 ? c2.f(xm) : sh.y
+      if (isFinite(ya) && isFinite(yb)) {
+        const lx = X(xm)
+        const ly = Y((ya + yb) / 2)
+        if (lx > left && lx < right && ly > top && ly < bottom) {
+          body += `<text x="${r1(lx)}" y="${r1(ly)}" text-anchor="middle" font-size="12" font-weight="700" fill="${p.text}" font-family="${FONT}" paint-order="stroke" stroke="${p.bg}" stroke-width="3">${esc(prettyPow(sh.label))}</text>`
+        }
+      }
+    }
   })
   // curves
   const N = Math.max(400, Math.round(pw * 1.6))

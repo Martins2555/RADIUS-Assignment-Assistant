@@ -57,6 +57,7 @@ export function checkGraph(spec, { question = '' } = {}) {
       ...R.points.map((q) => q.rawLabel || q.label),
       ...R.vlines.map((v) => v.label),
       ...R.hlines.map((h) => h.label),
+      ...(R.shades || []).map((sh) => `shaded area region ${sh.label}`),
     ].join(' ').toLowerCase()
     R.expect.forEach((item) => { if (!isDrawn(item, hay)) problems.push(`"${item}" was expected in the graph, but nothing drawn is named or labelled like that.`) })
   }
