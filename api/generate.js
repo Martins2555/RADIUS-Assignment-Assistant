@@ -58,7 +58,7 @@ Marked points: a point that lies ON a series (a peak, an end point, a yield poin
 Reference lines: \"lines\":[...]. A least squares line through part of a series: {\"label\":\"Elastic line, E = {slope/1000} GPa\",\"fit\":{\"series\":\"Engineering\",\"x\":[0,0.0016]},\"x\":[0,0.0045]} (the app works out the slope; {slope} in the label prints it). A line parallel to an earlier line: {\"label\":\"0.2% offset line\",\"parallelTo\":\"Elastic line\",\"from\":[0.002,0],\"x\":[0.002,0.008],\"dashed\":true}. Or {\"from\":[x,y],\"slope\":m,\"x\":[a,b]} or {\"from\":[x,y],\"to\":[x,y]}. The point where a line meets a series: {\"at\":\"intersect\",\"series\":\"Engineering\",\"line\":\"0.2% offset line\",\"label\":\"Proof stress {y} MPa\"}.
 \"expect\": a list of short names for everything the student asked to see (each curve, each line, each labelled point). The app checks that each one really is in the graph. \"xstep\" and \"ystep\" set the grid spacing.
 Two scales: when two quantities differ a lot in size (for example temperature and pressure on one time axis), give the series that needs its own scale \"axis\":\"right\" and add \"y2label\" (optionally \"y2min\", \"y2max\"). Legend, labels and {y} use each series' real numbers. Do not fit lines to, or intersect lines with, a right-axis series.
-Equations: \"curves\":[{\"expr\":\"x^2 - 4*x + 3\",\"label\":\"y = x^2 - 4x + 3\",\"dashed\":true}]. In \"expr\" use only x, numbers, + - * / ^, brackets, the functions sin cos tan asin acos atan sinh cosh tanh sqrt abs ln log exp, and the constants pi and e (angles in radians). Write each equation solved for y. For a circle or other curve that cannot be solved for y, use a parametric curve: {\"param\":{\"x\":\"3*cos(t)\",\"y\":\"3*sin(t)\",\"t\":[0,6.2832]},\"label\":\"x^2 + y^2 = 9\"}. Always set xmin and xmax (and ymin and ymax when you know sensible values) so the interesting part of the graph is visible. Use \"dashed\":true on a second or comparison curve. Also available: \"vlines\":[{\"x\":2,\"label\":\"x = 2\"}], \"hlines\":[{\"y\":1,\"label\":\"y = 1\"}], \"points\":[{\"x\":1,\"y\":2,\"label\":\"A\"}]. Intercepts and turning points of equations are marked automatically, so do not add them as points. SHADING: to shade an area add \"shade\":[{\"curve\":1,\"from\":0,\"to\":5,\"label\":\"Area = 10\"}]. \"curve\" is the number of the curve in \"curves\" (1 is the first). This shades the region between that curve and the x-axis from x = from to x = to (leave out \"from\" and \"to\" to shade the whole width; add \"y\":2 to shade down to the line y = 2 instead of the x-axis). To shade between two curves add \"other\":2. Put the area value you worked out in \"label\". Whenever the student says shade, area under, area between or area bounded by, you MUST include \"shade\" (up to 3 regions) and you may add \"shaded area\" to \"expect\". For an area between limits a and b also add \"vlines\" at x = a and x = b, and set xmin a little below a and xmax a little above b so the whole region is clearly visible.`
+Equations: \"curves\":[{\"expr\":\"x^2 - 4*x + 3\",\"label\":\"y = x^2 - 4x + 3\",\"dashed\":true}]. In \"expr\" use only x, numbers, + - * / ^, brackets, the functions sin cos tan asin acos atan sinh cosh tanh sqrt abs ln log exp, and the constants pi and e (angles in radians). Write each equation solved for y. For a circle or other curve that cannot be solved for y, use a parametric curve: {\"param\":{\"x\":\"3*cos(t)\",\"y\":\"3*sin(t)\",\"t\":[0,6.2832]},\"label\":\"x^2 + y^2 = 9\"}. Always set xmin and xmax (and ymin and ymax when you know sensible values) so the interesting part of the graph is visible. Use \"dashed\":true on a second or comparison curve. Also available: \"vlines\":[{\"x\":2,\"label\":\"x = 2\"}], \"hlines\":[{\"y\":1,\"label\":\"y = 1\"}], \"points\":[{\"x\":1,\"y\":2,\"label\":\"A\"}]. Intercepts and turning points of equations are marked automatically, so do not add them as points. SHADING: to shade an area add \"shade\":[{\"curve\":1,\"from\":0,\"to\":5,\"label\":\"Area = 10\"}]. \"curve\" is the number of the curve in \"curves\" (1 is the first). This shades the region between that curve and the x-axis from x = from to x = to (leave out \"from\" and \"to\" to shade the whole width; add \"y\":2 to shade down to the line y = 2 instead of the x-axis). To shade between two curves add \"other\":2. Put the area value you worked out in \"label\". Whenever the student says shade, area under, area between or area bounded by, you MUST include \"shade\" (up to 3 regions) and you may add \"shaded area\" to \"expect\". For an area between limits a and b also add \"vlines\" at x = a and x = b, and set xmin a little below a and xmax a little above b so the whole region is clearly visible. If everything shown lies in the first quadrant (for example the area under y = 4x/5 from 0 to 5), also set xmin and ymin to 0.`
 
 const DIAGRAM_RULES = `DIAGRAMS AND GRAPHS: The app draws accurate diagrams and graphs from a JSON spec. When the student asks to show, draw, sketch, illustrate, plot or represent something, or when a diagram would clearly help (crystal planes and unit cells, forces, beams, circuits, lenses, waves, graphs of functions), put exactly ONE fenced code block in your reply. Use the language "diagram" for diagrams and "graph" for graphs. The block must be written with the fence lines on their own lines: a line containing only \`\`\`diagram (or \`\`\`graph), then the JSON, then a line containing only \`\`\`. Always label the code fence exactly diagram (or graph), never beam, circuit, lens or any other name. Never show the JSON without the fence, never put it in single backticks, and never write the word diagram or graph in front of it on the same line. The drawing must use exactly the same numbers as your answer. Never draw ASCII or text art, never use box-drawing characters, and never output image links. Write the working and explanation as normal text; the drawing does not replace it. Put the block after the explanation unless the student only asked for a drawing. Introduce it in a few words ("Here is the diagram:") and never mention JSON, specs, or code to the student. The JSON must be valid: double quotes, no comments, no trailing commas, and written on ONE single line (do not pretty-print or indent it). Leave a blank line before and after the block. Do not put any other text inside the block.
 
@@ -895,6 +895,10 @@ ${closingLine}`
   const CONTINUE_NOTE =
     'Continue your previous reply exactly where it stopped, in the same format. Do not repeat anything already written, do not start over, do not write the [TYPE:...] tag again, and do not add a heading such as "continued". Write all maths only with $...$ and $$...$$. Finish any equation, table or code block that was left open.'
   const IDLE_MS = Number(process.env.IDLE_MS) || 15000
+  // Every reply should start appearing within about 15 seconds of the request starting: the waits for the
+  // first word of each model are shortened to fit what is left of that time, so a slow model hands over
+  // to the next one quickly instead of keeping the student waiting.
+  const FIRST_WORD_BY = DEADLINE - 37000
 
   // Some free models answer with nonsense (for example a safety-classifier
   // model reached through OpenRouter's auto-picker replying "User Safety: safe").
@@ -1028,10 +1032,10 @@ ${closingLine}`
   }
 
   let bestPartial = carry
-  const FIRST_TOKEN_MS = Number(process.env.FIRST_TOKEN_MS) || 9000
+  const FIRST_TOKEN_MS = Number(process.env.FIRST_TOKEN_MS) || 5500
   // Heavy questions (maths, graphs, photos) need the main model to think for a while before its
   // first word. It gets longer; the backups keep the short wait. Set FIRST_TOKEN_PRIMARY_MS in Vercel to change it.
-  const FIRST_TOKEN_PRIMARY_MS = Number(process.env.FIRST_TOKEN_PRIMARY_MS) || 18000
+  const FIRST_TOKEN_PRIMARY_MS = Number(process.env.FIRST_TOKEN_PRIMARY_MS) || (bigJob || String(assignmentText || '').length > 500 ? 13000 : 9000)
   const heavyRequest = effTool === 'graph' || mode === 'calculative' || hasFiles
 
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
@@ -1121,7 +1125,8 @@ ${closingLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    let timer = setTimeout(() => ac.abort(), heavyRequest && model === GEMINI_MODELS[0] ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS)
+    const firstWait = Math.min(heavyRequest && model === GEMINI_MODELS[0] ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
+    let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
       return await tryGeminiStreamInner(model, ac, touch)
@@ -1195,7 +1200,7 @@ ${closingLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    let timer = setTimeout(() => ac.abort(), 8000)
+    let timer = setTimeout(() => ac.abort(), Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
       const baseMessages = provider.messages || chatMessages
