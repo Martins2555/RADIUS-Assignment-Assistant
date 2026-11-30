@@ -351,7 +351,17 @@ img { max-width: 100%; }
   z-index: 30;
   padding-top: 0.55rem;
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  background: var(--glass-strong);
+}
+/* The blur lives on its own layer behind the content, not on the wrapper itself, so menus that open
+   from the input area can still blur the chat behind them (a blurred parent would trap their blur). */
+.radius-glass-bottom-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
   border-top: 1px solid var(--glass-border);
 }
 
