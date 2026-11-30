@@ -1767,18 +1767,6 @@ function Dashboard({ session }) {
       </div>
 
       <div ref={bottomBarRef} className="radius-glass-bottom">
-      <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
-        {TOOLS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => { abortControllerRef.current?.abort(); handleNewChat(); setTool(t.id) }}
-            style={{ ...styles.modeBtn, flexShrink: 0, whiteSpace: 'nowrap', backgroundColor: tool === t.id ? c.accent : 'transparent', backgroundImage: tool === t.id ? c.accentGrad : 'none', color: tool === t.id ? c.accentText : c.subtext, borderColor: c.border }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
       {access && access.mode !== 'unlocked' && access.mode !== 'unauthenticated' && (
         <p style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: accessBlocked() ? '#f59e0b' : c.subtext }}>
           {access.mode === 'trial'
@@ -2000,6 +1988,17 @@ function Dashboard({ session }) {
           </button>
         )}
       </form>
+      <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.55rem 1rem', flexShrink: 0 }}>
+        {TOOLS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => { abortControllerRef.current?.abort(); handleNewChat(); setTool(t.id) }}
+            style={{ ...styles.modeBtn, flexShrink: 0, whiteSpace: 'nowrap', backgroundColor: tool === t.id ? c.accent : 'transparent', backgroundImage: tool === t.id ? c.accentGrad : 'none', color: tool === t.id ? c.accentText : c.subtext, borderColor: c.border }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
       </div>
     </div>
   )

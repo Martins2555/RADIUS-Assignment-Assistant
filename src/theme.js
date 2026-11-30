@@ -64,7 +64,7 @@ export function getPalette(theme, accentColor) {
     accent2: a2,
     accentGrad: `linear-gradient(135deg, ${a1}, ${a2})`,
     glass: light ? 'rgba(255, 255, 255, 0.66)' : 'rgba(16, 18, 24, 0.60)',
-    glassStrong: light ? 'rgba(255, 255, 255, 0.90)' : 'rgba(12, 14, 19, 0.86)',
+    glassStrong: light ? 'rgba(255, 255, 255, 0.97)' : 'rgba(12, 14, 19, 0.96)',
     glassBorder: light ? 'rgba(60, 60, 67, 0.12)' : 'rgba(255, 255, 255, 0.10)',
     fill: light ? 'rgba(60, 60, 67, 0.07)' : 'rgba(255, 255, 255, 0.06)',
     bgFade0: hexToRgba(base.bg, 0),

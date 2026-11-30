@@ -11,7 +11,7 @@
   --warn: #fbbf24;
   /* Glass layers (App.jsx overwrites the -a values to match dark / light) */
   --glass-a: rgba(16, 18, 24, 0.60);
-  --glass-strong-a: rgba(12, 14, 19, 0.86);
+  --glass-strong-a: rgba(12, 14, 19, 0.96);
   --glass-border: rgba(255, 255, 255, 0.10);
   --fill: rgba(255, 255, 255, 0.06);
   --bg-fade0: rgba(6, 7, 10, 0);
@@ -19,7 +19,7 @@
   --glass: var(--glass-a);
   --glass-strong: var(--glass-strong-a);
   --blur: blur(24px) saturate(180%);
-  --blur-heavy: blur(34px) saturate(190%);
+  --blur-heavy: blur(44px) saturate(200%);
   color-scheme: dark;
 }
 /* Browsers without backdrop-filter get a solid-ish layer instead of nothing */
@@ -349,12 +349,11 @@ img { max-width: 100%; }
   right: 0;
   bottom: 0;
   z-index: 30;
-  padding-top: 1.4rem;
+  padding-top: 0.55rem;
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  background: linear-gradient(to top, var(--bg-fade1) 40%, var(--bg-fade0));
-  pointer-events: none;
+  background: var(--glass-strong);
+  border-top: 1px solid var(--glass-border);
 }
-.radius-glass-bottom > * { pointer-events: auto; }
 
 @keyframes radius-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes radius-slide-in { from { transform: translateX(-100%); } to { transform: none; } }

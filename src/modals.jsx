@@ -35,7 +35,7 @@ export function LockModal({ theme, accentColor, access, email, onClose, onRedeem
   const limitReached = access && access.mode === 'daily' && access.daily_left <= 0
 
   return (
-    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.42)', WebkitBackdropFilter: 'blur(10px)', backdropFilter: 'blur(10px)', zIndex: 95, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.2rem' }}>
+    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', zIndex: 95, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.2rem' }}>
       <div style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.4rem', maxWidth: '360px', width: '100%' }}>
         <p style={{ fontSize: '1.05rem', fontWeight: 'bold', color: c.text, margin: '0 0 0.4rem' }}>
           {ok ? 'You are unlocked' : limitReached ? 'Free messages used up' : 'Unlock RADIUS'}
@@ -115,7 +115,7 @@ export function NicknamePrompt({ theme, accentColor, onSave, onSkip }) {
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0,0,0,0.42)', WebkitBackdropFilter: 'blur(10px)', backdropFilter: 'blur(10px)',
+        backgroundColor: 'rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)',
         zIndex: 90,
         display: 'flex',
         alignItems: 'center',

@@ -243,7 +243,7 @@ export function LongPressMenu({ menu, onClose, theme, accentColor, onCopy, onEdi
 
   return (
     <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 65 }} />
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 65, backgroundColor: 'rgba(0,0,0,0.4)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)' }} />
       <div style={{ ...styles.attachMenu, position: 'fixed', top, left, zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
         <button
           type="button"
