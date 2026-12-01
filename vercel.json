@@ -1,9 +1,27 @@
 {
   "functions": {
-    "api/generate.js": { "maxDuration": 60 },
-    "api/project-extract.js": { "maxDuration": 60 }
+    "api/generate.js": {
+      "maxDuration": 60
+    },
+    "api/project-extract.js": {
+      "maxDuration": 60
+    }
   },
   "crons": [
-    { "path": "/api/cron-reminders", "schedule": "0 17 * * *" }
+    {
+      "path": "/api/cron-reminders",
+      "schedule": "0 17 * * *"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/logo.:ext(webp|png)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, stale-while-revalidate=86400"
+        }
+      ]
+    }
   ]
 }
