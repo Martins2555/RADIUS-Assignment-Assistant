@@ -189,7 +189,7 @@ export function LandingScreen({ onGetStarted, onSignIn }) {
 
       <div style={{ marginTop: '2.5rem', width: '100%', maxWidth: '360px', textAlign: 'left' }}>
         {points.map((p, i) => (
-          <div key={p.title} className="card3d-in" style={{ border: '1px solid #262d42', borderRadius: '16px', padding: '1rem', marginBottom: '0.8rem', backgroundColor: '#121622', boxShadow: '0 10px 26px rgba(0,0,0,0.25)', animationDelay: `${0.35 + i * 0.15}s` }}>
+          <div key={p.title} className="card3d-in" style={{ border: '1px solid var(--glass-border)', borderRadius: '16px', padding: '1rem', marginBottom: '0.8rem', backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', boxShadow: '0 10px 26px rgba(0,0,0,0.25)', animationDelay: `${0.35 + i * 0.15}s` }}>
             <p style={{ fontWeight: 'bold', margin: '0 0 0.3rem' }}>{p.title}</p>
             <p style={{ color: '#aaa', fontSize: '0.85rem', margin: 0, lineHeight: '1.5' }}>{p.body}</p>
           </div>

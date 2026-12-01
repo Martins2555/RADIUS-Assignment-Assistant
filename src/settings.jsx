@@ -79,7 +79,7 @@ export function AboutScreen({ theme, accentColor, onBack }) {
   ]
   return (
     <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
-      <div style={styles.topBar}>
+      <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
         <button onClick={onBack} style={styles.iconBtn}><BackIcon color={c.text} /></button>
         <span style={{ fontWeight: 'bold' }}>About</span>
         <div style={{ width: '22px' }} />
@@ -117,7 +117,7 @@ export function SettingsScreen({ session, theme, themePreference, setThemePrefer
 
   return (
     <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
-      <div style={styles.topBar}>
+      <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
         <button onClick={onBack} style={styles.iconBtn}><BackIcon color={c.text} /></button>
         <span className="radius-display" style={{ fontWeight: 700, fontSize: '1.1rem' }}>Settings</span>
         <div style={{ width: '22px' }} />
@@ -147,7 +147,7 @@ export function SettingsScreen({ session, theme, themePreference, setThemePrefer
 
 function SettingsCard({ c, children, style }) {
   return (
-    <div style={{ backgroundColor: c.surface, border: `1px solid ${c.border}`, borderRadius: '20px', padding: '1.2rem', marginBottom: '1rem', boxShadow: '0 8px 24px rgba(0,0,0,0.14)', ...style }}>
+    <div style={{ backgroundColor: 'var(--glass)', border: '1px solid var(--glass-border)', borderRadius: '20px', padding: '1.2rem', marginBottom: '1rem', boxShadow: '0 8px 24px rgba(0,0,0,0.14)', ...style }}>
       {children}
     </div>
   )

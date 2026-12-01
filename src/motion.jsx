@@ -315,8 +315,12 @@ export function GyroHero({ size = 150 }) {
     <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
       <div style={{ position: 'absolute', inset: '14%', borderRadius: '50%', background: 'radial-gradient(circle, var(--accent-soft) 0%, transparent 68%)', filter: 'blur(10px)' }} />
       <img
-        src="/logo.png"
+        src="/logo.webp"
         alt="RADIUS"
+        width={logo}
+        height={logo}
+        fetchpriority="high"
+        decoding="async"
         style={{ position: 'absolute', left: '50%', top: '50%', width: logo, height: logo, marginLeft: -logo / 2, marginTop: -logo / 2, borderRadius: Math.round(logo * 0.22), objectFit: 'cover', boxShadow: '0 0 18px var(--accent-soft)', animation: 'vw-fade 0.6s ease 0.5s both' }}
       />
       <CanvasAnim size={size} draw={drawGyro} style={{ position: 'absolute', inset: 0 }} />

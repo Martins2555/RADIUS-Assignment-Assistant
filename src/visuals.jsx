@@ -61,7 +61,7 @@ export function Hero3D({ size = 230 }) {
             <span key={i} className="r3d-dot" style={{ left: d.left, top: d.top, width: d.size, height: d.size, animationDelay: d.delay }} />
           ))}
           <div className="r3d-core">
-            <img src="/logo.png" alt="RADIUS" />
+            <img src="/logo.webp" alt="RADIUS" width="160" height="160" fetchpriority="high" decoding="async" />
           </div>
         </div>
       </div>
@@ -79,7 +79,7 @@ export function Logo({ small }) {
   if (!small) return <Hero3D />
   return (
     <div style={styles.logoWrapperSmall}>
-      <img src="/logo.png" alt="RADIUS" style={styles.logo} />
+      <img src="/logo.webp" alt="RADIUS" width="36" height="36" fetchpriority="high" decoding="async" style={styles.logo} />
     </div>
   )
 }

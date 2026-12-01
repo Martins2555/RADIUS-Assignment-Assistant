@@ -6,7 +6,7 @@
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -1328,7 +1328,7 @@ function sfd(spec, p) {
   let body = ''
   if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
   // guides down through both plots
-  bps.forEach((x) => { body += line(X(x), yBeam + 6, X(x), bTop + bH + 4, p.sub, 0.8, '2 4') })
+  bps.forEach((x) => { body += line(X(x), yBeam + 68, X(x), bTop + bH + 4, p.sub, 0.8, '2 4') })
   // the beam
   body += `<rect x="${x0}" y="${yBeam - 3}" width="${x1 - x0}" height="6" rx="1.5" fill="${p.text}"/>`
   const sups = fixed ? [{ kind: 'fixed', x: fixed === 'right' ? L : 0 }] : [{ kind: String((sup[0] && (sup[0].kind || sup[0].type)) || 'pin').toLowerCase(), x: a, label: sup[0] && sup[0].label }, { kind: String((sup[sup.length - 1] && sup.length > 1 && (sup[sup.length - 1].kind || sup[sup.length - 1].type)) || 'roller').toLowerCase(), x: b, label: sup.length > 1 ? sup[sup.length - 1].label : undefined }]
@@ -1347,14 +1347,14 @@ function sfd(spec, p) {
       body += `<polygon points="${r1(px)},${yBeam + 3} ${r1(px - 11)},${yBeam + 22} ${r1(px + 11)},${yBeam + 22}" fill="none" stroke="${p.text}" stroke-width="1.5" stroke-linejoin="round"/>`
       body += line(px - 17, yBeam + 22, px + 17, yBeam + 22, p.text, 1.5)
     }
-    if (s.label) body += T(px, yBeam + 46, String(s.label), { size: 13, weight: 700, fill: p.accent })
+    if (s.label) body += T(px, yBeam + 46, String(s.label), { size: 13, weight: 700, fill: p.accent, halo: p.bg })
   })
   // reactions
   const rName = (i) => (sups[i] && sups[i].label ? `R_${sups[i].label}` : i === 0 ? 'R_1' : 'R_2')
-  if (fixed) body += T(X(fixed === 'right' ? L : 0) + (fixed === 'right' ? -4 : 4), yBeam + 50, `R = ${fmt(Math.abs(mdl.Ra), 4)} ${fu}, M = ${fmt(Math.abs(mdl.M0), 4)} ${mu}`, { size: 11.5, weight: 600, fill: p.accent, anchor: fixed === 'right' ? 'end' : 'start' })
+  if (fixed) body += T(X(fixed === 'right' ? L : 0) + (fixed === 'right' ? -4 : 4), yBeam + 50, `R = ${fmt(Math.abs(mdl.Ra), 4)} ${fu}, M = ${fmt(Math.abs(mdl.M0), 4)} ${mu}`, { size: 11.5, weight: 600, fill: p.accent, halo: p.bg, anchor: fixed === 'right' ? 'end' : 'start' })
   else {
-    body += T(X(a), yBeam + 62, `${rName(0)} = ${fmt(mdl.Ra, 4)} ${fu}`, { size: 11.5, weight: 600, fill: p.accent, anchor: a < L / 2 ? 'start' : 'end' })
-    body += T(X(b), yBeam + 62, `${rName(1)} = ${fmt(mdl.Rb, 4)} ${fu}`, { size: 11.5, weight: 600, fill: p.accent, anchor: b > L / 2 ? 'end' : 'start' })
+    body += T(X(a), yBeam + 62, `${rName(0)} = ${fmt(mdl.Ra, 4)} ${fu}`, { size: 11.5, weight: 600, fill: p.accent, halo: p.bg, anchor: a < L / 2 ? 'start' : 'end' })
+    body += T(X(b), yBeam + 62, `${rName(1)} = ${fmt(mdl.Rb, 4)} ${fu}`, { size: 11.5, weight: 600, fill: p.accent, halo: p.bg, anchor: b > L / 2 ? 'end' : 'start' })
   }
   // loads
   loads.forEach((q) => {
@@ -1389,14 +1389,15 @@ function sfd(spec, p) {
     const zero = neg < 1e-9 ? y1p : pos < 1e-9 ? y0p : y0p + (ih * pos) / total
     const sc = ih / (neg < 1e-9 ? Math.max(pos, 1e-9) : pos < 1e-9 ? Math.max(neg, 1e-9) : total)
     const Y = (v) => zero - v * sc
-    body += T(x0 - 2, top + 12, title, { size: 12.5, weight: 700, fill: p.text, anchor: 'start' })
+    body += T(x0 + 8, top + 12, title, { size: 12.5, weight: 700, fill: p.text, anchor: 'start', halo: p.bg })
     let d = `M${r1(X(vals[0].x))} ${r1(zero)}`
     vals.forEach((q) => { d += `L${r1(X(q.x))} ${r1(Y(q.y))}` })
     d += `L${r1(X(vals[vals.length - 1].x))} ${r1(zero)}Z`
     body += `<path d="${d}" fill="${p.accent}" fill-opacity="0.16" stroke="none"/>`
     body += line(x0 - 8, zero, x1 + 8, zero, p.sub, 1.3)
-    let dl = ''
-    vals.forEach((q, k) => { dl += `${k ? 'L' : 'M'}${r1(X(q.x))} ${r1(Y(q.y))}` })
+    let dl = `M${r1(X(vals[0].x))} ${r1(zero)}`
+    vals.forEach((q) => { dl += `L${r1(X(q.x))} ${r1(Y(q.y))}` })
+    dl += `L${r1(X(vals[vals.length - 1].x))} ${r1(zero)}`
     body += `<path d="${dl}" fill="none" stroke="${p.accent}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`
     return { zero, Y }
   }
@@ -1442,7 +1443,7 @@ function sfd(spec, p) {
   const nearExtreme = (x, m) => (Math.abs(m - mMax.M) <= 0.03 * Math.abs(mMax.M) && Math.abs(x - mMax.x) < 0.15 * L) || (Math.abs(m - mMin.M) <= 0.03 * Math.abs(mMin.M) && Math.abs(x - mMin.x) < 0.15 * L)
   bps.forEach((x) => { const m = VM(x, 'R').M; if (Math.abs(m) > 1e-9 && !nearExtreme(x, m)) mark(x, m, false) })
   // distances along the beam
-  bps.forEach((x) => { body += T(X(x), bTop + bH + 18, fmt(x, 4), { size: 10.5, fill: p.sub }) })
+  bps.forEach((x) => { body += T(X(x), bTop + bH + 18, fmt(x, 4), { size: 10.5, fill: p.sub, halo: p.bg }) })
   body += T(x1 + 6, bTop + bH + 18, `(${unit})`, { size: 10.5, fill: p.sub, anchor: 'start' })
   if (mMax.M > 1e-9) body += T(W / 2, H - 6, `Maximum bending moment = ${fmt(mMax.M, 4)} ${mu} at x = ${fmt(mMax.x, 4)} ${unit}`, { size: 12, weight: 700, fill: p.accent })
   else if (mMin.M < -1e-9) body += T(W / 2, H - 6, `Maximum bending moment = ${fmt(mMin.M, 4)} ${mu} (hogging) at x = ${fmt(mMin.x, 4)} ${unit}`, { size: 12, weight: 700, fill: p.accent })
@@ -1523,12 +1524,14 @@ function stressStrain(spec, p) {
   } else if (kind === 'brittle') {
     const O = P([56, 250])
     const F = P([262, 112])
-    body += stroke(smoothPath([O, P([110, 205]), P([170, 160]), P([220, 131]), F]), GREEN)
+    // glass and ceramics follow Hooke's law almost to the end (straight line); cast iron bends slightly from the start
+    const straight = /glass|ceram/.test(`${kindRaw} ${String(spec.title || '').toLowerCase()}`)
+    body += stroke(straight ? `M${r1(O[0])} ${r1(O[1])}L${r1(F[0])} ${r1(F[1])}` : smoothPath([O, P([110, 205]), P([170, 160]), P([220, 131]), F]), GREEN)
     body += dot(F) + cross(F) + T(F[0] + 11, F[1] + 5, 'F', { size: 13, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
     regions = ['Elastic region (O to F)']
     items = [
-      'O to F: straight line, elastic behaviour only',
-      'F: Fracture point' + val('fracture'),
+      straight ? 'O to F: straight line (Hooke\'s law holds)' : 'O to F: elastic only, slight curve (not perfectly linear)',
+      'F: Fracture point' + val('fracture') + ' (also the ultimate strength)',
       'No yield point and no necking (brittle)',
     ]
   } else {
@@ -1566,6 +1569,236 @@ function stressStrain(spec, p) {
     body += T(24, y, text, { size: 12, anchor: 'start', fill: p.text })
   })
   y += 22
+  body += T(24, y, 'Schematic diagram, not to scale', { size: 11, anchor: 'start', fill: p.sub, italic: true })
+  return wrap(W, y + 12, body)
+}
+
+// ---------------------------------------------------------------------------
+// 13. Mohr's circle (plane stress). The centre, radius, principal stresses, maximum shear stress and
+//     principal angle are all calculated here from sx, sy and txy, and printed under the drawing.
+//     Shear stress is plotted downward for positive txy (the usual textbook convention).
+// ---------------------------------------------------------------------------
+function mohr(spec, p) {
+  const sx = Number(spec.sx)
+  const sy = Number(spec.sy)
+  const txy = spec.txy === undefined || spec.txy === null || spec.txy === '' ? 0 : Number(spec.txy)
+  if (![sx, sy, txy].every(Number.isFinite)) throw new Error("Mohr's circle needs the numbers sx, sy and txy.")
+  const unit = spec.unit ? String(spec.unit) : 'MPa'
+  const avg = (sx + sy) / 2
+  const dx = (sx - sy) / 2
+  const R = Math.hypot(dx, txy)
+  if (!(R > 1e-9)) throw new Error('This stress state is a single point (a circle of zero radius).')
+  const s1 = avg + R
+  const s2 = avg - R
+  const alpha = Math.atan2(txy, dx) // 2 x principal angle, counter-clockwise when positive
+  const W = 380
+  const left = 30
+  const pw = 320
+  const xmin = Math.min(0, s2)
+  const xmax = Math.max(0, s1)
+  const span = xmax - xmin
+  const pad = span * 0.2
+  const sc = Math.min(pw / (span + 2 * pad), 125 / R)
+  const offX = left + (pw - (span + 2 * pad) * sc) / 2
+  const X = (v) => offX + (v - xmin + pad) * sc
+  const rpx = R * sc
+  const cy = (spec.title ? 30 : 10) + rpx + 36
+  const cx = X(avg)
+  const ax0 = X(0)
+  const sgn = txy >= 0 ? 1 : -1
+  const dot = (x, y, c = p.accent) => `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${c}" stroke="${p.bg}" stroke-width="1.5"/>`
+  let body = ''
+  if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
+  body += arrow(offX - 6, cy, 372, cy, p.sub, 1.5, 8) + T(372, cy - 8, '\u03C3', { size: 13, anchor: 'end', fill: p.text })
+  body += arrow(ax0, cy - rpx - 22, ax0, cy + rpx + 28, p.sub, 1.5, 8) + T(ax0 + 8, cy + rpx + 28, '\u03C4', { size: 13, anchor: 'start', fill: p.text })
+  body += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(rpx)}" fill="${p.accent}" fill-opacity="0.09" stroke="${p.accent}" stroke-width="2.4"/>`
+  const Xp = [X(sx), cy + txy * sc]
+  const Yp = [X(sy), cy - txy * sc]
+  body += line(Xp[0], Xp[1], Yp[0], Yp[1], p.sub, 1.4, '5 4')
+  if (Math.abs(alpha) > 0.06) {
+    const ra = Math.min(34, rpx * 0.4)
+    const sp = [cx + ra * Math.cos(alpha), cy + ra * Math.sin(alpha)]
+    body += `<path d="M${r1(sp[0])} ${r1(sp[1])}A${r1(ra)} ${r1(ra)} 0 0 ${alpha > 0 ? 0 : 1} ${r1(cx + ra)} ${r1(cy)}" fill="none" stroke="${p.text}" stroke-width="1.5"/>`
+    body += T(cx + (ra + 14) * Math.cos(alpha / 2), cy + (ra + 14) * Math.sin(alpha / 2) + 4, '2\u03B8_p', { size: 11.5, fill: p.text, halo: p.bg })
+  }
+  body += dot(cx, cy, p.text) + T(cx, cy + (sgn > 0 ? 16 : -9), 'C', { size: 12, weight: 700, fill: p.text, halo: p.bg })
+  body += dot(cx, cy - rpx) + dot(cx, cy + rpx)
+  body += T(cx, cy - rpx - 9, `\u03C4_{max} = ${fmt(R)}`, { size: 11.5, weight: 700, fill: p.text, halo: p.bg })
+  body += dot(X(s1), cy) + dot(X(s2), cy)
+  body += T(X(s1), sgn > 0 ? cy - 10 : cy + 19, `\u03C3_1 = ${fmt(s1)}`, { size: 11.5, weight: 700, fill: p.text, halo: p.bg })
+  body += T(X(s2), sgn > 0 ? cy + 19 : cy - 10, `\u03C3_2 = ${fmt(s2)}`, { size: 11.5, weight: 700, fill: p.text, halo: p.bg })
+  body += dot(Xp[0], Xp[1], p.text) + dot(Yp[0], Yp[1], p.text)
+  if (Math.abs(txy) > 0.15 * R) {
+    body += T(Xp[0] + (sx >= avg ? 8 : -8), Xp[1] + 14, `X (${fmt(sx)}, ${fmt(txy)})`, { size: 11.5, weight: 700, anchor: sx >= avg ? 'start' : 'end', fill: p.text, halo: p.bg })
+    body += T(Yp[0] + (sy >= avg ? 8 : -8), Yp[1] - 8, `Y (${fmt(sy)}, ${fmt(-txy)})`, { size: 11.5, weight: 700, anchor: sy >= avg ? 'start' : 'end', fill: p.text, halo: p.bg })
+  }
+  const deg = (alpha * 180) / Math.PI
+  const lines = [
+    `Centre C = (\u03C3_x + \u03C3_y)/2 = ${fmt(avg)} ${unit}`,
+    `Radius R = ${fmt(R)} ${unit}`,
+    `\u03C3_1 = ${fmt(s1)} ${unit}, \u03C3_2 = ${fmt(s2)} ${unit}`,
+    `\u03C4_{max} = R = ${fmt(R)} ${unit}`,
+    Math.abs(alpha) > 0.06 ? `2\u03B8_p = ${fmt(Math.abs(deg))}\u00B0, so \u03B8_p = ${fmt(Math.abs(deg) / 2)}\u00B0 ${deg >= 0 ? 'counter-clockwise' : 'clockwise'} from the x-axis to \u03C3_1` : '\u03B8_p = 0: the x and y faces are already the principal planes',
+    'Positive \u03C4_{xy} is plotted downward',
+  ]
+  let y = cy + rpx + 52
+  lines.forEach((t) => { body += T(24, y, t, { size: 12, anchor: 'start', fill: p.text }); y += 17 })
+  return wrap(W, y + 4, body)
+}
+
+// ---------------------------------------------------------------------------
+// 14. Engine and power cycles on a P-V diagram: Otto, Diesel, Carnot, Brayton.
+//     The curves are calculated (isentropic: P V^g = constant, isothermal: P V = constant).
+// ---------------------------------------------------------------------------
+function pvCycle(spec, p) {
+  const raw = String(spec.cycle || spec.kind || 'otto').toLowerCase()
+  const kind = /diesel/.test(raw) ? 'diesel' : /carnot/.test(raw) ? 'carnot' : /brayton|joule|turbine/.test(raw) ? 'brayton' : 'otto'
+  const g = clamp(num(spec.gamma, 1.4), 1.1, 1.67)
+  const rIn = Number(spec.r)
+  const rcIn = Number(spec.rc)
+  let st
+  let segs
+  let names
+  let effLines = []
+  if (kind === 'otto') {
+    const rd = 3
+    const P2 = Math.pow(rd, g)
+    const P3 = P2 * 3
+    st = [[1, 1], [1 / rd, P2], [1 / rd, P3], [1, P3 * Math.pow(1 / rd, g)]]
+    segs = ['isentropic', 'isochoric', 'isentropic', 'isochoric']
+    names = ['Isentropic compression', 'Constant-volume heat addition', 'Isentropic expansion (power stroke)', 'Constant-volume heat rejection']
+    effLines = ['\u03B7 = 1 - 1/r^(\u03B3-1)']
+    if (rIn > 1) effLines.push(`For r = ${fmt(rIn)}: \u03B7 = ${fmt(100 * (1 - 1 / Math.pow(rIn, g - 1)))} %`)
+  } else if (kind === 'diesel') {
+    const rd = 5
+    const rc = rcIn > 1 ? clamp(rcIn, 1.3, 3) : 1.8
+    const P2 = Math.pow(rd, g)
+    const V3 = rc / rd
+    st = [[1, 1], [1 / rd, P2], [V3, P2], [1, P2 * Math.pow(V3, g)]]
+    segs = ['isentropic', 'isobaric', 'isentropic', 'isochoric']
+    names = ['Isentropic compression', 'Constant-pressure heat addition', 'Isentropic expansion', 'Constant-volume heat rejection']
+    effLines = ['\u03B7 = 1 - [1/r^(\u03B3-1)] x [(r_c^\u03B3 - 1) / (\u03B3 (r_c - 1))]']
+    if (rIn > 1 && rcIn > 1) effLines.push(`For r = ${fmt(rIn)}, r_c = ${fmt(rcIn)}: \u03B7 = ${fmt(100 * (1 - (1 / Math.pow(rIn, g - 1)) * ((Math.pow(rcIn, g) - 1) / (g * (rcIn - 1)))))} %`)
+  } else if (kind === 'brayton') {
+    const rp = 3
+    const V2 = Math.pow(1 / rp, 1 / g)
+    const V3 = V2 * 2.2
+    st = [[1, 1], [V2, rp], [V3, rp], [V3 * Math.pow(rp, 1 / g), 1]]
+    segs = ['isentropic', 'isobaric', 'isentropic', 'isobaric']
+    names = ['Isentropic compression (compressor)', 'Constant-pressure heat addition (combustor)', 'Isentropic expansion (turbine)', 'Constant-pressure heat rejection']
+    effLines = ['\u03B7 = 1 - 1/r_p^((\u03B3-1)/\u03B3)']
+    if (rIn > 1) effLines.push(`For r_p = ${fmt(rIn)}: \u03B7 = ${fmt(100 * (1 - 1 / Math.pow(rIn, (g - 1) / g)))} %`)
+  } else {
+    const V3 = 6
+    const P2 = 2
+    const P3 = P2 * Math.pow(2 / V3, g)
+    const cL = P3 * V3
+    const V4 = Math.pow(4 / cL, 1 / (g - 1))
+    st = [[1, 4], [2, P2], [V3, P3], [V4, cL / V4]]
+    segs = ['isothermal', 'isentropic', 'isothermal', 'isentropic']
+    names = ['Isothermal expansion (heat in at T_H)', 'Adiabatic (isentropic) expansion', 'Isothermal compression (heat out at T_L)', 'Adiabatic (isentropic) compression']
+    effLines = ['\u03B7 = 1 - T_L/T_H (temperatures in kelvin)']
+    const th = Number(spec.th)
+    const tl = Number(spec.tl)
+    if (th > 0 && tl > 0 && tl < th) effLines.push(`For T_H = ${fmt(th)} K, T_L = ${fmt(tl)} K: \u03B7 = ${fmt(100 * (1 - tl / th))} %`)
+  }
+  const sample = (type, A, B) => {
+    if (type === 'isochoric' || type === 'isobaric') return [A, B]
+    const out = []
+    for (let k = 0; k <= 36; k++) {
+      const V = A[0] + ((B[0] - A[0]) * k) / 36
+      out.push([V, type === 'isothermal' ? (A[1] * A[0]) / V : A[1] * Math.pow(A[0] / V, g)])
+    }
+    return out
+  }
+  const W = 380
+  const left = 56
+  const right = 350
+  const top = spec.title ? 52 : 30
+  const bottom = top + 230
+  const Vmax = Math.max(...st.map((q) => q[0])) * 1.12
+  const Pmax = Math.max(...st.map((q) => q[1])) * 1.12
+  const X = (v) => left + (v / Vmax) * (right - left)
+  const Y = (q) => bottom - (q / Pmax) * (bottom - top)
+  let body = ''
+  if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
+  else body += T(W / 2, 20, `${kind === 'otto' ? 'Otto' : kind === 'diesel' ? 'Diesel' : kind === 'brayton' ? 'Brayton' : 'Carnot'} cycle on a P-V diagram`, { size: 14, weight: 700, fill: p.text })
+  body += arrow(left, bottom, right + 14, bottom, p.sub, 1.6, 8) + arrow(left, bottom, left, top - 10, p.sub, 1.6, 8)
+  body += T(right + 14, bottom + 18, 'Volume V', { size: 12, anchor: 'end', fill: p.text })
+  body += T(left + 8, top - 12, 'Pressure P', { size: 12, anchor: 'start', fill: p.text })
+  const sc = (q) => [X(q[0]), Y(q[1])]
+  segs.forEach((type, i) => {
+    const pts = sample(type, st[i], st[(i + 1) % 4]).map(sc)
+    body += `<path d="${pts.map((q, k) => `${k ? 'L' : 'M'}${r1(q[0])} ${r1(q[1])}`).join('')}" fill="none" stroke="${p.accent}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
+    const n = pts.length
+    const a = n === 2 ? [pts[0][0] + (pts[1][0] - pts[0][0]) * 0.45, pts[0][1] + (pts[1][1] - pts[0][1]) * 0.45] : pts[Math.floor((n - 1) * 0.46)]
+    const b = n === 2 ? [pts[0][0] + (pts[1][0] - pts[0][0]) * 0.58, pts[0][1] + (pts[1][1] - pts[0][1]) * 0.58] : pts[Math.ceil((n - 1) * 0.6)]
+    if (Math.hypot(pts[n - 1][0] - pts[0][0], pts[n - 1][1] - pts[0][1]) > 26) body += arrow(a[0], a[1], b[0], b[1], p.accent, 2.6, 9)
+  })
+  const pts4 = st.map(sc)
+  const mx = pts4.reduce((s, q) => s + q[0], 0) / 4
+  const my = pts4.reduce((s, q) => s + q[1], 0) / 4
+  pts4.forEach((q, i) => {
+    const ux = q[0] - mx
+    const uy = q[1] - my
+    const d = Math.hypot(ux, uy) || 1
+    body += `<circle cx="${r1(q[0])}" cy="${r1(q[1])}" r="3.8" fill="${p.text}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += T(q[0] + (ux / d) * 13, q[1] + (uy / d) * 13 + 4, String(i + 1), { size: 13, weight: 700, fill: p.text, halo: p.bg })
+  })
+  let y = bottom + 40
+  names.forEach((nm, i) => { body += T(24, y, `${i + 1} to ${((i + 1) % 4) + 1}: ${nm}`, { size: 12, anchor: 'start', fill: p.text }); y += 17 })
+  y += 6
+  effLines.forEach((t) => { body += T(24, y, t, { size: 12, weight: 600, anchor: 'start', fill: p.text }); y += 17 })
+  y += 4
+  body += T(24, y, 'Schematic diagram, not to scale', { size: 11, anchor: 'start', fill: p.sub, italic: true })
+  return wrap(W, y + 12, body)
+}
+
+// ---------------------------------------------------------------------------
+// 15. Fatigue S-N curve: steel (endurance limit) or aluminium (no endurance limit).
+// ---------------------------------------------------------------------------
+function snCurve(spec, p) {
+  const alu = /alumin|copper|non.?ferrous|no.?limit/.test(String(spec.material || spec.kind || 'steel').toLowerCase())
+  const unit = spec.unit ? String(spec.unit) : 'MPa'
+  const val = (k) => (spec[k] !== undefined && spec[k] !== null && spec[k] !== '' && Number.isFinite(Number(spec[k])) ? ` (${fmt(Number(spec[k]))} ${unit})` : '')
+  const W = 380
+  const dy = spec.title ? 30 : 10
+  const left = 62
+  const right = 350
+  const top = 30 + dy
+  const bottom = 250 + dy
+  const X = (e) => left + ((e - 3) / 6) * (right - left)
+  const yTop = top + 16
+  const y0 = top + 42
+  const yKnee = top + 140
+  let body = ''
+  if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
+  body += arrow(left, bottom, right + 14, bottom, p.sub, 1.6, 8) + arrow(left, bottom, left, top - 10, p.sub, 1.6, 8)
+  body += T(left + 8, top - 12, 'Stress amplitude S', { size: 12, anchor: 'start', fill: p.text })
+  for (let e = 3; e <= 9; e++) {
+    body += line(X(e), bottom, X(e), bottom + 5, p.sub, 1.2)
+    body += T(X(e), bottom + 19, `10^${e}`, { size: 10.5, fill: p.sub })
+  }
+  body += T((left + right) / 2, bottom + 37, 'Number of cycles to failure N (log scale)', { size: 12, fill: p.text })
+  body += line(left, yTop, right, yTop, p.sub, 1.2, '5 4') + T(right, yTop - 6, `S_u, ultimate strength${val('su')}`, { size: 11, anchor: 'end', fill: p.text, halo: p.bg })
+  let items
+  if (!alu) {
+    body += line(left, yKnee, right, yKnee, p.sub, 1.2, '5 4')
+    body += `<path d="M${r1(X(3))} ${r1(y0)}L${r1(X(6))} ${r1(yKnee)}L${r1(right)} ${r1(yKnee)}" fill="none" stroke="${p.accent}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`
+    body += `<circle cx="${r1(X(6))}" cy="${r1(yKnee)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += T(right, yKnee + 16, `S_e, endurance limit${val('se')}`, { size: 11, anchor: 'end', fill: p.text, halo: p.bg })
+    items = ['Steel: the curve levels off at the endurance limit S_e', 'Above S_e the life is finite and falls as stress rises', 'At or below S_e the life is effectively infinite']
+  } else {
+    const yEnd = top + 166
+    body += `<path d="${smoothPath([[X(3), y0], [X(4.5), top + 78], [X(6), top + 114], [X(7.5), top + 144], [X(8.7), yEnd]])}" fill="none" stroke="${p.accent}" stroke-width="2.8" stroke-linecap="round"/>`
+    body += `<circle cx="${r1(X(8.7))}" cy="${r1(yEnd)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += line(X(8.7), yEnd, X(8.7), bottom, p.sub, 1.2, '5 4')
+    body += T(X(8.7) - 8, yEnd + 18, `Fatigue strength at 5\u00D710^8 cycles${val('sf')}`, { size: 11, anchor: 'end', fill: p.text, halo: p.bg })
+    items = ['Aluminium: no endurance limit, the curve keeps falling', 'So a fatigue strength is quoted at a stated life', 'for example at 5\u00D710^8 cycles']
+  }
+  let y = bottom + 62
+  items.forEach((t) => { body += T(24, y, t, { size: 12, anchor: 'start', fill: p.text }); y += 17 })
+  y += 4
   body += T(24, y, 'Schematic diagram, not to scale', { size: 11, anchor: 'start', fill: p.sub, italic: true })
   return wrap(W, y + 12, body)
 }
@@ -1619,6 +1852,17 @@ export function renderDiagram(spec, p) {
     case 'stressstrain':
     case 'stress-strain':
       return stressStrain(spec, p)
+    case 'mohr':
+    case 'mohr_circle':
+      return mohr(spec, p)
+    case 'pv':
+    case 'pv_cycle':
+    case 'cycle':
+      return pvCycle(spec, p)
+    case 'sn':
+    case 's_n':
+    case 'fatigue':
+      return snCurve(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
