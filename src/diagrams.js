@@ -6,7 +6,7 @@
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -1453,6 +1453,123 @@ function sfd(spec, p) {
 // Entry points
 // ---------------------------------------------------------------------------
 // The AI sometimes leaves out "type". Work it out from the other keys.
+
+// ---------------------------------------------------------------------------
+// 12. Stress-strain curve (concept diagram): ductile, brittle and "proof stress" materials.
+//     Every point is placed in code, so the labels always sit on the curve they name.
+// ---------------------------------------------------------------------------
+function stressStrain(spec, p) {
+  const kindRaw = String(spec.kind || spec.material || 'ductile').toLowerCase()
+  const kind = /brit|glass|cast|ceram|concrete/.test(kindRaw) ? 'brittle' : /proof|offset|alumin|copper|no.?yield|smooth/.test(kindRaw) ? 'proof' : 'ductile'
+  const unit = spec.unit ? String(spec.unit) : 'MPa'
+  const val = (...keys) => {
+    for (const k of keys) {
+      const v = Number(spec[k])
+      if (spec[k] !== undefined && spec[k] !== null && spec[k] !== '' && Number.isFinite(v)) return ` (${fmt(v)} ${unit})`
+    }
+    return ''
+  }
+  const W = 380
+  const dy = spec.title ? 30 : 10
+  const ox = 56
+  const oy = 250 + dy
+  const GREEN = '#22a979'
+  const ORANGE = '#e0703c'
+  const DOT = '#4aa3ff'
+  const P = (q) => [q[0], q[1] + dy]
+  const dot = (q) => `<circle cx="${r1(q[0])}" cy="${r1(q[1])}" r="3.8" fill="${DOT}" stroke="${p.bg}" stroke-width="1.5"/>`
+  const mark = (q, letter, mx, my, anchor = 'middle') => dot(q) + T(q[0] + mx, q[1] + my, letter, { size: 13, weight: 700, anchor, fill: p.text, halo: p.bg })
+  const cross = (q) => line(q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5, p.text, 2) + line(q[0] - 5, q[1] + 5, q[0] + 5, q[1] - 5, p.text, 2)
+  const stroke = (d, col) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
+  let body = ''
+  if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
+  body += arrow(ox, oy, ox, 22 + dy, p.sub, 1.6, 8)
+  body += arrow(ox, oy, 356, oy, p.sub, 1.6, 8)
+  body += T(ox + 8, 18 + dy, 'Stress \u03C3 = F/A', { size: 12, anchor: 'start', fill: p.text })
+  body += T(356, oy + 18, 'Strain \u03B5 = \u0394L/L', { size: 12, anchor: 'end', fill: p.text })
+  body += T(ox - 6, oy + 14, 'O', { size: 13, weight: 700, anchor: 'end', fill: p.text })
+
+  let regions = []
+  let items = []
+  if (kind === 'ductile') {
+    const O = P([56, 250])
+    const A = P([86, 146])
+    const B = P([92, 132])
+    const C = P([99, 110])
+    const D = P([107, 124])
+    const E = P([240, 60])
+    const F = P([322, 118])
+    body += stroke(`M${r1(O[0])} ${r1(O[1])}L${r1(A[0])} ${r1(A[1])}L${r1(B[0])} ${r1(B[1])}`, GREEN)
+    body += stroke(smoothPath([B, C, D, P([120, 121]), P([133, 124]), P([146, 118]), P([170, 98]), P([205, 73]), E, P([272, 67]), P([300, 86]), F]), ORANGE)
+    // unloading path from a point on the strain-hardening part: parallel to the elastic line, leaves the permanent set
+    const U = P([190, 84])
+    const slope = (250 - 146) / (86 - 56)
+    const xEnd = 190 - (250 - 84) / slope
+    body += line(U[0], U[1], xEnd, oy, p.sub, 1.6, '5 4')
+    body += arrow((ox + xEnd) / 2, oy + 12, ox, oy + 12, p.sub, 1.4, 6) + arrow((ox + xEnd) / 2, oy + 12, xEnd, oy + 12, p.sub, 1.4, 6)
+    body += T((ox + xEnd) / 2, oy + 28, 'Permanent set', { size: 11, fill: p.sub })
+    body += mark(A, 'A', -9, 4, 'end') + mark(B, 'B', -9, -2, 'end') + mark(C, 'C', 0, -9) + mark(D, 'D', 8, 16, 'start')
+    body += mark(E, 'E', 0, -10) + dot(F) + cross(F) + T(F[0] + 11, F[1] + 5, 'F', { size: 13, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
+    regions = ['Elastic region (O to B)', 'Plastic region (B to F)']
+    items = [
+      'A: Proportional limit' + val('proportional'),
+      'B: Elastic limit' + val('elastic'),
+      'C: Upper yield point' + val('upper_yield', 'yield'),
+      'D: Lower yield point' + val('lower_yield'),
+      'E: Ultimate tensile strength' + val('uts'),
+      'F: Breaking (fracture) point' + val('fracture'),
+      'Dashed line: unloading path (parallel to O to A)',
+    ]
+  } else if (kind === 'brittle') {
+    const O = P([56, 250])
+    const F = P([262, 112])
+    body += stroke(smoothPath([O, P([110, 205]), P([170, 160]), P([220, 131]), F]), GREEN)
+    body += dot(F) + cross(F) + T(F[0] + 11, F[1] + 5, 'F', { size: 13, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
+    regions = ['Elastic region (O to F)']
+    items = [
+      'O to F: straight line, elastic behaviour only',
+      'F: Fracture point' + val('fracture'),
+      'No yield point and no necking (brittle)',
+    ]
+  } else {
+    const O = P([56, 250])
+    const A = P([84, 152])
+    const Y = P([110, 111])
+    const E = P([235, 58])
+    const F = P([302, 98])
+    body += stroke(`M${r1(O[0])} ${r1(O[1])}L${r1(A[0])} ${r1(A[1])}`, GREEN)
+    body += stroke(smoothPath([A, P([97, 128]), Y, P([140, 90]), P([185, 70]), E, P([272, 66]), F]), ORANGE)
+    body += line(70, oy, Y[0], Y[1], p.sub, 1.6, '5 4')
+    body += T(76, oy + 14, '0.2% offset', { size: 11, anchor: 'start', fill: p.sub })
+    body += mark(A, 'A', -9, 4, 'end') + mark(Y, 'Y', 10, 15, 'start') + mark(E, 'E', 0, -10)
+    body += dot(F) + cross(F) + T(F[0] + 11, F[1] + 5, 'F', { size: 13, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
+    regions = ['Elastic region (O to A)', 'Plastic region (A to F)']
+    items = [
+      'A: Proportional limit' + val('proportional'),
+      'Y: Proof stress' + val('proof', 'yield') + ', 0.2% offset',
+      'E: Ultimate tensile strength' + val('uts'),
+      'F: Breaking (fracture) point' + val('fracture'),
+      'No clear yield point: proof stress is used',
+    ]
+  }
+
+  // legend under the drawing
+  let y = oy + 50
+  regions.forEach((label, i) => {
+    const x = i === 0 ? 24 : 200
+    body += line(x, y - 4, x + 20, y - 4, i === 0 ? GREEN : ORANGE, 3)
+    body += T(x + 27, y, label, { size: 12, anchor: 'start', fill: p.text })
+  })
+  y += 8
+  items.forEach((text) => {
+    y += 17
+    body += T(24, y, text, { size: 12, anchor: 'start', fill: p.text })
+  })
+  y += 22
+  body += T(24, y, 'Schematic diagram, not to scale', { size: 11, anchor: 'start', fill: p.sub, italic: true })
+  return wrap(W, y + 12, body)
+}
+
 export function inferType(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return ''
   const t = String(o.type || '').toLowerCase()
@@ -1498,6 +1615,10 @@ export function renderDiagram(spec, p) {
       return flow(spec, p)
     case 'sfd':
       return sfd(spec, p)
+    case 'stress_strain':
+    case 'stressstrain':
+    case 'stress-strain':
+      return stressStrain(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
