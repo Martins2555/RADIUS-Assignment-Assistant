@@ -75,7 +75,10 @@ DIAGRAM block (language "diagram"), pick the "type" that fits:
 10. Flowchart: {\"type\":\"flow\",\"title\":\"...\",\"nodes\":[{\"text\":\"Start\",\"kind\":\"start\"},{\"text\":\"Is x > 0?\",\"kind\":\"decision\"},...],\"edges\":[{\"from\":2,\"to\":3,\"label\":\"Yes\"},{\"from\":2,\"to\":5,\"label\":\"No\"}]}. Kinds: start, process, decision, io, end. \"from\" and \"to\" are node numbers (1 is the first node). Leave out \"edges\" to join the boxes in order. A decision needs a Yes edge and a No edge.
 11. Shear force and bending moment diagrams: {\"type\":\"sfd\",\"length\":6,\"unit\":\"m\",\"forceUnit\":\"kN\",\"supports\":[{\"kind\":\"pin\",\"at\":0,\"label\":\"A\"},{\"kind\":\"roller\",\"at\":6,\"label\":\"B\"}],\"loads\":[{\"kind\":\"point\",\"at\":2,\"value\":20},{\"kind\":\"udl\",\"from\":0,\"to\":6,\"value\":8}]}. \"value\" is the size of the load (downward unless \"dir\":\"up\"); a couple is {\"kind\":\"moment\",\"at\":3,\"value\":10,\"dir\":\"cw\"}. For a cantilever give one fixed support at 0 (or at the length). It works out the reactions, the shear force, the bending moment and the maximum moment itself, and draws the loaded beam, the SFD and the BMD. Use it whenever an SFD or BMD is asked for (not the plain \"beam\" type), and make the working agree with it.
 12. Stress-strain curve (the idea, without a data table): {\"type\":\"stress_strain\",\"kind\":\"ductile\"} draws a labelled stress-strain curve with the proportional limit A, elastic limit B, upper yield point C, lower yield point D, ultimate tensile strength E and breaking point F, the elastic and plastic regions and the permanent set after unloading. Other kinds: \"brittle\" (cast iron, glass, ceramics: breaks with no yield) and \"proof\" (aluminium, copper: no clear yield point, shows the 0.2% proof stress). Optional: \"title\", \"unit\" and the student's real values as numbers in \"proportional\", \"elastic\", \"upper_yield\", \"lower_yield\", \"uts\", \"fracture\", \"proof\". Use this block (not a graph block) whenever the student asks to explain or draw a stress-strain curve, the elastic limit, yield point, ultimate strength or breaking point and gives no test data. If they give real test data, use a graph block with \"series\" instead.
-13. Anything else (only if none of the types above can show it): a block with the language "svg" containing one complete <svg> element, written like this: start with <svg viewBox="0 0 380 H"> where H is at most 420; use only svg, g, path, line, polyline, polygon, rect, circle, ellipse, text, tspan, defs and marker; no scripts, images, styles or classes. For every colour use only the words "TEXT" (lines and text), "MUTED" (secondary or hidden lines) and "ACCENT" (the highlighted part), or "none", for example stroke="TEXT" fill="none" or fill="ACCENT". Put arrowhead markers in <defs> with fill="TEXT". Text must be at least 11 px (font-size="12") and every label must stay inside the viewBox, clear of lines and of other labels. Keep it simple and exact, and double-check coordinates. Use this "svg" block only when none of the types above fits (try "sketch" first).
+13. Mohr's circle: {\"type\":\"mohr\",\"sx\":80,\"sy\":20,\"txy\":30,\"unit\":\"MPa\"}: sx and sy are the normal stresses (tension positive) and txy is the shear stress on the x face, with the numbers from the question. The app calculates the centre, radius, principal stresses, maximum shear stress and principal angle and prints them under the drawing, so your worked answer must give the same numbers. Use it for any Mohr's circle, principal stress or maximum shear stress question.
+14. Engine cycle on a P-V diagram: {\"type\":\"pv\",\"cycle\":\"otto\",\"r\":8}: cycle is otto, diesel, brayton or carnot. Optional: \"r\" (compression ratio, or pressure ratio for brayton), \"rc\" (cut-off ratio for diesel), \"gamma\" (default 1.4), \"th\" and \"tl\" in kelvin (carnot). The drawing is schematic and prints the efficiency formula, and the efficiency for the numbers you give.
+15. Fatigue S-N curve: {\"type\":\"sn\",\"material\":\"steel\"} or \"aluminium\" (no endurance limit). Optional numbers \"su\", \"se\" (steel), \"sf\" (aluminium) and \"unit\".
+16. Anything else (only if none of the types above can show it): a block with the language "svg" containing one complete <svg> element, written like this: start with <svg viewBox="0 0 380 H"> where H is at most 420; use only svg, g, path, line, polyline, polygon, rect, circle, ellipse, text, tspan, defs and marker; no scripts, images, styles or classes. For every colour use only the words "TEXT" (lines and text), "MUTED" (secondary or hidden lines) and "ACCENT" (the highlighted part), or "none", for example stroke="TEXT" fill="none" or fill="ACCENT". Put arrowhead markers in <defs> with fill="TEXT". Text must be at least 11 px (font-size="12") and every label must stay inside the viewBox, clear of lines and of other labels. Keep it simple and exact, and double-check coordinates. Use this "svg" block only when none of the types above fits (try "sketch" first).
 
 ${GRAPH_SPEC_HELP}`
 
@@ -92,7 +95,7 @@ const OLD_REPLY_CHARS = Math.max(400, Number(process.env.OLD_REPLY_CHARS) || 150
 // Words that clearly ask for a picture (used in every mode).
 const DIAGRAM_ASK = /\b(draw|drawing|sketch|diagram|plot|graph|illustrat\w*|visuali[sz]e|depict|schematic|figure|label(?:led)?)\b|unit cell|show me/i
 // Engineering and physics topics where a drawing usually helps (used for calculative questions).
-const DIAGRAM_TOPIC = /\b(miller|crystal|lattice|plane|beam|cantilever|support|reaction|udl|truss|shear|bending|moment|free[\s-]?body|fbd|forces?|incline|pulley|friction|circuit|resistors?|capacitors?|inductors?|battery|series|parallel|lens|focal|mirror|rays?|optics|projectile|trajectory|flow\s*chart|waves?|wavelength|amplitude|crest|trough|transverse|longitudinal|oscillat\w*|sinusoid\w*|standing wave|nodes?|antinodes?|stress[\s-]?strain|elastic\w*|yield\w*|ductile|brittle|hooke\w*|tensile)\b/i
+const DIAGRAM_TOPIC = /\b(miller|crystal|lattice|plane|beam|cantilever|support|reaction|udl|truss|shear|bending|moment|free[\s-]?body|fbd|forces?|incline|pulley|friction|circuit|resistors?|capacitors?|inductors?|battery|series|parallel|lens|focal|mirror|rays?|optics|projectile|trajectory|flow\s*chart|waves?|wavelength|amplitude|crest|trough|transverse|longitudinal|oscillat\w*|sinusoid\w*|standing wave|nodes?|antinodes?|stress[\s-]?strain|elastic\w*|yield\w*|ductile|brittle|hooke\w*|tensile|mohr|principal\s+stress\w*|otto|diesel|carnot|brayton|fatigue|endurance)\b/i
 
 function needsDiagramRules({ question, history, tool, mode, hasAttachments }) {
   if (tool === 'graph') return false // Graph mode carries its own copy of the graph rules
@@ -692,8 +695,9 @@ export default async function handler(req, res) {
   // it's free-form user input, so no instruction-like or oddly long values
   // get treated as part of the system prompt.
   const safeNickname = typeof nickname === 'string' ? nickname.trim().slice(0, 40) : ''
+  const isFirstTurn = !Array.isArray(history) || history.length === 0
   const nicknameLine = safeNickname
-    ? `The student's preferred name is "${safeNickname}". Address them by this name naturally every so often (e.g. in greetings or encouragement) - not in every single message, and never in a forced or repetitive way.`
+    ? `The student's preferred name is "${safeNickname}". ${isFirstTurn ? 'You may greet them by name once, in one short line, in this first reply.' : 'This is not the first message of the chat: do not greet them or open with their name.'} Elsewhere use the name only rarely and naturally, never in a forced or repetitive way.`
     : ''
 
   const STYLE_HINTS = {
@@ -798,6 +802,8 @@ IMAGES: If the student attaches images or files, they may contain handwritten or
 ${diagramBlock}
 
 ${nicknameLine}
+
+REPLY OPENING: start straight with the answer. After the first reply of a chat do not open with a greeting, and never write lead-in lines such as 'Here is the diagram:', 'Here is the explanation' or 'Here is the labelled stress-strain diagram'. The diagram or the working simply follows.
 
 ${modeLine}${projectBlock}
 
