@@ -1638,6 +1638,7 @@ function mohr(spec, p) {
     `Radius R = ${fmt(R)} ${unit}`,
     `\u03C3_1 = ${fmt(s1)} ${unit}, \u03C3_2 = ${fmt(s2)} ${unit}`,
     `\u03C4_{max} = R = ${fmt(R)} ${unit}`,
+    `Check: \u03C3_1 + \u03C3_2 = \u03C3_x + \u03C3_y = ${fmt(sx + sy)} ${unit}`,
     Math.abs(alpha) > 0.06 ? `2\u03B8_p = ${fmt(Math.abs(deg))}\u00B0, so \u03B8_p = ${fmt(Math.abs(deg) / 2)}\u00B0 ${deg >= 0 ? 'counter-clockwise' : 'clockwise'} from the x-axis to \u03C3_1` : '\u03B8_p = 0: the x and y faces are already the principal planes',
     'Positive \u03C4_{xy} is plotted downward',
   ]
