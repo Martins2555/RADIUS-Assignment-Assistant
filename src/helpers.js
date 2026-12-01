@@ -167,6 +167,7 @@ const TITLE_LEADS = [
   /^(?:question|q|problem|exercise|task)\s*\d+[a-z]?\s*[:.)-]*\s*/i,
   /^\(?\d+[a-z]?[.):]\s+/,
   /^(?:solve|answer|attempt|find|calculate|compute|determine|work out|evaluate|explain|describe|define|tell me about|give me|show me|write|what (?:is|are|was|were)|what's)\b[\s,:;-]*/i,
+  /^(?:with|using|by)\s+(?:the\s+)?(?:aid|help)\s+of\s+(?:an?|the)?\s*(?:[\w-]+\s+){0,4}?(?:diagram|figure|sketch|graph|drawing)s?\b[\s,:;-]*/i,
   /^(?:the following|following|(?:this|these|my)\s+(?:question|questions|problem|problems|assignment))\b[\s,:;-]*/i,
 ]
 const TITLE_STOP = /\s+(?:the|of|and|to|a|an|in|on|by|for|with|at|is|are|from|that|which)$/i

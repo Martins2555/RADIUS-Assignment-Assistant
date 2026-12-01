@@ -1096,6 +1096,23 @@ function Dashboard({ session }) {
         conversationId = newConv.id
         setActiveConversationId(conversationId)
         setConversations((prev) => [newConv, ...prev])
+        // A clearer, AI-written name arrives a moment later (it does not delay the reply or use a request).
+        if (userText && userText.trim().length > 8) {
+          const namedId = newConv.id
+          fetch('/api/title', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({ text: userText, tool, mode, subject: subject || '' }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(async (j) => {
+              const nice = j && typeof j.title === 'string' ? j.title.trim() : ''
+              if (!nice) return
+              setConversations((prev) => prev.map((cv) => (cv.id === namedId ? { ...cv, title: nice } : cv)))
+              await supabase.from('conversations').update({ title: nice }).eq('id', namedId)
+            })
+            .catch(() => {})
+        }
       }
 
       const attachmentMarkdownParts = []
