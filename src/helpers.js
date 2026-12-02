@@ -13,6 +13,8 @@ export function cleanStreamText(raw, live = false) {
   else t = t.replace(/<[a-z_]{0,11}$/, '')
   // Live preview only: hide drawing code and unfinished formulas until the checked reply replaces it.
   if (live) t = tidyStreaming(t)
+  // Drop an announcing line right before a drawing ("Here is the diagram:"): the drawing speaks for itself.
+  t = t.replace(/^[ \t]*Here (?:is|are)\b[^\n]{0,90}:[ \t]*\n+(?=```(?:diagram|graph))/gim, '')
   return t.trim() ? t : ''
 }
 
