@@ -1,7 +1,8 @@
 // Photos for the backup providers (they use the OpenAI-style message format).
 // Gemini reads images and PDFs itself. The backups can only take images, so this
 // returns null (and the backups are skipped) when any attachment is not an image.
-export function buildVisionMessages(chatMessages, contents, maxImages = 5) {
+// Groq's vision model accepts at most 3 images per request, so only the first 3 are sent to the backups.
+export function buildVisionMessages(chatMessages, contents, maxImages = 3) {
   try {
     const last = contents && contents[contents.length - 1]
     if (!last || !Array.isArray(last.parts)) return null

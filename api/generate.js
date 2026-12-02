@@ -35,8 +35,10 @@ const OPENAI_COMPAT_PROVIDERS = [
 // Backups that can also read photos. Used after Gemini, only when every attachment is an image
 // (see api/_vision.js). Change the models from Vercel env vars if a provider retires one.
 const VISION_PROVIDERS = [
+  // meta-llama/llama-4-scout-17b-16e-instruct was retired by Groq on 17 July 2026 (it returned 404).
+  // qwen/qwen3.8-27b is Groq's current vision model (max 3 images per request).
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b' },
   { name: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', keyEnv: 'MISTRAL_API_KEY', model: process.env.MISTRAL_VISION_MODEL || 'mistral-small-latest' },
-  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct' },
   { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_VISION_MODEL || 'openrouter/free' },
 ]
 
@@ -907,7 +909,7 @@ ${closingLine}`
   // Every reply should start appearing within about 15 seconds of the request starting: the waits for the
   // first word of each model are shortened to fit what is left of that time, so a slow model hands over
   // to the next one quickly instead of keeping the student waiting.
-  const FIRST_WORD_BY = DEADLINE - 37000
+  const FIRST_WORD_BY = DEADLINE - (imageList.length > 0 ? 28000 : 37000)
 
   // Some free models answer with nonsense (for example a safety-classifier
   // model reached through OpenRouter's auto-picker replying "User Safety: safe").
@@ -1048,7 +1050,13 @@ ${closingLine}`
   const heavyRequest = effTool === 'graph' || mode === 'calculative' || hasFiles
 
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
-  const extraBody = (provider) => (provider.name === 'groq' && /gpt-oss/.test(provider.model) ? { reasoning_effort: 'low' } : {})
+  const extraBody = (provider) => {
+    if (provider.name !== 'groq') return {}
+    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: 'low' }
+    // Qwen on Groq: think a little but never return the thinking text (it would show up as <think> in the reply).
+    if (/qwen/.test(provider.model)) return { reasoning_effort: 'low', reasoning_format: 'hidden' }
+    return {}
+  }
 
   // Before a broken reply is continued, cut it back so it does not end inside a
   // formula or code block (the continuation would then start half-way through one).
@@ -1134,7 +1142,7 @@ ${closingLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    const firstWait = Math.min(heavyRequest && model === GEMINI_MODELS[0] ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
+    const firstWait = Math.min(heavyRequest && (model === GEMINI_MODELS[0] || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
@@ -1209,7 +1217,7 @@ ${closingLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    let timer = setTimeout(() => ac.abort(), Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
+    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
       const baseMessages = provider.messages || chatMessages
