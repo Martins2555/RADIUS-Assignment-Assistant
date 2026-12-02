@@ -1715,7 +1715,7 @@ function pvCycle(spec, p) {
   const W = 380
   const left = 56
   const right = 350
-  const top = spec.title ? 52 : 30
+  const top = 58
   const bottom = top + 230
   const Vmax = Math.max(...st.map((q) => q[0])) * 1.12
   const Pmax = Math.max(...st.map((q) => q[1])) * 1.12
