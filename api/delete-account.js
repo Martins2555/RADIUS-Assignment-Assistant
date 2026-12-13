@@ -49,10 +49,12 @@ export default async function handler(req, res) {
     // everything found there.
     for (const bucket of ['assignment-images', 'avatars']) {
       try {
-        const { data: files } = await supabaseAdmin.storage.from(bucket).list(userId)
-        if (files?.length) {
-          const paths = files.map((f) => `${userId}/${f.name}`)
-          await supabaseAdmin.storage.from(bucket).remove(paths)
+        // Storage lists 100 files at a time, so repeat until the folder is empty.
+        for (let page = 0; page < 50; page++) {
+          const { data: files } = await supabaseAdmin.storage.from(bucket).list(userId)
+          if (!files?.length) break
+          const { error } = await supabaseAdmin.storage.from(bucket).remove(files.map((f) => `${userId}/${f.name}`))
+          if (error) break
         }
       } catch (e) {
         console.error(`Failed to clear ${bucket} for user ${userId}:`, e.message)
@@ -72,6 +74,8 @@ export default async function handler(req, res) {
     await supabaseAdmin.from('profiles').delete().eq('user_id', userId)
     await supabaseAdmin.from('rate_limits').delete().eq('user_id', userId)
     await supabaseAdmin.from('study_library').delete().eq('user_id', userId)
+    await supabaseAdmin.from('saved_files').delete().eq('user_id', userId)
+    await supabaseAdmin.from('user_memory').delete().eq('user_id', userId)
     await supabaseAdmin.from('push_subscriptions').delete().eq('user_id', userId)
     await supabaseAdmin.from('project_files').delete().eq('user_id', userId)
     await supabaseAdmin.from('projects').delete().eq('user_id', userId)
