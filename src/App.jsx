@@ -16,6 +16,8 @@ import { LongPressMenu, MessageBubble } from './chat.jsx'
 import { LockModal, NicknamePrompt } from './modals.jsx'
 import { HOURLY_LIMIT, TOOLS, TOOL_INFO, TOOL_PLACEHOLDERS } from './constants.js'
 import { Cube3D } from './visuals.jsx'
+import { RecentUploads, UploadsPicker, saveUpload, uploadToAttachment } from './uploads.jsx'
+import { learnFromMessage } from './memory.jsx'
 import { GyroHero, LaunchSplash, SignInOverlay } from './motion.jsx'
 import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.jsx'
 
@@ -76,6 +78,8 @@ function Dashboard({ session }) {
   const [subject, setSubject] = useState('')
   const [assignmentText, setAssignmentText] = useState('')
   const [attachedFiles, setAttachedFiles] = useState([])
+  const [uploadsOpen, setUploadsOpen] = useState(false)
+  const [savingFile, setSavingFile] = useState(null)
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -597,6 +601,35 @@ function Dashboard({ session }) {
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
   }
 
+  // ---- My Uploads ----
+  const handleSaveUpload = async (file) => {
+    if (savingFile || file.savedId) return
+    setSavingFile(file)
+    try {
+      const savedId = await saveUpload(session.user.id, file)
+      setAttachedFiles((prev) => prev.map((f) => (f === file ? { ...f, savedId } : f)))
+      showToast('Saved to My Uploads')
+    } catch (e) {
+      console.error('Save upload failed:', e)
+      setError(`Couldn't save that file: ${e.message}`)
+    }
+    setSavingFile(null)
+  }
+
+  const handlePickUploads = async (items) => {
+    setUploadsOpen(false)
+    setAttachMenuOpen(false)
+    const fresh = items.filter((it) => !attachedFiles.some((f) => f.savedId === it.id))
+    const room = MAX_FILES - attachedFiles.length
+    if (fresh.length > room) setError(`You can attach up to ${MAX_FILES} files at once.`)
+    try {
+      const picked = await Promise.all(fresh.slice(0, Math.max(0, room)).map(uploadToAttachment))
+      setAttachedFiles((prev) => [...prev, ...picked.filter((p) => !prev.some((f) => f.savedId === p.savedId))].slice(0, MAX_FILES))
+    } catch (e) {
+      setError('Could not open that saved file. Please try again.')
+    }
+  }
+
   // ---- Voice input (the phone's built-in speech-to-text) ----
   const SpeechRecognitionCtor =
     typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null
@@ -1114,6 +1147,8 @@ function Dashboard({ session }) {
             .catch(() => {})
         }
       }
+
+      learnFromMessage(userText, session.access_token)
 
       const attachmentMarkdownParts = []
       const filesForApi = []
@@ -1849,6 +1884,14 @@ function Dashboard({ session }) {
                 </div>
               )}
               <button
+                type="button"
+                onClick={() => handleSaveUpload(file)}
+                disabled={!!file.savedId || !!savingFile}
+                style={{ width: '100%', marginTop: '4px', padding: '2px 0', borderRadius: '999px', border: `1px solid ${file.savedId ? c.accent : c.border}`, background: c.surface, color: file.savedId ? c.accent : c.text, fontSize: '0.66rem', fontWeight: 700, cursor: file.savedId ? 'default' : 'pointer' }}
+              >
+                {file.savedId ? 'Saved ✓' : savingFile === file ? 'Saving...' : 'Save'}
+              </button>
+              <button
                 onClick={() => handleRemoveFile(index)}
                 type="button"
                 style={{ position: 'absolute', top: '-6px', right: '-6px', width: '20px', height: '20px', borderRadius: '50%', border: 'none', backgroundColor: '#ef4444', color: '#fff', fontSize: '0.7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -1887,6 +1930,8 @@ function Dashboard({ session }) {
         onSave={handleSaveQuiz}
         onRetry={() => quizOverlay?.redo?.()}
       />
+
+      {uploadsOpen && <UploadsPicker c={c} onPick={handlePickUploads} onClose={() => setUploadsOpen(false)} />}
 
       {projectManagerOpen && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 70, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text, overflowY: 'auto', padding: '1.2rem' }}>
@@ -1961,6 +2006,17 @@ function Dashboard({ session }) {
                 </span>
                 Camera
               </button>
+              <button
+                type="button"
+                style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%' }}
+                onClick={() => { setAttachMenuOpen(false); setUploadsOpen(true) }}
+              >
+                <span style={{ ...styles.attachMenuIconWrap, backgroundColor: c.bg }}>
+                  <FileAttachIcon color={c.accent} />
+                </span>
+                My Uploads
+              </button>
+              <RecentUploads c={c} onPick={handlePickUploads} />
             </div>
           )}
         </div>

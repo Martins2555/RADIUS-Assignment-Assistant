@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { RESPONSE_STYLES, SUBJECTS, accentColors, accentOrder, getPalette, hexToRgba } from './theme.js'
 import { BackIcon, CameraIcon, FlameIcon, XSocialIcon } from './icons.jsx'
 import { supabase } from './supabaseClient'
+import { MemoryCard } from './memory.jsx'
 import { btnPrimary, styles } from './styles.js'
 import { urlBase64ToUint8Array } from './helpers.js'
 
@@ -391,6 +392,8 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
           </span>
         </div>
       </SettingsCard>
+
+      <MemoryCard c={c} session={session} />
 
       {/* Install as an app */}
       <InstallCard c={c} />
