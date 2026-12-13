@@ -878,7 +878,7 @@ ${closingLine}`
   )
   // Web search and file downloads run side by side; neither waits for the other.
   // Files from earlier in the chat go back beside the message they came with.
-  const [searchDone, fetchedParts] = await Promise.all([searchPromise || Promise.resolve([]), filesPromise, needsEarlierFiles(assignmentText) ? attachEarlierFiles(sentHistory, contents) : 0])
+  const [searchDone, fetchedParts] = await Promise.all([searchPromise || Promise.resolve([]), filesPromise, needsEarlierFiles(assignmentText, imageList.length > 0) ? attachEarlierFiles(sentHistory, contents) : 0])
   searchResults = searchDone
   const searchBlock = searchResults.length
     ? `\n\n[WEB SEARCH RESULTS fetched just now (today is ${todayText}). They are newer than your training data. Base your answer on them for anything recent, refer to them as [1], [2] and so on when you use them, and if they do not answer the question, say so instead of guessing.]\n` +

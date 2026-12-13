@@ -6,15 +6,22 @@
 //    chat keeps the first exchange and the newest messages in full, and the middle is boiled down
 //    to its key details right here in code (no extra AI call, so no waiting).
 //  - Earlier photos and PDFs are only downloaded again when the message seems to be about them.
-const HISTORY_CHARS = Math.max(20000, Number(process.env.HISTORY_CHARS) || 60000)
+const HISTORY_CHARS = Math.max(20000, Number(process.env.HISTORY_CHARS) || 30000)
 const DIGEST_CHARS = 8000
 const MAX_OLD_FILES = 4
 const MAX_OLD_BYTES = 6 * 1024 * 1024
-const FILE_WAIT_MS = 2500
-const ABOUT_A_FILE = /\b(photo|picture|pic|image|screenshot|snap|file|pdf|document|page|attach\w*|upload\w*|sent|diagram|figure|table|handwrit\w*|(question|number|no\.?|qn?)\s*\d+[a-z]?|(first|second|third|last|next|other) (one|question|problem))\b/i
+const FILE_WAIT_MS = 1500
+// Words that clearly point at a photo or file. Everyday words such as page, table, figure or
+// diagram are left out on purpose: they are common in normal questions and would make the app
+// download old files for nothing.
+const POINTS_AT_FILE = /\b(photo|picture|pic|image|screenshot|snap|file|pdf|attach\w*|upload\w*|handwrit\w*|(first|second|third|last|previous|earlier|other) (one|photo|picture|image|file|question|problem))\b/i
+// "Do question 2" usually means a question on an earlier photo, but when the message brings a new
+// file of its own, that file is what it is about.
+const POINTS_AT_NUMBER = /\b(question|qn?|no\.?|number|problem)\s*\d+[a-z]?\b/i
 
-export function needsEarlierFiles(message) {
-  return ABOUT_A_FILE.test(String(message || ''))
+export function needsEarlierFiles(message, hasNewFiles = false) {
+  const text = String(message || '')
+  return POINTS_AT_FILE.test(text) || (!hasNewFiles && POINTS_AT_NUMBER.test(text))
 }
 const LINK = /!?\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g
 const TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
