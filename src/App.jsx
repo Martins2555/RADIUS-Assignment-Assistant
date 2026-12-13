@@ -606,8 +606,9 @@ function Dashboard({ session }) {
     if (savingFile || file.savedId) return
     setSavingFile(file)
     try {
-      const savedId = await saveUpload(session.user.id, file)
-      setAttachedFiles((prev) => prev.map((f) => (f === file ? { ...f, savedId } : f)))
+      const saved = await saveUpload(session.user.id, file)
+      // From now on this attachment points at the saved copy, so sending it needs no second upload.
+      setAttachedFiles((prev) => prev.map((f) => (f === file ? { ...f, savedId: saved.id, savedPath: saved.path } : f)))
       showToast('Saved to My Uploads')
     } catch (e) {
       console.error('Save upload failed:', e)
@@ -1155,16 +1156,20 @@ function Dashboard({ session }) {
       const attachmentFailures = []
       for (const file of filesToSend) {
         throwIfStopped()
-        const ext = file.mimeType === 'application/pdf' ? 'pdf' : (file.mimeType.split('/')[1] || 'dat')
-        const path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-        const blob = await (await fetch(`data:${file.mimeType};base64,${file.base64}`)).blob()
-        const { error: uploadError } = await supabase.storage
-          .from('assignment-images')
-          .upload(path, blob, { contentType: file.mimeType })
-        if (uploadError) {
-          console.error('Attachment upload failed:', file.name, uploadError)
-          attachmentFailures.push(`"${file.name || 'file'}" didn't upload: ${uploadError.message}`)
-          continue
+        // A saved file is already in storage: use that copy, no upload (this keeps the reply start fast).
+        let path = file.savedPath || ''
+        if (!path) {
+          const ext = file.mimeType === 'application/pdf' ? 'pdf' : (file.mimeType.split('/')[1] || 'dat')
+          path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+          const blob = await (await fetch(`data:${file.mimeType};base64,${file.base64}`)).blob()
+          const { error: uploadError } = await supabase.storage
+            .from('assignment-images')
+            .upload(path, blob, { contentType: file.mimeType })
+          if (uploadError) {
+            console.error('Attachment upload failed:', file.name, uploadError)
+            attachmentFailures.push(`"${file.name || 'file'}" didn't upload: ${uploadError.message}`)
+            continue
+          }
         }
         // Signed URL instead of a public one — the bucket is private, so this is
         // required for the link to work at all. Expiry is set very long (10 years)

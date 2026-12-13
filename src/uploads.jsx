@@ -2,7 +2,6 @@
 // opening the phone's gallery.
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
-import { fileToBase64 } from './helpers.js'
 import { styles } from './styles.js'
 
 const BUCKET = 'assignment-images'
@@ -20,7 +19,7 @@ export async function saveUpload(userId, file) {
     await supabase.storage.from(BUCKET).remove([path])
     throw new Error(error.message)
   }
-  return data.id
+  return { id: data.id, path }
 }
 
 export async function listUploads(limit = 60) {
@@ -31,18 +30,21 @@ export async function listUploads(limit = 60) {
   return data.map((f, i) => ({ ...f, url: links?.[i]?.signedUrl || null }))
 }
 
-// Turns a saved file back into the same shape as a freshly picked one.
+// Turns a saved file into an attachment WITHOUT downloading it: the copy already in storage is used
+// as it is, so picking is instant and sending needs no second upload (App.jsx reads savedPath).
 export async function uploadToAttachment(item) {
-  const { data, error } = await supabase.storage.from(BUCKET).download(item.storage_path)
-  if (error) throw new Error(error.message)
-  const base64 = await fileToBase64(data)
   const isImage = item.mime_type.startsWith('image/')
-  return { base64, mimeType: item.mime_type, preview: isImage ? `data:${item.mime_type};base64,${base64}` : null, name: item.name, savedId: item.id }
+  return { savedPath: item.storage_path, mimeType: item.mime_type, preview: isImage ? item.url || null : null, name: item.name, savedId: item.id }
 }
 
 async function deleteUpload(item) {
   const { error } = await supabase.from('saved_files').delete().eq('id', item.id)
   if (error) throw new Error(error.message)
+  // Chats that used this file link to the same copy, so it is only removed when no chat uses it.
+  const key = String(item.storage_path || '').split('/').pop()
+  if (!key) return
+  const { data: used, error: usedError } = await supabase.from('messages').select('id').ilike('content', `%${key}%`).limit(1)
+  if (usedError || (used && used.length)) return
   await supabase.storage.from(BUCKET).remove([item.storage_path])
 }
 
