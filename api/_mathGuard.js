@@ -317,21 +317,22 @@ function evalNumeric(src) {
     return v
   }
   function term() {
-    let v = power()
+    let v = unary()
     for (;;) {
-      if (s[i] === '*') { i++; v *= power() } else if (s[i] === '/') { i++; v /= power() } else if (s[i] === '(' || s.startsWith('pi', i) || s.startsWith('sqrt', i)) v *= power()
+      if (s[i] === '*') { i++; v *= unary() } else if (s[i] === '/') { i++; v /= unary() } else if (s[i] === '(' || s.startsWith('pi', i) || s.startsWith('sqrt', i)) v *= power()
       else return v
     }
   }
-  function power() {
-    const b = unary()
-    if (s[i] === '^') { i++; return Math.pow(b, power()) }
-    return b
-  }
+  // A minus sign binds looser than a power, as in maths: -3^2 is -(3^2) = -9, and -pi^2 is -(pi^2).
   function unary() {
     if (s[i] === '-') { i++; return -unary() }
     if (s[i] === '+') { i++; return unary() }
-    return atom()
+    return power()
+  }
+  function power() {
+    const b = atom()
+    if (s[i] === '^') { i++; return Math.pow(b, unary()) }
+    return b
   }
   function atom() {
     if (s[i] === '(') { i++; const v = expr(); if (s[i] !== ')') fail(); i++; return v }
