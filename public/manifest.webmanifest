@@ -2,6 +2,7 @@
   "name": "RADIUS",
   "short_name": "RADIUS",
   "description": "All-Round Assignment and Task Assistant for students",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
