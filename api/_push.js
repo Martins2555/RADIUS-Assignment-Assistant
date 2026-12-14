@@ -33,7 +33,8 @@ export async function sendToSubscriptions(subs, payload, onGone) {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body,
-          { TTL: 60 * 60 * 6 }
+          // 'high' asks Android to deliver at once, even while the phone is saving battery.
+          { TTL: 60 * 60 * 6, urgency: 'high' }
         )
         sent += 1
       } catch (e) {

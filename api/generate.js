@@ -1593,10 +1593,11 @@ ${closingLine}`
       if (list.length) text += `\n\n<!--SRC:${encodeURIComponent(JSON.stringify(list))}-->`
     }
 
-    // The student left (app minimised or phone asleep) before the answer was
-    // finished. Save it ourselves so it is waiting in the chat when they come
-    // back, and tell them with a push notification.
-    if (clientGone && typeof conversationId === 'string' && /^[0-9a-f-]{36}$/i.test(conversationId)) {
+    // The server saves every chat answer itself, then sends a push. It does not wait to
+    // find out whether the student is still there: a phone that froze RADIUS often leaves
+    // the connection looking open, so the answer was never saved and never announced.
+    let saved = false
+    if (typeof conversationId === 'string' && /^[0-9a-f-]{36}$/i.test(conversationId) && (req.body.serverSaves === true || clientGone)) {
       try {
         const stored = ['explain', 'solution'].includes(saveKind) ? `<!--KIND:${saveKind}-->\n${text}` : text
         // If the app already saved something newer for this chat (the student
@@ -1610,6 +1611,8 @@ ${closingLine}`
           .gt('created_at', requestStartedAt)
           .limit(1)
         if (newer && newer.length) throw new Error('already-handled')
+        // Regenerate: remember the old answer, and remove it only after the new one is saved.
+        let oldRowId = null
         if (replaceLast === true) {
           const { data: lastRows } = await supabaseAsUser
             .from('messages')
@@ -1618,44 +1621,33 @@ ${closingLine}`
             .eq('role', 'assistant')
             .order('created_at', { ascending: false })
             .limit(1)
-          if (lastRows && lastRows[0]) await supabaseAsUser.from('messages').delete().eq('id', lastRows[0].id)
+          oldRowId = lastRows && lastRows[0] ? lastRows[0].id : null
         }
         const { error: saveError } = await supabaseAsUser
           .from('messages')
           .insert({ conversation_id: conversationId, role: 'assistant', content: stored })
         if (saveError) {
-          console.error('Saving the answer for a disconnected client failed:', saveError.message)
+          console.error('Saving the answer on the server failed:', saveError.message)
         } else {
-          await sendPushToUser(
-            supabaseAsUser,
-            userData.user.id,
-            { title: 'Your answer is ready', body: 'RADIUS finished working on your question. Tap to read it.', tag: 'radius-reply', url: `/?open=${conversationId}` },
-            'notify_replies'
-          )
+          saved = true
+          if (oldRowId) await supabaseAsUser.from('messages').delete().eq('id', oldRowId)
+          // The service worker skips showing this when RADIUS is open on screen.
+          pendingPush = async () => {
+            try {
+              await Promise.race([
+                sendPushToUser(
+                  supabaseAsUser,
+                  userData.user.id,
+                  { title: 'Your answer is ready', body: 'RADIUS has responded. Tap to read it.', tag: 'radius-reply', url: `/?open=${conversationId}` },
+                  'notify_replies'
+                ),
+                new Promise((resolve) => setTimeout(resolve, 5000)),
+              ])
+            } catch (e) { /* best-effort */ }
+          }
         }
       } catch (e) {
         if (e?.message !== 'already-handled') console.error('Background save failed:', e?.message)
-      }
-    } else if (!clientGone && typeof conversationId === 'string' && /^[0-9a-f-]{36}$/i.test(conversationId)) {
-      // The connection is still open, but a phone that put RADIUS in the
-      // background usually freezes the page, so the answer sits unread in the
-      // network buffer and nobody notices. Send a push for any slower answer.
-      // The service worker skips showing it when RADIUS is open on screen.
-      const tookMs = Date.now() - (Date.parse(requestStartedAt) + 1500)
-      if (tookMs > 6000) {
-        pendingPush = async () => {
-        try {
-          await Promise.race([
-            sendPushToUser(
-              supabaseAsUser,
-              userData.user.id,
-              { title: 'Your answer is ready', body: 'RADIUS finished working on your question. Tap to read it.', tag: 'radius-reply', url: `/?open=${conversationId}` },
-              'notify_replies'
-            ),
-            new Promise((resolve) => setTimeout(resolve, 3000)),
-          ])
-        } catch (e) { /* best-effort */ }
-        }
       }
     }
 
@@ -1677,7 +1669,7 @@ ${closingLine}`
       // The final event carries the fully cleaned text (tag stripped, study
       // cards attached) and replaces whatever was streamed so far.
       await logRequest(successFields())
-      emit({ t: 'done', result: text, responseType })
+      emit({ t: 'done', result: text, responseType, saved })
       res.end()
       // The answer is already on the student's screen; the notification is
       // sent afterwards so it never delays the reply.
@@ -1685,7 +1677,7 @@ ${closingLine}`
       return
     }
     await logRequest(successFields())
-    res.status(200).json({ result: text, responseType })
+    res.status(200).json({ result: text, responseType, saved })
     if (pendingPush) await pendingPush()
     return
   } catch (err) {
