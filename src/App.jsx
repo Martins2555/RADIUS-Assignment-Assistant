@@ -741,6 +741,34 @@ function Dashboard({ session }) {
     }, 5000)
 
     const streamId = `temp-a-${Date.now()}`
+    // The newest saved answer before this request, so a new one can be recognised
+    // without trusting the phone's clock.
+    const latestAnswerId = async () => {
+      const { data, error: idError } = await supabase.from('messages').select('id').eq('conversation_id', conversationId).eq('role', 'assistant').order('created_at', { ascending: false }).limit(1)
+      if (idError) throw idError
+      return data && data[0] ? data[0].id : null
+    }
+    const previousAnswer = latestAnswerId().catch(() => undefined)
+    const answerIsSaved = async () => {
+      try {
+        const before = await previousAnswer
+        if (before === undefined) return false
+        const now = await latestAnswerId()
+        return !!now && now !== before
+      } catch (e) { return false }
+    }
+    // Back in the app: if the server has already saved the answer, show it right away.
+    let gotDone = false
+    const onReturn = () => {
+      if (document.visibilityState !== 'visible') return
+      setTimeout(async () => {
+        if (gotDone || abortControllerRef.current !== controller || controller.signal.aborted) return
+        if (!(await answerIsSaved()) || gotDone || abortControllerRef.current !== controller) return
+        stalled = true
+        try { controller.abort() } catch (e) { /* ignore */ }
+      }, 1500)
+    }
+    document.addEventListener('visibilitychange', onReturn)
     let streamText = ''
     let waitingMore = false // between two parts of a very long answer
     let roundNo = 0 // 0 = first request, 1 and up = continuation requests of a very long answer
@@ -776,7 +804,7 @@ function Dashboard({ session }) {
       }
     }
 
-    const finish = async (result, responseType) => {
+    const finish = async (result, responseType, saved) => {
       closeStream()
       setStatusNote('')
       const stored = kind ? `<!--KIND:${kind}-->\n${result}` : result
@@ -789,7 +817,7 @@ function Dashboard({ session }) {
       // For Regenerate: find the old saved answer first, save the new one,
       // then remove the old one, so a failure never leaves the chat empty.
       let oldRowId = null
-      if (replaceId) {
+      if (!saved && replaceId) {
         try {
           const { data: rows } = await supabase
             .from('messages')
@@ -801,14 +829,15 @@ function Dashboard({ session }) {
           oldRowId = rows && rows[0] ? rows[0].id : null
         } catch (e) { /* best-effort */ }
       }
-      await supabase.from('messages').insert({ conversation_id: conversationId, role: 'assistant', content: stored })
+      // The server normally saves the answer itself. Save here only if it could not.
+      if (!saved) await supabase.from('messages').insert({ conversation_id: conversationId, role: 'assistant', content: stored })
       if (oldRowId) {
         try { await supabase.from('messages').delete().eq('id', oldRowId) } catch (e) { /* best-effort */ }
       }
       loadConversations()
       touchStreak()
       fetchUsage()
-      notifyLocal()
+      notifyLocal(conversationId)
     }
 
     try {
@@ -833,6 +862,7 @@ function Dashboard({ session }) {
           conversationId,
           kind: kind || undefined,
           replaceLast: !!replaceId,
+          serverSaves: true,
           ...(extra || {}),
         }),
         signal: controller.signal,
@@ -876,13 +906,15 @@ function Dashboard({ session }) {
           fetchAccess()
         }
         if (!response.ok) throw new Error(data.error || 'Something went wrong.')
-        await finish(data.result, data.responseType)
+        gotDone = true
+        await finish(data.result, data.responseType, data.saved)
       } else {
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
         let finalResult = null
         let finalType = 'general'
+        let finalSaved = false
         let streamError = null
 
         const handleEvent = (line) => {
@@ -911,6 +943,8 @@ function Dashboard({ session }) {
           } else if (ev.t === 'done') {
             finalResult = ev.result
             finalType = ev.responseType || 'general'
+            finalSaved = !!ev.saved
+            gotDone = true
           } else if (ev.t === 'error') {
             streamError = ev.error
           }
@@ -938,19 +972,21 @@ function Dashboard({ session }) {
           continue
         }
         if (finalResult === null) throw new Error('The reply was cut off. Tap Retry to try again.')
-        await finish(finalResult, finalType)
+        await finish(finalResult, finalType, finalSaved)
       }
       break
       }
     } catch (err) {
       closeStream()
+      const alreadySaved = (stalled || err.name !== 'AbortError') && (await answerIsSaved())
       // A later part of a very long answer failed: keep the part that was already written
       // instead of throwing it away.
-      if (roundNo > 0 && (err.name !== 'AbortError' || stalled) && cleanStreamText(streamText).length > 200) {
+      if (!alreadySaved && roundNo > 0 && (err.name !== 'AbortError' || stalled) && cleanStreamText(streamText).length > 200) {
         try {
           await finish(cleanStreamText(streamText) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._', 'assignment')
         } catch (e) { /* best-effort */ }
         clearInterval(watchdog)
+        document.removeEventListener('visibilitychange', onReturn)
         abortControllerRef.current = null
         setStatusNote('')
         setStreaming(false)
@@ -964,7 +1000,11 @@ function Dashboard({ session }) {
         setStreaming(false)
         setLoading(false)
         const partial = cleanStreamText(streamText)
-        if (partial && placeholderAdded) {
+        if (await answerIsSaved()) {
+          // Stop was pressed just as the server finished: show the full saved answer.
+          removePlaceholder()
+          await reloadMessages(conversationId, true)
+        } else if (partial && placeholderAdded) {
           try {
             let oldRowId = null
             if (replaceId) {
@@ -981,12 +1021,12 @@ function Dashboard({ session }) {
             await supabase.from('messages').insert({ conversation_id: conversationId, role: 'assistant', content: STOP_MARKER })
           } catch (e) { /* best-effort */ }
         }
-      } else if ((stalled || looksLikeDrop) && conversationId) {
+      } else if ((alreadySaved || stalled || looksLikeDrop) && conversationId) {
         // The connection dropped (phone asleep, app switched). The server keeps
         // writing the answer and saves it into the chat, so wait for it.
         removePlaceholder()
         setStreaming(false)
-        const recovered = await recoverReply(conversationId, startedAt)
+        const recovered = await recoverReply(conversationId, answerIsSaved)
         if (!recovered) {
           setError('The connection dropped before the answer finished. Tap Retry.')
           setRetryPayload(payload)
@@ -998,6 +1038,7 @@ function Dashboard({ session }) {
       }
     }
     clearInterval(watchdog)
+    document.removeEventListener('visibilitychange', onReturn)
     abortControllerRef.current = null
     setStreaming(false)
     setLoading(false)
@@ -1009,30 +1050,23 @@ function Dashboard({ session }) {
 
   // After a dropped connection: check the chat every few seconds for the
   // answer the server saved on its own, then show it.
-  async function recoverReply(conversationId, sinceIso) {
-    setStatusNote('Reconnecting to your answer...')
-    for (let i = 0; i < 25; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 3000))
+  async function recoverReply(conversationId, answerIsSaved) {
+    for (let i = 0; i < 30; i++) {
+      // Look first, wait after: a finished answer then appears with no delay.
       if (activeConvRef.current !== conversationId) {
         setStatusNote('')
         return true
       }
-      try {
-        const { data } = await supabase
-          .from('messages')
-          .select('id')
-          .eq('conversation_id', conversationId)
-          .eq('role', 'assistant')
-          .gt('created_at', sinceIso)
-          .limit(1)
-        if (data && data.length) {
-          await reloadMessages(conversationId, true)
-          loadConversations()
-          touchStreak()
-          setStatusNote('')
-          return true
-        }
-      } catch (e) { /* try again */ }
+      if (await answerIsSaved()) {
+        await reloadMessages(conversationId, true)
+        loadConversations()
+        touchStreak()
+        fetchUsage()
+        setStatusNote('')
+        return true
+      }
+      setStatusNote('Still working on your answer...')
+      await new Promise((resolve) => setTimeout(resolve, 3000))
     }
     setStatusNote('')
     return false
@@ -1057,7 +1091,7 @@ function Dashboard({ session }) {
   // A small system notification when the answer finished while RADIUS was in
   // the background (works while the page is still alive; the server push
   // covers the case where the phone froze the page).
-  async function notifyLocal() {
+  async function notifyLocal(conversationId) {
     try {
       if (document.visibilityState === 'visible') return
       if (!('Notification' in window) || Notification.permission !== 'granted') return
@@ -1069,7 +1103,7 @@ function Dashboard({ session }) {
         icon: '/logo.png',
         badge: '/logo.png',
         tag: 'radius-reply',
-        data: { url: '/' },
+        data: { url: `/?open=${conversationId}` },
       })
     } catch (e) { /* best-effort */ }
   }
