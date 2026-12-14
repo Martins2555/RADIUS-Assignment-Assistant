@@ -62,12 +62,15 @@ self.addEventListener('push', (event) => {
         const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
         if (open.some((c) => c.visibilityState === 'visible')) return
       }
+      // The app and the server can both announce the same answer: buzz only once.
+      const shown = await self.registration.getNotifications({ tag: data.tag || 'radius' })
+      const repeat = data.tag === 'radius-reply' && shown.some((n) => n.data && n.data.url === data.url)
       await self.registration.showNotification(title, {
         body: data.body || '',
         icon: '/logo.png',
         badge: '/logo.png',
         tag: data.tag || 'radius',
-        renotify: true,
+        renotify: !repeat,
         data: { url: data.url || '/' },
       })
     })()
