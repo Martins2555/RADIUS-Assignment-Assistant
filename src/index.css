@@ -38,6 +38,11 @@ html, body, #root {
 
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
+/* Chrome decides pull-down-to-refresh from the page root, so the rule must be on html as well as body. */
+html {
+  overscroll-behavior-y: none;
+}
+
 body {
   background-color: var(--bg);
   color: var(--text);
