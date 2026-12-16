@@ -9,6 +9,8 @@ import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from '
 import { transcribeQuestion } from './_transcribe.js'
 import { buildVisionMessages } from './_vision.js'
 import { attachEarlierFiles, fitHistory, isOwnFile, needsEarlierFiles, trimForBackup } from './_chatHistory.js'
+import { detectWordRule, fixWordCount, wordRuleLine } from './_wordCount.js'
+import { looksFactual } from './_factCheck.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -434,7 +436,8 @@ async function webSearch(query) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ query, search_depth: 'basic', max_results: 5 }),
-      signal: AbortSignal.timeout(6000),
+      // A slow search is skipped rather than waited for: the answer must never be held up for long.
+      signal: AbortSignal.timeout(2500),
     })
     if (!r.ok) {
       console.error('Web search failed:', r.status)
@@ -741,6 +744,13 @@ export default async function handler(req, res) {
   const factsBlock = ['chat', 'pastq'].includes(effTool) ? verifiedFacts(guardQuestion) : ''
   const actionLine = actionInstruction(action)
 
+  // ---- Exact word counts (see api/_wordCount.js) ----
+  // When the student asks for a number of words, the answer is counted in code and fixed if it is off.
+  // Short answers are held back until the count is right; that costs nothing because a short answer is
+  // finished within a couple of seconds anyway.
+  const wordRule = effTool === 'chat' && !action ? detectWordRule(rawAssignmentText) : null
+  const holdForWords = !!wordRule && Math.max(wordRule.max || 0, wordRule.min || 0) <= 250
+
   // Diagram rules go wherever a drawing could help. Graph mode already carries its own copy of the graph rules.
   const diagramProbe = [rawAssignmentText || '', lastUserTurn ? lastUserTurn.content : ''].join(' ')
   const diagramOn = needsDiagramRules({ question: diagramProbe, history, tool: effTool, mode, hasAttachments: imageList.length > 0 })
@@ -787,6 +797,8 @@ STRICT INSTRUCTION FOLLOWING:
 - If the student specifies a word count, length, number of points, or any other explicit constraint, you MUST follow it exactly. Count before responding. Do not pad with filler or fall short.
 - Answer precisely what was asked. Do not add unrequested sections or disclaimers.
 
+ACCURACY OF FACTS: For people, places, events, dates, laws, numbers and quotations, state only what you are sure of or what the WEB SEARCH RESULTS support. When search results are included, trust them over your memory, and correct anything (in your memory or in the student's message) that they contradict. Never invent a name, title, date, institution, statistic or source. If the student names a person or thing that you cannot place and the results do not mention it, say plainly that you could not find reliable information about it and suggest the most likely thing they meant, instead of writing a biography. When you check a text the student wrote, list each error with the correct fact. Leave out a detail you are unsure of rather than guess. A short correct answer is better than a long doubtful one.
+
 MATH FORMATTING RULES (calculative mode). Follow this layout for every worked solution, so a student can follow each step without confusion:
 - Every equation, every \\begin{aligned} block and every \\boxed answer must be inside $$ ... $$ on its own lines. Never write \\begin{aligned} or \\boxed outside $$.
 - Start with a short "Given" line or list (the known values with units) and a one line "Find" when it helps. Then number the steps: "### Step 1: Short title", "### Step 2: Short title" and so on.
@@ -819,6 +831,8 @@ ${modeLine}${projectBlock}
 
 ${factsBlock}
 
+${wordRuleLine(wordRule)}
+
 ${actionLine}
 
 Answer length preference: ${styleLine}
@@ -850,7 +864,7 @@ ${closingLine}`
     // Judge the student's own words only, not the quoted message they replied to.
     const q = assignmentText.replace(/^\[The student is replying to [\s\S]*?"\]\s*/i, '').trim().slice(0, 300)
     const casual = q.length < 15 || (/^(ok|okay|alright|thanks|thank you|thx|hello|hi|hey|sure|yes|yeah|no|cool|great|nice|good)\b/i.test(q) && !q.includes('?'))
-    if (q && !casual && (process.env.SEARCH_ALWAYS === 'true' || SEARCH_HINTS.test(q))) {
+    if (q && !casual && (process.env.SEARCH_ALWAYS === 'true' || SEARCH_HINTS.test(q) || looksFactual(q))) {
       searchPromise = webSearch(q)
     }
   }
@@ -1035,6 +1049,8 @@ ${closingLine}`
 
   function emit(obj) {
     if (obj && obj.t === 'delta' && !firstTokenAt) firstTokenAt = Date.now()
+    // A word-limited answer is sent once its length has been checked (final 'done' event below).
+    if (holdForWords && obj && (obj.t === 'delta' || obj.t === 'reset')) return
     startStream()
     res.write(JSON.stringify(obj) + '\n')
   }
@@ -1579,6 +1595,39 @@ ${closingLine}`
       } else {
         text += '\n\n_Flashcards and quiz could not be generated this time. Send your notes again to retry._'
       }
+    }
+
+    // Exact word count: count in code, and have the length fixed if the model missed it.
+    if (wordRule && geminiKey && !isContinuation) {
+      try {
+        const ask = async (prompt) => {
+          for (const model of GEMINI_MODELS.slice(0, 3)) {
+            const left = DEADLINE - Date.now() - 3000
+            if (left < 3000) return ''
+            try {
+              const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2500, temperature: 0.2 } }
+              if (model.startsWith('gemini-3')) body.generationConfig.thinkingConfig = { thinkingLevel: 'low' }
+              const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(Math.min(12000, left)),
+              })
+              if (!r.ok) continue
+              const j = await r.json()
+              const out = ((j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [])
+                .filter((x) => typeof x.text === 'string' && !x.thought)
+                .map((x) => x.text)
+                .join('')
+              if (out.trim()) return out
+            } catch (e) { /* try the next model */ }
+          }
+          return ''
+        }
+        const fixed = await fixWordCount({ text, rule: wordRule, question: assignmentText, ask, timeLeft: () => DEADLINE - Date.now() - 3000 })
+        text = fixed.text
+        trail.push(`words:${fixed.count}${fixed.ok ? 'ok' : 'off'}x${fixed.tries}`)
+      } catch (e) { console.error('Word count fix failed:', e?.message) }
     }
 
     // Only show sources the answer actually used (cited as [1], [2]...). They
