@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { styles } from './styles.js'
+import { askConfirm, showNotice } from './dialogs.jsx'
 
 // Only messages that sound like they are about the student are worth checking.
 const ABOUT_ME = /\b(i am|i'm|im|my|call me|remember|forget|i study|i'm studying|i prefer|i like|i want you to|i have (an?|my) (exam|test))\b/i
@@ -39,7 +40,7 @@ export function MemoryCard({ c, session }) {
     if (error) {
       setNotes(before[0])
       setEnabled(before[1])
-      window.alert('Could not save that change. Please try again.')
+      showNotice({ title: 'Could not save that change', message: 'Please check your connection and try again.' })
     }
   }
 
@@ -82,7 +83,7 @@ export function MemoryCard({ c, session }) {
             <button type="button" style={small} onClick={add}>Add</button>
           </div>
           {notes.length > 0 && (
-            <button type="button" style={{ ...small, marginTop: '0.8rem', color: '#ef4444' }} onClick={() => window.confirm('Delete everything RADIUS remembers about you?') && save([], enabled)}>
+            <button type="button" style={{ ...small, marginTop: '0.8rem', color: '#ef4444' }} onClick={async () => { if (await askConfirm({ title: 'Delete your memory?', message: 'RADIUS will forget everything it has noted about you. This cannot be undone.', confirmText: 'Delete all', danger: true })) save([], enabled) }}>
               Clear all
             </button>
           )}

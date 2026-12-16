@@ -5,6 +5,7 @@ import { supabase } from './supabaseClient'
 import { noSelectStyle, useLongPress } from './gestures.js'
 import { styles } from './styles.js'
 import { Logo } from './visuals.jsx'
+import { askConfirm } from './dialogs.jsx'
 
 function ConversationRow({ conv, isActive, c, onSelect, onLongPress, isRenaming, renameValue, onRenameChange, onRenameCommit }) {
   const longPress = useLongPress((x, y) => onLongPress(x, y, conv))
@@ -113,9 +114,9 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
     if (title && renamingId) onRenameConversation(renamingId, title)
     setRenamingId(null)
   }
-  const confirmDelete = (conv) => {
+  const confirmDelete = async (conv) => {
     setRowMenu(null)
-    if (window.confirm('Delete this chat? This cannot be undone.')) {
+    if (await askConfirm({ title: 'Delete this chat?', message: 'The whole conversation will be removed. This cannot be undone.', confirmText: 'Delete', danger: true })) {
       onDeleteConversation(conv.id)
     }
   }

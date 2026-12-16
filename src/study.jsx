@@ -11,6 +11,7 @@ import { btnPrimary, styles } from './styles.js'
 import { Cube3D } from './visuals.jsx'
 import { fileIsStale } from './helpers.js'
 import { KIND_LABELS } from './constants.js'
+import { askConfirm } from './dialogs.jsx'
 
 export function StudyDeck({ deck, c }) {
   const cards = Array.isArray(deck?.flashcards) ? deck.flashcards : []
@@ -504,7 +505,7 @@ export function LibraryScreen({ theme, accentColor, projects, onBack, onToast })
   }, [])
 
   const removeItem = async (item) => {
-    if (!window.confirm('Remove this from your library?')) return
+    if (!(await askConfirm({ title: 'Remove from your library?', message: 'This saved item will be removed.', confirmText: 'Remove', danger: true }))) return
     setItems((prev) => (prev || []).filter((i) => i.id !== item.id))
     setOpenId(null)
     await supabase.from('study_library').delete().eq('id', item.id)

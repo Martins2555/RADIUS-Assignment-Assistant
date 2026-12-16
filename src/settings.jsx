@@ -5,6 +5,7 @@ import { supabase } from './supabaseClient'
 import { MemoryCard } from './memory.jsx'
 import { btnPrimary, styles } from './styles.js'
 import { urlBase64ToUint8Array } from './helpers.js'
+import { askConfirm, showNotice } from './dialogs.jsx'
 
 // ---- PWA install prompt -----------------------------------------------------
 // The browser fires this event once, early, so it is captured at module level
@@ -160,7 +161,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
   const [deleteError, setDeleteError] = useState('')
 
   const handleDeleteClick = async () => {
-    if (!window.confirm('Permanently delete your account and everything in it? This cannot be undone.')) return
+    if (!(await askConfirm({ title: 'Delete your account?', message: 'Your account and everything in it, including your chats and saved files, will be permanently deleted. This cannot be undone.', confirmText: 'Delete account', danger: true }))) return
     setDeleting(true)
     setDeleteError('')
     try {
@@ -401,7 +402,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       {/* Membership */}
       <SettingsCard c={c} style={{ padding: 0, overflow: 'hidden' }}>
         <button
-          onClick={() => alert('Payment methods incoming — RADIUS Plus will be available soon!')}
+          onClick={() => showNotice({ title: 'RADIUS Plus is coming', message: 'Payment methods are on the way. RADIUS Plus will be available soon.' })}
           style={{
             width: '100%',
             padding: '1rem 1.2rem',

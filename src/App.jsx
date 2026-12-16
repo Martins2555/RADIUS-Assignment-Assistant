@@ -14,6 +14,7 @@ import { styles } from './styles.js'
 import { Sidebar } from './sidebar.jsx'
 import { LongPressMenu, MessageBubble } from './chat.jsx'
 import { LockModal, NicknamePrompt } from './modals.jsx'
+import { DialogHost, askConfirm } from './dialogs.jsx'
 import { HOURLY_LIMIT, TOOLS, TOOL_INFO, TOOL_PLACEHOLDERS } from './constants.js'
 import { Cube3D } from './visuals.jsx'
 import { RecentUploads, UploadsPicker, saveUpload, uploadToAttachment } from './uploads.jsx'
@@ -1504,7 +1505,7 @@ function Dashboard({ session }) {
 
   async function handleDeleteProject() {
     if (!activeProject) return
-    if (!window.confirm(`Delete "${activeProject.name}" and all its files? Chats stay, but they lose their link to the project.`)) return
+    if (!(await askConfirm({ title: 'Delete this project?', message: `"${activeProject.name}" and all its files will be removed. Your chats stay, but they lose their link to the project.`, confirmText: 'Delete', danger: true }))) return
     const proj = activeProject
     try {
       const paths = projectFiles.map((f) => f.storage_path).filter(Boolean)
@@ -1587,7 +1588,7 @@ function Dashboard({ session }) {
   }
 
   async function handleDeleteProjectFile(f) {
-    if (!window.confirm(`Remove "${f.name}" from this project?`)) return
+    if (!(await askConfirm({ title: 'Remove this file?', message: `"${f.name}" will be removed from this project.`, confirmText: 'Remove', danger: true }))) return
     setProjectFiles((prev) => prev.filter((x) => x.id !== f.id))
     try {
       if (f.storage_path) await supabase.storage.from('assignment-images').remove([f.storage_path])
@@ -2207,6 +2208,7 @@ function App() {
       {screen}
       {(checkingSession || !splashDone) && <LaunchSplash />}
       {signInFx && <SignInOverlay status={signInFx} />}
+      <DialogHost />
     </>
   )
 }

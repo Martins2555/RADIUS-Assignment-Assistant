@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { styles } from './styles.js'
+import { askConfirm } from './dialogs.jsx'
 
 const BUCKET = 'assignment-images'
 
@@ -86,7 +87,7 @@ export function UploadsPicker({ c, onPick, onClose }) {
   const toggle = (id) => setChosen((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
 
   const remove = async (item) => {
-    if (!window.confirm(`Remove "${item.name}" from My Uploads?`)) return
+    if (!(await askConfirm({ title: 'Remove this file?', message: `"${item.name}" will be removed from My Uploads.`, confirmText: 'Remove', danger: true }))) return
     try {
       await deleteUpload(item)
       setItems((prev) => prev.filter((x) => x.id !== item.id))
