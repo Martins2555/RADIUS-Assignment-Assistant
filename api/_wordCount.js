@@ -83,7 +83,7 @@ function distance(count, rule) {
 // A line for the system prompt so the first draft is already close.
 export function wordRuleLine(rule) {
   if (!rule) return ''
-  return `WORD COUNT: the student asked for ${rule.label}. Write the answer to that length, counting every word (numbers and hyphenated words count as one word each). Give only the answer itself, with no lead-in sentence, no heading, no closing line and no [1] style markers, so that every word counts towards the total.`
+  return `WORD COUNT: the student asked for ${rule.label}. Write the answer to that length, counting every word (numbers and hyphenated words count as one word each). Give only the answer itself, with no lead-in sentence, no heading and no closing line, so that every word counts towards the total (source markers like [1] are not counted as words).`
 }
 
 // Part of the reply that is not the answer text and must survive a rewrite untouched.
@@ -106,7 +106,7 @@ export async function fixWordCount({ text, rule, question, ask, timeLeft = () =>
   let draft = body
   let count = bestCount
   const q = String(question || '').replace(/\s+/g, ' ').trim().slice(0, 400)
-  while (tries < 3 && timeLeft() > 6000) {
+  while (tries < 3 && timeLeft() > 2500) {
     tries += 1
     const diff = rule.min != null && count < rule.min ? `UNDER by ${rule.min - count} words` : `OVER by ${count - rule.max} words`
     const target = rule.min === rule.max ? `EXACTLY ${rule.min} words` : rule.label.toUpperCase()
@@ -117,7 +117,7 @@ export async function fixWordCount({ text, rule, question, ask, timeLeft = () =>
       `DRAFT:\n"""\n${draft}\n"""\n\n` +
       'Rewrite the draft so it has the required length. Keep every correct fact and the same meaning, add no new facts, keep the same language and tone, and keep the same shape (one paragraph stays one paragraph, a list stays a list). ' +
       'A word is anything between spaces; a number, a date and a hyphenated word each count as ONE word. Count your rewrite word by word before you answer. ' +
-      'Output ONLY the rewritten text: no title, no quotation marks around it, no note about the word count, and no [1] style markers.'
+      'Keep any source markers like [1] where they are (they are not counted as words). Output ONLY the rewritten text: no title, no quotation marks around it and no note about the word count.'
     let out = ''
     try { out = await ask(prompt) } catch (e) { out = '' }
     out = String(out || '').trim().replace(/^"""\s*|\s*"""$/g, '').replace(/^["\u201c]([\s\S]*)["\u201d]$/, '$1').trim()

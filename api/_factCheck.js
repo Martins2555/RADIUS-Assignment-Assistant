@@ -24,3 +24,15 @@ export function looksFactual(question) {
   if (WORDING_ONLY.test(q) && !/\b(correct|accurate|true|fact)/i.test(q)) return false
   return FACT_PATTERNS.some((re) => re.test(q))
 }
+
+// The words to search for: the topic of the question without the instructions around it
+// ("tell me about ... in 50 words" becomes just the topic), so the search finds better pages.
+export function cleanSearchQuery(question) {
+  const original = String(question || '').trim()
+  let q = original
+  q = q.replace(/\b(?:in|within|using|exactly|about|around|approximately|roughly|under|less than|no more than|at most|at least|between)?\s*\d{1,4}(?:\s*(?:-|to|and)\s*\d{1,4})?\s*-?\s*words?\b[.,]?/gi, ' ')
+  q = q.replace(/^\s*(?:please\s+)?(?:can you\s+|could you\s+)?(?:tell me (?:more )?about|explain|describe|write (?:me )?(?:a |an |the )?(?:short |brief )?(?:summary|essay|paragraph|note) (?:about|on|of)|give me (?:a |an )?(?:short |brief )?(?:summary|overview) of|summari[sz]e)\s+/i, '')
+  q = q.replace(/\b(?:briefly|in short|please|thanks|thank you)\b/gi, ' ')
+  q = q.replace(/\s+/g, ' ').replace(/[\s.,;:!?]+$/, '').trim()
+  return q.length >= 6 ? q : original
+}

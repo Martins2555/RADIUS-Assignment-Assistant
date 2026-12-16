@@ -10,7 +10,7 @@ import { transcribeQuestion } from './_transcribe.js'
 import { buildVisionMessages } from './_vision.js'
 import { attachEarlierFiles, fitHistory, isOwnFile, needsEarlierFiles, trimForBackup } from './_chatHistory.js'
 import { detectWordRule, fixWordCount, wordRuleLine } from './_wordCount.js'
-import { looksFactual } from './_factCheck.js'
+import { cleanSearchQuery, looksFactual } from './_factCheck.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -437,7 +437,7 @@ async function webSearch(query) {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ query, search_depth: 'basic', max_results: 5 }),
       // A slow search is skipped rather than waited for: the answer must never be held up for long.
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(2000),
     })
     if (!r.ok) {
       console.error('Web search failed:', r.status)
@@ -745,11 +745,9 @@ export default async function handler(req, res) {
   const actionLine = actionInstruction(action)
 
   // ---- Exact word counts (see api/_wordCount.js) ----
-  // When the student asks for a number of words, the answer is counted in code and fixed if it is off.
-  // Short answers are held back until the count is right; that costs nothing because a short answer is
-  // finished within a couple of seconds anyway.
+  // When the student asks for a number of words, the answer is counted in code once it is written.
+  // If the count is off it is fixed quickly (a few seconds at most) and the final text replaces the streamed one.
   const wordRule = effTool === 'chat' && !action ? detectWordRule(rawAssignmentText) : null
-  const holdForWords = !!wordRule && Math.max(wordRule.max || 0, wordRule.min || 0) <= 250
 
   // Diagram rules go wherever a drawing could help. Graph mode already carries its own copy of the graph rules.
   const diagramProbe = [rawAssignmentText || '', lastUserTurn ? lastUserTurn.content : ''].join(' ')
@@ -797,7 +795,7 @@ STRICT INSTRUCTION FOLLOWING:
 - If the student specifies a word count, length, number of points, or any other explicit constraint, you MUST follow it exactly. Count before responding. Do not pad with filler or fall short.
 - Answer precisely what was asked. Do not add unrequested sections or disclaimers.
 
-ACCURACY OF FACTS: For people, places, events, dates, laws, numbers and quotations, state only what you are sure of or what the WEB SEARCH RESULTS support. When search results are included, trust them over your memory, and correct anything (in your memory or in the student's message) that they contradict. Never invent a name, title, date, institution, statistic or source. If the student names a person or thing that you cannot place and the results do not mention it, say plainly that you could not find reliable information about it and suggest the most likely thing they meant, instead of writing a biography. When you check a text the student wrote, list each error with the correct fact. Leave out a detail you are unsure of rather than guess. A short correct answer is better than a long doubtful one.
+ACCURACY OF FACTS: For people, places, events, dates, laws, numbers and quotations, state only what you are sure of or what the WEB SEARCH RESULTS support. When search results are included, trust them over your memory, and correct anything (in your memory or in the student's message) that they contradict. Never invent a name, title, date, institution, statistic or source. If the student names a person or thing that you cannot place and the results do not mention it, say plainly that you could not find reliable information about it and suggest the most likely thing they meant, instead of writing a biography. When you check a text the student wrote, list each error with the correct fact. Leave out a detail you are unsure of rather than guess. Never attach a person to an office, date or event unless a source states it. In a short answer, include only the few facts you are surest of: fewer facts that are all correct beat more facts with one mistake.
 
 MATH FORMATTING RULES (calculative mode). Follow this layout for every worked solution, so a student can follow each step without confusion:
 - Every equation, every \\begin{aligned} block and every \\boxed answer must be inside $$ ... $$ on its own lines. Never write \\begin{aligned} or \\boxed outside $$.
@@ -865,7 +863,7 @@ ${closingLine}`
     const q = assignmentText.replace(/^\[The student is replying to [\s\S]*?"\]\s*/i, '').trim().slice(0, 300)
     const casual = q.length < 15 || (/^(ok|okay|alright|thanks|thank you|thx|hello|hi|hey|sure|yes|yeah|no|cool|great|nice|good)\b/i.test(q) && !q.includes('?'))
     if (q && !casual && (process.env.SEARCH_ALWAYS === 'true' || SEARCH_HINTS.test(q) || looksFactual(q))) {
-      searchPromise = webSearch(q)
+      searchPromise = webSearch(cleanSearchQuery(q))
     }
   }
   const currentParts = []
@@ -895,7 +893,7 @@ ${closingLine}`
   const [searchDone, fetchedParts] = await Promise.all([searchPromise || Promise.resolve([]), filesPromise, needsEarlierFiles(assignmentText, imageList.length > 0) ? attachEarlierFiles(sentHistory, contents) : 0])
   searchResults = searchDone
   const searchBlock = searchResults.length
-    ? `\n\n[WEB SEARCH RESULTS fetched just now (today is ${todayText}). They are newer than your training data. Base your answer on them for anything recent, refer to them as [1], [2] and so on when you use them, and if they do not answer the question, say so instead of guessing.]\n` +
+    ? `\n\n[WEB SEARCH RESULTS fetched just now (today is ${todayText}). They are newer than your training data. Base your answer on them for anything recent, put the matching [1], [2] marker right after every fact you take from them, never add a name, office or date that they do not state, and if they do not answer the question, say so instead of guessing.]\n` +
       searchResults.map((r, i) => `[${i + 1}] ${r.title} (${r.url})\n${r.content}`).join('\n\n')
     : ''
 
@@ -1049,8 +1047,6 @@ ${closingLine}`
 
   function emit(obj) {
     if (obj && obj.t === 'delta' && !firstTokenAt) firstTokenAt = Date.now()
-    // A word-limited answer is sent once its length has been checked (final 'done' event below).
-    if (holdForWords && obj && (obj.t === 'delta' || obj.t === 'reset')) return
     startStream()
     res.write(JSON.stringify(obj) + '\n')
   }
@@ -1324,16 +1320,16 @@ ${closingLine}`
 
   const attempts = []
   const compatRun = (provider) => () => (wantStream ? tryCompatStream(provider) : tryCompat(provider))
-  // FAST LANE: plain written questions (non-calculative chat, no files, no web
-  // search) go to Groq first, which starts answering in well under a second.
-  // Maths, files, Study Pack, Project mode and web-search answers stay on
-  // Gemini, which is stronger at those. Set FAST_LANE=false in Vercel to turn
+  // FAST LANE: plain written questions (non-calculative chat, no files) go to Groq
+  // first, which starts answering in well under a second. This includes answers that
+  // use web search results: the search results carry the facts, so speed wins.
+  // Maths, files, Study Pack and Project mode stay on Gemini, which is stronger at those. Set FAST_LANE=false in Vercel to turn
   // this off.
   const fastLane =
     process.env.FAST_LANE !== 'false' &&
     process.env.GROQ_API_KEY &&
     tool === 'chat' && !action && mode !== 'calculative' &&
-    !hasFiles && searchResults.length === 0
+    !hasFiles
   if (fastLane) {
     const groq = OPENAI_COMPAT_PROVIDERS.find((x) => x.name === 'groq')
     attempts.push({ label: `groq:${groq.model}`, retryOnBusy: false, run: compatRun(groq) })
@@ -1597,34 +1593,56 @@ ${closingLine}`
       }
     }
 
-    // Exact word count: count in code, and have the length fixed if the model missed it.
-    if (wordRule && geminiKey && !isContinuation) {
+    // Exact word count: count in code, and have the length fixed if the model missed it. The fix goes
+    // to the provider that just answered (it is known to be fast right now) and gets a few seconds at
+    // most; if it cannot be done in time the answer is sent as it is.
+    if (wordRule && !isContinuation) {
       try {
+        const repairEnd = Date.now() + 9000
+        const budget = () => Math.min(repairEnd, DEADLINE - 3000) - Date.now()
+        const viaGroq = async (prompt) => {
+          const groq = OPENAI_COMPAT_PROVIDERS.find((x) => x.name === 'groq')
+          const key = groq && process.env[groq.keyEnv]
+          if (!key || budget() < 1500) return ''
+          const r = await fetch(groq.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+            body: JSON.stringify({ model: groq.model, messages: [{ role: 'user', content: prompt }], max_tokens: 1500, temperature: 0.2, ...extraBody(groq) }),
+            signal: AbortSignal.timeout(Math.min(6000, budget())),
+          })
+          if (!r.ok) return ''
+          const j = await r.json()
+          return String((j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '')
+        }
+        const viaGemini = async (prompt) => {
+          if (!geminiKey || budget() < 1500) return ''
+          const model = GEMINI_MODELS.includes('gemini-3.5-flash-lite') ? 'gemini-3.5-flash-lite' : GEMINI_MODELS[GEMINI_MODELS.length - 1]
+          const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1500, temperature: 0.2 } }
+          if (model.startsWith('gemini-3')) body.generationConfig.thinkingConfig = { thinkingLevel: 'low' }
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(Math.min(6000, budget())),
+          })
+          if (!r.ok) return ''
+          const j = await r.json()
+          return ((j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [])
+            .filter((x) => typeof x.text === 'string' && !x.thought)
+            .map((x) => x.text)
+            .join('')
+        }
+        const order = servedBy && servedBy.startsWith('gemini') ? [viaGemini, viaGroq] : [viaGroq, viaGemini]
         const ask = async (prompt) => {
-          for (const model of GEMINI_MODELS.slice(0, 3)) {
-            const left = DEADLINE - Date.now() - 3000
-            if (left < 3000) return ''
+          for (const run of order) {
             try {
-              const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2500, temperature: 0.2 } }
-              if (model.startsWith('gemini-3')) body.generationConfig.thinkingConfig = { thinkingLevel: 'low' }
-              const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(Math.min(12000, left)),
-              })
-              if (!r.ok) continue
-              const j = await r.json()
-              const out = ((j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [])
-                .filter((x) => typeof x.text === 'string' && !x.thought)
-                .map((x) => x.text)
-                .join('')
-              if (out.trim()) return out
-            } catch (e) { /* try the next model */ }
+              const out = await run(prompt)
+              if (out && out.trim()) return out
+            } catch (e) { /* try the other provider */ }
           }
           return ''
         }
-        const fixed = await fixWordCount({ text, rule: wordRule, question: assignmentText, ask, timeLeft: () => DEADLINE - Date.now() - 3000 })
+        const fixed = await fixWordCount({ text, rule: wordRule, question: assignmentText, ask, timeLeft: budget })
         text = fixed.text
         trail.push(`words:${fixed.count}${fixed.ok ? 'ok' : 'off'}x${fixed.tries}`)
       } catch (e) { console.error('Word count fix failed:', e?.message) }
