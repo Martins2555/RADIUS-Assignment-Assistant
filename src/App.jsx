@@ -564,7 +564,8 @@ function Dashboard({ session }) {
     setSidebarOpen(false)
   }
 
-  const MAX_FILES = 10
+  const MAX_FILES = 15
+  const MAX_FILE_MB = 14
 
   const handleFileChange = async (e) => {
     const files = Array.from(e.target.files || [])
@@ -576,8 +577,17 @@ function Dashboard({ session }) {
       e.target.value = ''
       return
     }
-    const filesToAdd = files.slice(0, room)
-    if (files.length > filesToAdd.length) {
+    // Gemini reads about 14 MB of files per message, so one huge file is turned away up front with a clear reason.
+    const tooBig = files.filter((f) => f.size > MAX_FILE_MB * 1024 * 1024)
+    if (tooBig.length) {
+      setError(`"${tooBig[0].name}" is over ${MAX_FILE_MB} MB. Please use a smaller file or split it into parts.`)
+    }
+    const filesToAdd = files.filter((f) => f.size <= MAX_FILE_MB * 1024 * 1024).slice(0, room)
+    if (filesToAdd.length === 0) {
+      e.target.value = ''
+      return
+    }
+    if (files.length - tooBig.length > filesToAdd.length) {
       setError(`Only added ${filesToAdd.length} file(s) — the ${MAX_FILES}-file limit was reached.`)
     }
 

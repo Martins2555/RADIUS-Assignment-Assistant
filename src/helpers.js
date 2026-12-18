@@ -89,7 +89,7 @@ export function extractFilesFromContent(content) {
     else if (m[1] === '!') mimeType = 'image/jpeg'
     if (mimeType) files.push({ url, mimeType })
   }
-  return files.slice(0, 10)
+  return files.slice(0, 15)
 }
 
 // The student's own words from a saved user message: no quoted reply block

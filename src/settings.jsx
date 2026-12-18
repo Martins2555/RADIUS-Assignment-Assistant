@@ -6,6 +6,7 @@ import { MemoryCard } from './memory.jsx'
 import { btnPrimary, styles } from './styles.js'
 import { urlBase64ToUint8Array } from './helpers.js'
 import { askConfirm, showNotice } from './dialogs.jsx'
+import { GlassSelect } from './glassSelect.jsx'
 
 // Filled in at build time (see vite.config.js): when this version of RADIUS was built.
 const BUILD = typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : null
@@ -305,26 +306,22 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         </div>
 
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '1.3rem 0 0.5rem' }}>ANSWER LENGTH</p>
-        <select
+        <GlassSelect
+          title="Answer length"
+          c={c}
           value={profile?.response_style || 'balanced'}
-          onChange={(e) => onSavePreference('response_style', e.target.value)}
-          style={{ width: '100%', padding: '0.8rem 0.95rem', borderRadius: '14px', border: `1.5px solid ${c.border}`, backgroundColor: c.surfaceAlt, color: c.text, fontSize: '0.9rem', fontWeight: 600 }}
-        >
-          {RESPONSE_STYLES.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
-        </select>
+          options={RESPONSE_STYLES}
+          onChange={(v) => onSavePreference('response_style', v)}
+        />
 
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '1.3rem 0 0.5rem' }}>DEFAULT SUBJECT</p>
-        <select
+        <GlassSelect
+          title="Default subject"
+          c={c}
           value={profile?.preferred_subject || 'auto'}
-          onChange={(e) => onSavePreference('preferred_subject', e.target.value)}
-          style={{ width: '100%', padding: '0.8rem 0.95rem', borderRadius: '14px', border: `1.5px solid ${c.border}`, backgroundColor: c.surfaceAlt, color: c.text, fontSize: '0.9rem', fontWeight: 600 }}
-        >
-          {SUBJECTS.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
-        </select>
+          options={SUBJECTS}
+          onChange={(v) => onSavePreference('preferred_subject', v)}
+        />
 
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '1.3rem 0 0.7rem' }}>CHAT COLOR</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
