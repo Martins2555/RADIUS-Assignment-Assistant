@@ -421,6 +421,43 @@ function pickProjectContext(files, query, budget, spread) {
 }
 
 // ---------------------------------------------------------------------------
+// Light messages ("Hello", "thanks", "what is osmosis"). These never need long thinking, web
+// search, memory or the big rulebook, so they skip all of it and start answering at once.
+// Pure greetings and thanks are answered instantly in code with no AI call at all.
+// Only long, hard maths or science questions are given extra thinking time (see hardThink).
+// ---------------------------------------------------------------------------
+const MAX_FILES_PER_MESSAGE = 15
+// Gemini accepts about 20 MB of inline data per request (base64 adds a third), so this is the most
+// raw file data one message can carry.
+const MAX_FILE_BYTES_TOTAL = 14 * 1024 * 1024
+
+const GREETING_RE = /^(hi+|hello+|hey+|heya|hiya|yo|sup|howdy|greetings|good (morning|afternoon|evening|day))(\s+(there|radius|bro|boss))?[\s!.,]*$/i
+const HOWAREYOU_RE = /^((hi|hello|hey)[\s,]+)?(how are you|how are you doing|how r u|how far|how you dey|how's it going|hows it going|what's up|whats up|wassup)(\s+(today|radius))?[\s!?.,]*$/i
+const THANKS_RE = /^(thanks|thank you|thank u|thx|ty|thanks a lot|thank you so much|many thanks)(\s+(radius|so much))?[\s!.,]*$/i
+const HARD_WORDS_RE = /\b(solve|calculate|compute|find|derive|prove|integrate|differentiate|simplify|evaluate|determine|graph|plot|draw|diagram|sketch|equation|formula|beam|circuit|force|matrix|limit|derivative|integral|stress|strain|moment|voltage|current|resistance)\b/i
+
+function isLightMessage(text) {
+  const t = String(text || '').trim()
+  if (!t || t.length > 90) return false
+  if (/\[The student is replying to/i.test(t)) return false
+  if (/[0-9=+*\/^<>$\\_{}()\[\]]/.test(t)) return false
+  if (HARD_WORDS_RE.test(t)) return false
+  return true
+}
+
+function instantReply(text, { firstTurn, nickname }) {
+  const t = String(text || '').trim()
+  if (!t || t.length > 40 || /\[The student is replying to/i.test(t)) return null
+  if (THANKS_RE.test(t)) return "You're welcome! Send the next question whenever you're ready."
+  if (HOWAREYOU_RE.test(t)) return "I'm doing great, thanks for asking! What can I help you with today?"
+  if (GREETING_RE.test(t)) {
+    if (firstTurn) return `Hi${nickname ? ' ' + nickname : ''}! I'm RADIUS. What assignment or subject can I help you with today?`
+    return 'Hey! What are we working on?'
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------
 // Live web search (Tavily). Gives every provider, including the free backup
 // ones, access to recent information. Only runs for non-calculative chat
 // messages that look like they need fresh facts, to save the monthly quota.
@@ -671,7 +708,8 @@ export default async function handler(req, res) {
     if (!res.writableFinished) clientGone = true
   })
   const todayText = new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Lagos', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-  const imageList = Array.isArray(images) ? images.slice(0, 10) : []
+  const imageList = Array.isArray(images) ? images.slice(0, MAX_FILES_PER_MESSAGE) : []
+  const lightMsg = tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isLightMessage(rawAssignmentText)
 
   if (!assignmentText && imageList.length === 0 && !action) {
     return res.status(400).json({ error: 'Assignment text or at least one file is required' })
@@ -757,6 +795,7 @@ export default async function handler(req, res) {
   // ---- What RADIUS remembers about this student (see api/memory.js) ----
   let memoryBlock = ''
   try {
+    if (lightMsg) throw new Error('skip') // light messages do not need memory
     // Never holds up a reply: it has been loading since the login check, and gets 300ms more at most.
     const [memRes, recentRes] = await Promise.race([
       memoryPromise,
@@ -772,13 +811,13 @@ export default async function handler(req, res) {
       }
     }
   } catch (e) {
-    console.error('Memory load failed:', e?.message)
+    if (e?.message !== 'skip') console.error('Memory load failed:', e?.message)
   }
 
   // Prompt order matters for speed: Gemini re-uses the start of a prompt that is identical
   // to a recent one, so the fixed rules come first and the lines that change per student or
   // per message (name, subject, project text, chip action, date) come last.
-  const systemInstruction = `You are RADIUS, an assignment assistant for students.
+  const fullSystemInstruction = `You are RADIUS, an assignment assistant for students.
 
 NO TEXT ART: never draw a picture, wave, graph or diagram with text characters (+, -, /, |) in a code block. If a drawing would help and no drawing block is available, describe it in words instead.
 
@@ -838,6 +877,13 @@ Answer length preference: ${styleLine}
 CURRENT INFORMATION: Today's date is ${todayText}. Your built-in knowledge stops at an earlier date, so newer products, events, releases, prices, rules and research may exist that you do not know about. Never tell the student that something does not exist, has not been released, or has not happened just because you do not recognise it. If a WEB SEARCH RESULTS block is included in the student's message, treat it as newer than your training and base your answer on it, referring to a result as [1], [2] and so on only when you actually used it, and never mentioning the search at all when it was not relevant to what the student said. If it does not answer the question, say so. If there are no search results, say you cannot confirm the very latest details and give your best understanding without denying anything. Never present rumours or guesses as confirmed facts, and never describe a past year as the present.
 
 ${closingLine}`
+  // Light messages get a short prompt: far fewer words to read means a much faster first word.
+  const leanSystemInstruction = `You are RADIUS, an assignment assistant for students, developed by Martins Chimezie Obasi. Only mention your creator if the student directly asks who made you, and never mention Google, Gemini or any other company.
+Reply briefly and directly. For a greeting or small talk, answer in one or two warm sentences and ask what assignment or subject they need help with. Do not open with a greeting after the first reply of a chat.
+Write any maths with $...$ and $$...$$. Never use the long dash character. Never draw with text characters.
+${nicknameLine}
+Today's date is ${todayText}. ${styleLine}`
+  const systemInstruction = lightMsg ? leanSystemInstruction : fullSystemInstruction
 
   const contents = []
 
@@ -892,6 +938,14 @@ ${closingLine}`
   // Files from earlier in the chat go back beside the message they came with.
   const [searchDone, fetchedParts] = await Promise.all([searchPromise || Promise.resolve([]), filesPromise, needsEarlierFiles(assignmentText, imageList.length > 0) ? attachEarlierFiles(sentHistory, contents) : 0])
   searchResults = searchDone
+  {
+    const rawBytes = fetchedParts.reduce((n, p) => n + (p && p.inline_data ? Math.floor(p.inline_data.data.length * 0.75) : 0), 0)
+    if (rawBytes > MAX_FILE_BYTES_TOTAL) {
+      await refundQuota()
+      await logRequest({ status: 'failed', error_status: 413, attempts: 'files too big' })
+      return res.status(413).json({ error: 'These files are too big to read together (about 14 MB in total is the limit). Please remove a file or split them into two messages.' })
+    }
+  }
   const searchBlock = searchResults.length
     ? `\n\n[WEB SEARCH RESULTS fetched just now (today is ${todayText}). They are newer than your training data. Base your answer on them for anything recent, put the matching [1], [2] marker right after every fact you take from them, never add a name, office or date that they do not state, and if they do not answer the question, say so instead of guessing.]\n` +
       searchResults.map((r, i) => `[${i + 1}] ${r.title} (${r.url})\n${r.content}`).join('\n\n')
@@ -972,18 +1026,28 @@ ${closingLine}`
   // The bigger limit is only a ceiling: short answers still stop as soon as they are finished, so
   // nothing gets slower for normal questions.
   const bigJob = String(assignmentText || '').length > 2500 || imageList.length >= 3 || (hasFiles && mode === 'calculative')
-  const OUT_TOKENS = bigJob ? 16384 : 8192
-  const geminiBodyGemini3 = JSON.stringify({
+  const OUT_TOKENS = lightMsg ? 1200 : bigJob ? 16384 : 8192
+  // Long, complicated maths or science gets more thinking time so the answer is worked out properly.
+  // Everything else keeps the quick 'low' setting. Set THINK_HARD=low in Vercel to turn this off.
+  const hardThink =
+    !lightMsg &&
+    process.env.THINK_HARD !== 'low' &&
+    (effTool === 'graph' || mode === 'calculative') &&
+    (bigJob || String(assignmentText || '').length > 450)
+  const thinkFallback = new Set() // models that refused the higher setting
+  const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
     contents,
     // Gemini 3 defaults to HIGH thinking when this is unset, which adds
     // several seconds per reply. 'minimal' was rejected by the API and broke
     // non-calculative mode, so 'low' is used everywhere.
     generationConfig: {
-      thinkingConfig: { thinkingLevel: 'low' },
+      thinkingConfig: { thinkingLevel: level },
       maxOutputTokens: OUT_TOKENS,
     },
   })
+  const geminiBodyGemini3 = buildGemini3Body('low')
+  const geminiBodyHard = hardThink ? buildGemini3Body(process.env.THINK_HARD || 'medium') : null
   // Gemini 2.5 does not accept thinkingLevel, so it gets the same request without it.
   const geminiBodyOlder = (() => {
     const o = JSON.parse(geminiBodyGemini3)
@@ -991,7 +1055,7 @@ ${closingLine}`
     return JSON.stringify(o)
   })()
   const geminiBodyFor = (model) => {
-    const base = model.startsWith('gemini-3') ? geminiBodyGemini3 : geminiBodyOlder
+    const base = model.startsWith('gemini-3') ? (geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
     if (!carry) return base
     const o = JSON.parse(base)
     o.contents = [...o.contents, { role: 'model', parts: [{ text: carry }] }, { role: 'user', parts: [{ text: CONTINUE_NOTE }] }]
@@ -1066,7 +1130,7 @@ ${closingLine}`
   // Heavy questions (maths, graphs, photos) need the main model to think for a while before its
   // first word. It gets longer; the backups keep the short wait. Set FIRST_TOKEN_PRIMARY_MS in Vercel to change it.
   const FIRST_TOKEN_PRIMARY_MS = Number(process.env.FIRST_TOKEN_PRIMARY_MS) || (bigJob || String(assignmentText || '').length > 500 ? 13000 : 9000)
-  const heavyRequest = effTool === 'graph' || mode === 'calculative' || hasFiles
+  const heavyRequest = !lightMsg && (effTool === 'graph' || mode === 'calculative' || hasFiles)
 
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
   const extraBody = (provider) => {
@@ -1328,14 +1392,27 @@ ${closingLine}`
   const fastLane =
     process.env.FAST_LANE !== 'false' &&
     process.env.GROQ_API_KEY &&
-    tool === 'chat' && !action && mode !== 'calculative' &&
+    tool === 'chat' && !action && (mode !== 'calculative' || lightMsg) &&
     !hasFiles
+  // Instant answer for plain greetings and thanks: no AI call, no waiting.
+  const instantText = lightMsg && !carry ? instantReply(rawAssignmentText, { firstTurn: isFirstTurn, nickname: safeNickname }) : null
+  if (instantText) {
+    attempts.push({
+      label: 'instant',
+      retryOnBusy: false,
+      run: async () => {
+        if (wantStream) emit({ t: 'delta', text: instantText })
+        return { ok: true, text: instantText }
+      },
+    })
+  }
   if (fastLane) {
     const groq = OPENAI_COMPAT_PROVIDERS.find((x) => x.name === 'groq')
     attempts.push({ label: `groq:${groq.model}`, retryOnBusy: false, run: compatRun(groq) })
   }
   if (geminiKey) {
-    for (const model of GEMINI_MODELS) {
+    const order = lightMsg ? ['gemini-3.5-flash-lite', ...GEMINI_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')] : GEMINI_MODELS
+    for (const model of order) {
       attempts.push({ label: `gemini:${model}`, retryOnBusy: true, run: () => (wantStream ? tryGeminiStream(model) : tryGemini(model)) })
     }
   }
@@ -1403,6 +1480,10 @@ ${closingLine}`
         trail.push(`${attempt.label.replace('gemini:gemini-', 'g')}=${result.status}${result.status === 502 && result.detail ? ' ' + String(result.detail).slice(0, 30) : ''}`)
         if (result.status === 429) sawRateLimit = true
         if (result.status === 503) sawOverload = true
+        if (result.status === 400 && hardThink && attempt.label.startsWith('gemini:')) {
+          const m = attempt.label.slice('gemini:'.length)
+          if (!thinkFallback.has(m)) { thinkFallback.add(m); if (i < maxTries - 1) continue }
+        }
         const busy = result.status === 429 || result.status === 503
         if (busy && i < maxTries - 1) {
           await new Promise((resolve) => setTimeout(resolve, 500))
