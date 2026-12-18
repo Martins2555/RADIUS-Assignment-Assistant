@@ -7,6 +7,9 @@ import { btnPrimary, styles } from './styles.js'
 import { urlBase64ToUint8Array } from './helpers.js'
 import { askConfirm, showNotice } from './dialogs.jsx'
 
+// Filled in at build time (see vite.config.js): when this version of RADIUS was built.
+const BUILD = typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : null
+
 // ---- PWA install prompt -----------------------------------------------------
 // The browser fires this event once, early, so it is captured at module level
 // and handed to the Settings "Install" card whenever that is on screen.
@@ -468,8 +471,13 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         Log Out
       </button>
       <p style={{ color: c.subtext, fontSize: '0.72rem', textAlign: 'center', margin: '1rem 0 0', opacity: 0.8 }}>
-        RADIUS build 28 Oct 2026 (v9 symbols + drawings)
+        {BUILD ? `RADIUS build ${BUILD.code} \u00b7 ${BUILD.time}` : 'RADIUS (test build)'}
       </p>
+      {BUILD && (
+        <p style={{ color: c.subtext, fontSize: '0.68rem', textAlign: 'center', margin: '0.2rem 0 0', opacity: 0.6 }}>
+          Updated {BUILD.date}, {BUILD.time} (Nigeria time)
+        </p>
+      )}
     </div>
   )
 }
