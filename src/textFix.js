@@ -124,7 +124,7 @@ export function fixMath(text) {
 // The hidden [TYPE:...] tag belongs at the very start only. Remove any copy
 // that ended up in the middle of a reply.
 export function stripStrayTags(text) {
-  return String(text || '').replace(/\[TYPE:(ASSIGNMENT|GENERAL)\]\s*/gi, '')
+  return String(text || '').replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '')
 }
 
 export function fixText(text) {

@@ -6,7 +6,7 @@ import { tidyStreaming } from './streamClean.js'
 // Study Pack JSON block at the end so the student never sees them flash by.
 export function cleanStreamText(raw, live = false) {
   let t = raw || ''
-  t = t.replace(/^\s*\[TYPE:(ASSIGNMENT|GENERAL)\]\s*/i, '')
+  t = t.replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]\s*/i, '')
   if (/^\s*\[[A-Za-z:]*$/.test(t)) return ''
   const idx = t.indexOf('<study_data>')
   if (idx !== -1) t = t.slice(0, idx)
