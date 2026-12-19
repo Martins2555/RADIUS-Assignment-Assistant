@@ -358,8 +358,10 @@ export function QuizOverlay({ quiz, c, onClose, onSave, onRetry }) {
   )
 }
 
-export function ProjectHome({ c, projects, activeProject, files, uploading, projectError, onCreate, onSelect, onLeave, onDeleteProject, onUpload, onRetryFile, onDeleteFile, onSummary, onQuiz, onLikely, onClose }) {
+export function ProjectHome({ c, projects, activeProject, files, uploading, generating, projectError, onCreate, onSelect, onLeave, onDeleteProject, onUpload, onRetryFile, onDeleteFile, onGenerate, onSummary, onQuiz, onLikely, onClose }) {
   const [name, setName] = useState('')
+  const [topic, setTopic] = useState('')
+  const [focus, setFocus] = useState('')
   const inputRef = useRef(null)
   const readyCount = files.filter((f) => f.status === 'ready').length
 
@@ -378,7 +380,7 @@ export function ProjectHome({ c, projects, activeProject, files, uploading, proj
       <div style={{ textAlign: 'left', width: '100%', maxWidth: '440px', margin: '0 auto' }}>
         <p className="radius-display" style={{ fontSize: '1.4rem', fontWeight: 700, textAlign: 'center' }}>Project mode</p>
         <p style={{ color: c.subtext, marginTop: '0.35rem', textAlign: 'center', fontSize: '0.9rem' }}>
-          Upload your notes for a course or topic. RADIUS reads them, then you study from your own material.
+          Upload your notes, or just name a topic and let RADIUS write the study notes for you. Then study, quiz and revise from them.
         </p>
         <form onSubmit={create} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
           <input
@@ -435,10 +437,10 @@ export function ProjectHome({ c, projects, activeProject, files, uploading, proj
             {uploading ? 'Uploading...' : 'Add files'}
           </button>
         </div>
-        <p style={{ margin: '0.35rem 0 0', fontSize: '0.76rem', color: c.subtext }}>PDFs, photos of notes, or text files. Up to 12 MB each.</p>
+        <p style={{ margin: '0.35rem 0 0', fontSize: '0.76rem', color: c.subtext }}>Optional. PDFs, photos of notes, or text files. Up to 12 MB each.</p>
         {projectError && <p style={{ color: 'var(--warn, #fbbf24)', fontSize: '0.8rem', marginTop: '0.5rem' }}>{projectError}</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.7rem' }}>
-          {files.length === 0 && <p style={{ margin: 0, fontSize: '0.82rem', color: c.subtext }}>Nothing here yet. Add your notes to begin.</p>}
+          {files.length === 0 && <p style={{ margin: 0, fontSize: '0.82rem', color: c.subtext }}>Nothing here yet. Add your notes, or generate notes from a topic below.</p>}
           {files.map((f) => {
             const stale = fileIsStale(f)
             const failed = f.status === 'failed' || stale
@@ -460,6 +462,33 @@ export function ProjectHome({ c, projects, activeProject, files, uploading, proj
             )
           })}
         </div>
+      </div>
+
+      <div style={{ ...card, marginTop: '0.8rem' }}>
+        <p style={{ margin: 0, fontWeight: 700, fontSize: '0.9rem' }}>No notes? Generate them</p>
+        <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem', color: c.subtext }}>Name a topic and RADIUS writes study notes for this project. No upload needed.</p>
+        <input
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          placeholder={`Topic, e.g. ${activeProject.name}`}
+          maxLength={120}
+          style={{ width: '100%', boxSizing: 'border-box', marginTop: '0.6rem', padding: '0.65rem 0.85rem', borderRadius: '12px', border: `1.5px solid ${c.border}`, backgroundColor: c.bg, color: c.text, fontSize: '0.88rem', outline: 'none' }}
+        />
+        <input
+          value={focus}
+          onChange={(e) => setFocus(e.target.value)}
+          placeholder="What to cover (optional)"
+          maxLength={300}
+          style={{ width: '100%', boxSizing: 'border-box', marginTop: '0.45rem', padding: '0.65rem 0.85rem', borderRadius: '12px', border: `1.5px solid ${c.border}`, backgroundColor: c.bg, color: c.text, fontSize: '0.88rem', outline: 'none' }}
+        />
+        <button
+          type="button"
+          disabled={generating}
+          onClick={() => { onGenerate((topic.trim() || activeProject.name), focus.trim()); setTopic(''); setFocus('') }}
+          style={{ ...btnPrimary(c), marginTop: '0.6rem', width: '100%', opacity: generating ? 0.6 : 1 }}
+        >
+          {generating ? 'Writing your notes...' : 'Generate notes'}
+        </button>
       </div>
 
       <div style={{ ...card, marginTop: '0.8rem' }}>
