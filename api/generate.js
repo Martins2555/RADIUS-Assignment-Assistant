@@ -427,6 +427,11 @@ function pickProjectContext(files, query, budget, spread) {
 // Only long, hard maths or science questions are given extra thinking time (see hardThink).
 // ---------------------------------------------------------------------------
 const MAX_FILES_PER_MESSAGE = 15
+// Models that recently stayed silent. Short questions try them last for the next 10 minutes, so one slow
+// model does not cost every message a long wait. Lives as long as the warm server instance.
+const silentModels = globalThis.__radiusSilentModels || (globalThis.__radiusSilentModels = new Map())
+const SILENT_MEMORY_MS = 10 * 60 * 1000
+const recentlySilent = (m) => Date.now() - (silentModels.get(m) || 0) < SILENT_MEMORY_MS
 // Gemini accepts about 20 MB of inline data per request (base64 adds a third), so this is the most
 // raw file data one message can carry.
 const MAX_FILE_BYTES_TOTAL = 14 * 1024 * 1024
@@ -1129,7 +1134,9 @@ Today's date is ${todayText}. ${styleLine}`
   const FIRST_TOKEN_MS = Number(process.env.FIRST_TOKEN_MS) || 5500
   // Heavy questions (maths, graphs, photos) need the main model to think for a while before its
   // first word. It gets longer; the backups keep the short wait. Set FIRST_TOKEN_PRIMARY_MS in Vercel to change it.
-  const FIRST_TOKEN_PRIMARY_MS = Number(process.env.FIRST_TOKEN_PRIMARY_MS) || (bigJob || String(assignmentText || '').length > 500 ? 13000 : 9000)
+  const shortPlain = !bigJob && effTool !== 'graph' && imageList.length === 0 && String(assignmentText || '').length <= 300
+  let geminiPrimary = GEMINI_MODELS[0]
+  const FIRST_TOKEN_PRIMARY_MS = Number(process.env.FIRST_TOKEN_PRIMARY_MS) || (bigJob || String(assignmentText || '').length > 500 ? 13000 : shortPlain ? 4000 : 9000)
   const heavyRequest = !lightMsg && (effTool === 'graph' || mode === 'calculative' || hasFiles)
 
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
@@ -1225,7 +1232,7 @@ Today's date is ${todayText}. ${styleLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    const firstWait = Math.min(heavyRequest && (model === GEMINI_MODELS[0] || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
+    const firstWait = Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
@@ -1411,7 +1418,9 @@ Today's date is ${todayText}. ${styleLine}`
     attempts.push({ label: `groq:${groq.model}`, retryOnBusy: false, run: compatRun(groq) })
   }
   if (geminiKey) {
-    const order = lightMsg ? ['gemini-3.5-flash-lite', ...GEMINI_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')] : GEMINI_MODELS
+    let order = lightMsg ? ['gemini-3.5-flash-lite', ...GEMINI_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')] : GEMINI_MODELS
+    if (shortPlain) order = [...order.filter((m) => !recentlySilent(m)), ...order.filter((m) => recentlySilent(m))]
+    geminiPrimary = order[0]
     for (const model of order) {
       attempts.push({ label: `gemini:${model}`, retryOnBusy: true, run: () => (wantStream ? tryGeminiStream(model) : tryGemini(model)) })
     }
@@ -1467,6 +1476,7 @@ Today's date is ${todayText}. ${styleLine}`
           const ranFor = ((Date.now() - attemptStartAt) / 1000).toFixed(1)
           const silent = e?.name === 'AbortError' || /abort/i.test(e?.message || '')
           if (attempt.label.startsWith('gemini:')) geminiSilent = silent ? geminiSilent + 1 : 0
+          if (silent && attempt.label.startsWith('gemini:')) silentModels.set(attempt.label.slice(7), Date.now())
           trail.push(`${attempt.label.replace('gemini:gemini-', 'g')}=${silent ? 'silent' : 'error'} ${ranFor}s`)
           break
         }
@@ -1789,7 +1799,7 @@ Today's date is ${todayText}. ${styleLine}`
                   { title: 'Your answer is ready', body: 'RADIUS has responded. Tap to read it.', tag: 'radius-reply', url: `/?open=${conversationId}` },
                   'notify_replies'
                 ),
-                new Promise((resolve) => setTimeout(resolve, 5000)),
+                new Promise((resolve) => setTimeout(resolve, 3500)),
               ])
             } catch (e) { /* best-effort */ }
           }
@@ -1818,15 +1828,15 @@ Today's date is ${todayText}. ${styleLine}`
       // cards attached) and replaces whatever was streamed so far.
       await logRequest(successFields())
       emit({ t: 'done', result: text, responseType, saved })
-      res.end()
-      // The answer is already on the student's screen; the notification is
-      // sent afterwards so it never delays the reply.
+      // The answer is already on the student's screen. The notification is sent before the connection
+      // closes, because the server can be paused the moment it closes and the push would never leave.
       if (pendingPush) await pendingPush()
+      res.end()
       return
     }
     await logRequest(successFields())
-    res.status(200).json({ result: text, responseType, saved })
     if (pendingPush) await pendingPush()
+    res.status(200).json({ result: text, responseType, saved })
     return
   } catch (err) {
     console.error('generate.js error:', err)
