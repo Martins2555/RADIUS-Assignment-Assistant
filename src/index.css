@@ -307,6 +307,42 @@ img { max-width: 100%; }
   vertical-align: top;
 }
 .radius-markdown th { background: rgba(128, 138, 160, 0.16); font-weight: 700; }
+/* Chat tables: rounded outer frame, full grid, lighter header row, roomy cells. Columns keep their
+   natural width and words never split; a table wider than the screen scrolls sideways. */
+.radius-markdown .md-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.6rem 0 0.9rem;
+  border: 1px solid var(--tbl-border, rgba(128, 138, 160, 0.35));
+  border-radius: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tbl-border, rgba(128, 138, 160, 0.5)) transparent;
+}
+.radius-markdown .md-table {
+  display: table;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  margin: 0;
+  font-size: 0.95rem;
+}
+.radius-markdown .md-table th, .radius-markdown .md-table td {
+  border: 0;
+  border-right: 1px solid var(--tbl-border, rgba(128, 138, 160, 0.35));
+  border-bottom: 1px solid var(--tbl-border, rgba(128, 138, 160, 0.35));
+  padding: 0.8rem 0.95rem;
+  max-width: 16rem;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-align: left;
+  vertical-align: middle;
+  line-height: 1.4;
+}
+.radius-markdown .md-table th { background: var(--tbl-head, rgba(128, 138, 160, 0.16)); font-weight: 600; }
+.radius-markdown .md-table th:last-child, .radius-markdown .md-table td:last-child { border-right: 0; }
+.radius-markdown .md-table tbody tr:last-child td { border-bottom: 0; }
 /* Only photos are resized here. Do NOT add svg: KaTeX draws square roots, vector arrows and big
    brackets as inline svg and needs its own height, or they disappear. */
 .radius-markdown img { max-width: 100%; height: auto; }

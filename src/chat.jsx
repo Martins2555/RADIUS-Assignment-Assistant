@@ -87,7 +87,8 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
         ref={swipe.bubbleRef}
         {...pressHandlers}
         style={{
-          maxWidth: '85%',
+          maxWidth: isUser ? '85%' : '100%',
+          ...(isUser ? {} : { width: '100%', boxSizing: 'border-box' }),
           padding: '0.7rem 1rem',
           borderRadius: isUser ? '20px 20px 6px 20px' : '20px 20px 20px 6px',
           backgroundColor: isUser ? c.accent : c.surface,
@@ -108,15 +109,13 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
                 <blockquote {...rest} className="reply-quote" style={{ margin: '0 0 0.55rem 0', padding: '0.45rem 0.7rem', borderLeft: `4px solid ${isUser ? 'rgba(255,255,255,0.75)' : c.accent}`, backgroundColor: isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt, borderRadius: '10px', fontSize: '0.82rem', lineHeight: 1.4 }} />
               ),
               table: ({ node, ...rest }) => (
-                <div data-noswipe="true" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', margin: '0.5rem 0 0.8rem', borderRadius: '10px', border: `1px solid ${isUser ? 'rgba(0,0,0,0.2)' : c.border}` }}>
-                  <table {...rest} style={{ borderCollapse: 'collapse', width: '100%', fontSize: '0.85rem' }} />
+                <div
+                  data-noswipe="true"
+                  className="md-table-wrap"
+                  style={{ '--tbl-border': isUser ? 'rgba(0,0,0,0.28)' : c.border, '--tbl-head': isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt }}
+                >
+                  <table {...rest} className="md-table" />
                 </div>
-              ),
-              th: ({ node, ...rest }) => (
-                <th {...rest} style={{ textAlign: 'left', padding: '0.5rem 0.7rem', fontWeight: 'bold', minWidth: '90px', backgroundColor: isUser ? 'rgba(0,0,0,0.12)' : c.bg, borderBottom: `1px solid ${isUser ? 'rgba(0,0,0,0.2)' : c.border}` }} />
-              ),
-              td: ({ node, ...rest }) => (
-                <td {...rest} style={{ textAlign: 'left', padding: '0.5rem 0.7rem', verticalAlign: 'top', minWidth: '90px', borderBottom: `1px solid ${isUser ? 'rgba(0,0,0,0.2)' : c.border}` }} />
               ),
               img: (props) => (
                 <a href={props.src} target="_blank" rel="noreferrer">
