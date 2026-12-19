@@ -60,7 +60,7 @@ self.addEventListener('push', (event) => {
       // so skip the notification (answers are shown in the app itself).
       if (data.tag === 'radius-reply') {
         const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-        if (open.some((c) => c.visibilityState === 'visible')) return
+        if (open.some((c) => c.visibilityState === 'visible' && c.focused)) return
       }
       // The app and the server can both announce the same answer: buzz only once.
       const shown = await self.registration.getNotifications({ tag: data.tag || 'radius' })
