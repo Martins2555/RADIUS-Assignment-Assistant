@@ -66,6 +66,29 @@ function insideMath(before) {
   return disp || inl
 }
 
+// The AI sometimes opens \begin{aligned} and closes it with \end{equation} (or the reverse).
+// KaTeX rejects that and paints the whole formula as raw amber code. Make each \end match the
+// \begin it closes, and drop an \end that has no \begin at all.
+function fixEnvNames(s) {
+  if (!s.includes('\\end{')) return s
+  const stack = []
+  return s.replace(/\\(begin|end)\{([A-Za-z]+\*?)\}/g, (m, kind, name) => {
+    if (kind === 'begin') { stack.push(name); return m }
+    if (!stack.length) return ''
+    const top = stack[stack.length - 1]
+    if (top === name) { stack.pop(); return m }
+    if (stack.includes(name)) {
+      // closes an outer environment: the inner ones were left open, close them first
+      let out = ''
+      while (stack[stack.length - 1] !== name) out += `\\end{${stack.pop()}}`
+      stack.pop()
+      return out + m
+    }
+    stack.pop()
+    return `\\end{${top}}`
+  })
+}
+
 // A bare \begin{aligned}...\end{aligned} (or cases, matrices...) with no $$ around it
 // (the AI forgot them) becomes its own display equation, so it draws instead of printing code.
 const ENV_RE = /\\begin\{(aligned|alignedat|gathered|split|cases|array|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|align\*?|eqnarray\*?)\}[\s\S]*?\\end\{\1\}/g
@@ -110,7 +133,7 @@ export function fixMath(text) {
   return parts
     .map((p, i) => {
       if (i % 2 === 1) return p
-      const fixed = p
+      const fixed = fixEnvNames(p)
         .replace(/(^|[^\\])\\\[([\s\S]*?)\\\]/g, (m, pre, x) => `${pre}\n\n$$\n${tidyMath(x)}\n$$\n\n`)
         .replace(/(^|[^\\])\\\(([\s\S]*?)\\\)/g, (m, pre, x) => `${pre}$${tidyMath(x)}$`)
         // a whole line, or a few lines, wrapped in bare [ ] that contain LaTeX commands

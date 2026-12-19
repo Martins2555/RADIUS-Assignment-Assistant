@@ -221,6 +221,32 @@ function processText(text, ctx) {
   return out + text.slice(pos)
 }
 
+// Two ways the AI writes a drawing fence that would otherwise be shown as literal code:
+//   - the opener glued to the end of a sentence:  "Here is the diagram: ```diagram"
+//   - the closer glued to the end of the JSON:    {"type":"sfd",...}```
+// Each is put on its own line so it is read as a normal fence.
+function splitGluedFences(text) {
+  if (!/`{3,}/.test(text)) return text
+  return text
+    .split('\n')
+    .map((line) => {
+      let l = line
+      const open = /^(.*\S)[ \t]*(`{3,}|~{3,})[ \t]*(diagram|graph)[ \t]*$/i.exec(l)
+      if (open && !/`{3,}|~{3,}/.test(open[1])) l = open[1] + '\n' + open[2] + open[3].toLowerCase()
+      const close = /^([ \t]*[{[].*[}\]])[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(l)
+      if (close) l = close[1] + '\n' + close[2]
+      return l
+    })
+    .join('\n')
+}
+
+// A drawing fence written INSIDE another fence (```markdown / ```text / a bare ``` wrapper around
+// ```diagram ...```). Markdown would show the inner fence as literal text and every ``` after it
+// would pair up the wrong way round. The wrapper is dropped; the drawing is kept.
+const WRAP_LANGS = new Set(['', 'text', 'plaintext', 'txt', 'markdown', 'md', 'latex', 'tex', 'json', 'jsonc', 'json5', 'javascript', 'js', 'output', 'code'])
+const INNER_OPEN = /^[ \t]*(?:`{3,}|~{3,})[ \t]*(diagram|graph)\b[^\n]*$/i
+const BARE_FENCE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*$/
+
 // Splits text into plain stretches and ``` fenced blocks.
 function segments(text) {
   const lines = text.split('\n')
@@ -243,8 +269,25 @@ function segments(text) {
       bodyLines.push(lines[j])
     }
     const closed = j < lines.length
-    segs.push({ fence: true, lang: m[2].toLowerCase(), open: first ? lines[i].slice(0, lines[i].length - m[3].length).trimEnd() : lines[i], bodyLines, closed, close: closed ? lines[j] : '' })
+    const seg = { fence: true, lang: m[2].toLowerCase(), open: first ? lines[i].slice(0, lines[i].length - m[3].length).trimEnd() : lines[i], bodyLines, closed, close: closed ? lines[j] : '' }
     i = closed ? j : lines.length
+    // Wrapper fence around a drawing fence: keep only the drawing.
+    if (WRAP_LANGS.has(seg.lang) && !first) {
+      const k = bodyLines.findIndex((l) => l.trim())
+      const inner = k >= 0 ? INNER_OPEN.exec(bodyLines[k]) : null
+      if (inner) {
+        const body = bodyLines.slice(k + 1)
+        const hadInnerCloser = body.length > 0 && BARE_FENCE.test(body[body.length - 1])
+        if (hadInnerCloser) body.pop()
+        seg.lang = inner[1].toLowerCase()
+        seg.open = bodyLines[k]
+        seg.bodyLines = body
+        // 3-tick wrapper: the first bare fence line was the drawing's own closer, so the
+        // wrapper's closer (if the AI wrote one) is the next bare fence line. Drop it.
+        if (closed && !hadInnerCloser && i + 1 < lines.length && BARE_FENCE.test(lines[i + 1])) i++
+      }
+    }
+    segs.push(seg)
   }
   flush()
   return segs
@@ -259,7 +302,7 @@ export function canonicalizeDrawings(text, opts = {}) {
   const src = String(text || '')
   if (!src.includes('{')) { if (opts.stats) { opts.stats.drawn = 0; opts.stats.dropped = 0 } return src }
   const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0 }
-  const out = segments(src).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
+  const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
   if (opts.stats) { opts.stats.drawn = ctx.drawn; opts.stats.dropped = ctx.dropped }
   return out.replace(/\n{3,}/g, '\n\n')
 }

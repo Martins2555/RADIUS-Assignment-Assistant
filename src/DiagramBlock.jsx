@@ -337,6 +337,15 @@ const CODE_LANGS = new Set(['python', 'py', 'java', 'c', 'cpp', 'c++', 'csharp',
 const PLAIN_LANGS = new Set(['', 'json', 'jsonc', 'json5', 'javascript', 'js', 'text', 'plaintext', 'txt'])
 const DRAWING_START = /"(type|layout|parts|source|supports|loads|forces|curves|series|functions)"\s*:/
 
+// A code block whose text is itself a drawing fence ("```diagram {...}"): the fence ended up
+// inside another code block, so it would print as literal code. Returns { kind, body } or null.
+const NESTED_DRAWING = /^\s*(?:`{3,}|~{3,})[ \t]*(diagram|graph)\b[^\n]*\n([\s\S]*?)(?:\n[ \t]*(?:`{3,}|~{3,})[ \t]*)?\s*$/i
+function unwrapDrawing(raw) {
+  const m = NESTED_DRAWING.exec(raw)
+  if (!m || !m[2].trim().startsWith('{')) return null
+  return { kind: m[1].toLowerCase(), body: m[2].trim() }
+}
+
 // react-markdown component overrides. Merge into the existing `components`.
 export function diagramComponents(c, print = false) {
   const langOf = (cls) => {
@@ -355,7 +364,8 @@ export function diagramComponents(c, print = false) {
     pre: ({ node, children, ...rest }) => {
       const child = Array.isArray(children) ? children[0] : children
       const props = child && child.props ? child.props : {}
-      if (drawingKind(langOf(props.className), typeof props.children === 'string' ? props.children : textOf(props.children))) return <>{children}</>
+      const rawText = typeof props.children === 'string' ? props.children : textOf(props.children)
+      if (drawingKind(langOf(props.className), rawText) || unwrapDrawing(rawText)) return <>{children}</>
       return <pre {...rest} style={{ overflowX: 'auto', maxWidth: '100%' }}>{children}</pre>
     },
     code: ({ node, className, children, ...rest }) => {
@@ -363,6 +373,8 @@ export function diagramComponents(c, print = false) {
       const src = textOf(children).replace(/\n$/, '')
       const kind = drawingKind(lang, src)
       if (kind) return <DiagramBlock kind={kind} source={src} c={c} print={print} />
+      const nested = unwrapDrawing(src)
+      if (nested) return <DiagramBlock kind={nested.kind} source={nested.body} c={c} print={print} />
       return <code className={className} {...rest}>{children}</code>
     },
   }
