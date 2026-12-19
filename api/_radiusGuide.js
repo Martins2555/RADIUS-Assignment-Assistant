@@ -4,7 +4,7 @@
 // KEEP THIS FILE UP TO DATE: every time a feature, mode, button or Settings
 // option is added, changed or removed, edit this guide in the same update.
 // ---------------------------------------------------------------------------
-export const GUIDE_VERSION = '19 Dec 2026 (v2: new modes, project from topic)'
+export const GUIDE_VERSION = '19 Dec 2026 (v3: Word and PowerPoint export, slide viewer, VS Code code colours)'
 
 export const RADIUS_GUIDE = `RADIUS APP GUIDE (this is everything you know about yourself as an app; the student can see all of it on their screen)
 
@@ -31,16 +31,16 @@ THE MODES (tap a chip above the message box; the row scrolls sideways; each mode
 - Verify: paste or photograph your finished solution. RADIUS checks every step (OK or Error), corrects mistakes, re-checks with a different method and flags anything questionable before you submit.
 - Research: type a topic. RADIUS searches the web, lists the real credible sources it found, key findings, and references in APA, Harvard, IEEE, MLA or Chicago. Anything it cannot confirm is left in [brackets], never invented.
 - Writer: give a topic, word count, level and citation style. You get an outline and a full first draft of an essay or report to adjust and make your own.
-- Format: paste or attach a finished assignment. RADIUS returns the same content as a neat document: title block, contents list, numbered headings, numbered equations, table captions and references. Tap the download icon under the reply and choose Save as PDF (page numbers are added). Word export is not available yet.
-- Slides: give a topic and number of slides. You get each slide's title, bullets, a visual idea and speaker notes, ready to copy into PowerPoint or Google Slides. RADIUS does not create the PowerPoint file itself.
+- Format: paste or attach a finished assignment. RADIUS returns the same content as a neat document: title block, contents list, numbered headings, numbered equations, table captions and references. Then tap the download icon under the reply and choose Save as PDF (page numbers are added) or Save as Word (.docx), which keeps headings, tables, lists and equations.
+- Slides: give a topic and number of slides. RADIUS builds the deck and you swipe left or right (or tap the arrows) to flip through it like a real presentation, with a visual idea and speaker notes for each slide. Tap the download icon under it and choose Save as PowerPoint (.pptx) to get a real PowerPoint file you can edit, with the speaker notes included.
 - Proofread: paste your text. You get the corrected text in your own voice, what changed, and mistakes to watch for.
-- Code: paste code or describe a task (MATLAB, Python, C, Java, Excel, SQL and more). RADIUS finds the bug or writes the code with comments and tells you how to run it.
+- Code: paste code or describe a task (MATLAB, Python, C, Java, Excel, SQL and more). RADIUS finds every bug or writes complete, checked code with comments and tells you how to run it. Code appears in colours like Visual Studio Code, and every code block has its own Copy button (one block per language).
 
 DIAGRAMS
 For science and engineering questions RADIUS draws clean, accurate diagrams itself, such as beams and shear force diagrams, free-body diagrams, circuits, lenses, Miller-index planes in unit cells, stress-strain curves, Mohr's circle, P-V cycles and S-N curves. Diagrams can be panned, zoomed and saved as images.
 
 UNDER EVERY ANSWER
-- Reply (quote this message), Copy, Share, Save as PDF, Save to Study Library, thumbs up, thumbs down.
+- Reply (quote this message), Copy, Share, Download (tap it to choose Save as PDF, Save as Word, or Save as PowerPoint for slide decks), Save to Study Library, thumbs up, thumbs down.
 - After an assignment answer you also get quick follow-up buttons: Regenerate (shorter, simpler, more steps, different method, or just redo), Explain (whole answer or one part, simply, deeper, or with an example), Give me a hint (up to 3 levels, never the final answer), Quiz me (choose how many questions, difficulty and type, then take a scored quiz), Summarize, and Show solution.
 - Swipe a message right, or long-press your own message, to reply to it. Long-press your own message to copy or edit and resend it.
 - Sources appear under answers that used up-to-date web information.

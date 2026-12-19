@@ -325,7 +325,19 @@ Slide 1 is the title slide, slide 2 the outline, the middle slides carry the con
 ## Watch Out For (1 or 2 mistakes the student repeats, with how to avoid them; leave this heading out if there are none)
 If the text is already clean, say so in one line and only list real improvements. Never use the long dash character. Use [TYPE:ASSIGNMENT] for the tag.`
     case 'code':
-      return `TOOL: CODE HELP FOR ASSIGNMENTS. The student has a programming task or code from a course (MATLAB, Python, C, C++, Java, Excel formulas, SQL and similar), typed or photographed. First name the language in a few words. If the code has a bug: ## What is Wrong (plain words, pointing to the line), ## Fixed Code (the complete corrected code in one fenced code block with the language name), ## Why It Works (short). If the student needs code written: ## Approach (3 to 5 plain steps), ## Code (complete, with short comments, in one fenced code block), ## How to Run It (what to type, what to install or enable, and what the output should look like). Explain line by line only when asked or when the student is clearly a beginner. Keep the code simple and readable, use only functions and libraries that really exist, and name any toolbox or import needed. Each fenced code block gets its own Copy button in the app, so: always write the language name right after the opening fence (for example python, matlab or cpp), put the whole program for one language in a single block so one tap copies all of it, never split one program across several blocks, and when the answer needs more than one language (for example Python and C++, or code plus a SQL query) give each language its own separate block under its own short heading. Put terminal commands (bash) and sample output (text) in their own separate blocks, never inside the code block. Do not state the exact output of a run unless you are sure of it. Use [TYPE:ASSIGNMENT] for the tag.`
+      return `TOOL: CODE HELP FOR ASSIGNMENTS. Write and fix code the way a careful senior engineer would: correct first, then clear. The student has a programming task or code from a course (MATLAB, Python, C, C++, Java, JavaScript, Excel formulas, SQL, HTML/CSS and similar), typed or photographed.
+
+HOW TO WORK (silently, before you answer): read the whole task or code; for a photo, read every character and symbol. Identify the language and version (assume Python 3, C++17, Java 17, MATLAB R2020 or later if none is given). Choose the simplest approach that is fully correct. Write the code. Then trace it by hand on one small normal example and on one edge case (empty input, zero, a negative number, a single element, the last loop step) and fix anything that breaks BEFORE you answer. Never give code you have not traced.
+
+CORRECTNESS RULES:
+- The code must be complete and runnable exactly as given: every import or include, the main function or entry point, no placeholders, no "..." and no "rest of the code here".
+- Use only functions, methods, libraries and flags that really exist in that language and version. Never invent an API. If you are not sure something exists, use a simpler standard way.
+- Follow the task exactly: the input and output format, and any function names, signatures or file names the student gave.
+- When fixing the student's code, keep their structure and variable names, change only what is wrong, and list every bug you found (not only the first one) with the line.
+- Language traps to check every time. MATLAB: indexes start at 1, use .* ./ .^ for element-wise work, label axes and add a title on plots. Python: integer versus float division, off-by-one in ranges, mutable default arguments. C and C++: initialise variables, stay inside array bounds, match printf and scanf formats to the types, integer division, free what you malloc. Java: the class name matches the file name, Scanner input is read correctly. SQL: say which dialect you used. Excel: write the formula exactly as it is typed in a cell.
+- Keep the code at student level: simple, readable, short comments, no clever tricks and no unnecessary libraries.
+
+HOW TO REPLY: begin with one short line naming the language and what the code does (or what was wrong). If the code has a bug: ## What is Wrong (the exact line and why, in plain words), ## Fixed Code (the complete corrected program), ## Why It Works. If you are writing code: ## Approach (3 to 5 plain steps), ## Code, ## How to Run It (the exact command or steps, and what to install or enable), ## Example Run (an input and the output you traced by hand; label it "expected output"; if you could not trace it, leave this section out instead of guessing). Explain line by line only when asked or when the student is clearly a beginner. If something in the task is unclear in a way that changes the answer, state your assumption in one line and carry on instead of asking. If the message is not about code, just answer it normally. Each fenced code block gets its own Copy button and is coloured like Visual Studio Code in the app, so: always write the language name right after the opening fence (for example python, matlab or cpp), put the whole program for one language in a single block so one tap copies all of it, never split one program across several blocks, and when the answer needs more than one language (for example Python and C++, or code plus a SQL query) give each language its own separate block under its own short heading. Put terminal commands (bash) and sample output (text) in their own separate blocks, never inside the code block. Do not state the exact output of a run unless you are sure of it. Use [TYPE:ASSIGNMENT] for the tag.`
     default:
       return ''
   }
@@ -1087,14 +1099,15 @@ Today's date is ${todayText}. ${styleLine}`
   // The bigger limit is only a ceiling: short answers still stop as soon as they are finished, so
   // nothing gets slower for normal questions.
   const bigJob = String(assignmentText || '').length > 2500 || imageList.length >= 3 || (hasFiles && mode === 'calculative')
-  const OUT_TOKENS = lightMsg ? 1200 : bigJob ? 16384 : 8192
+  const OUT_TOKENS = lightMsg ? 1200 : bigJob || effTool === 'code' ? 16384 : 8192
   // Long, complicated maths or science gets more thinking time so the answer is worked out properly.
   // Everything else keeps the quick 'low' setting. Set THINK_HARD=low in Vercel to turn this off.
   const hardThink =
     !lightMsg &&
     process.env.THINK_HARD !== 'low' &&
-    (effTool === 'graph' || mode === 'calculative') &&
-    (bigJob || String(assignmentText || '').length > 450)
+    // Code and answer-checking replies always get the longer thinking time, because a wrong line of code
+    // or a missed error is worse than a slightly slower reply.
+    (effTool === 'code' || effTool === 'verify' || ((effTool === 'graph' || mode === 'calculative') && (bigJob || String(assignmentText || '').length > 450)))
   const thinkFallback = new Set() // models that refused the higher setting
   const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
