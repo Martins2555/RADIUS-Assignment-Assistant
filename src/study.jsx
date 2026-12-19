@@ -12,6 +12,8 @@ import { Cube3D } from './visuals.jsx'
 import { fileIsStale } from './helpers.js'
 import { KIND_LABELS } from './constants.js'
 import { askConfirm } from './dialogs.jsx'
+import { MathText } from './mathText.jsx'
+import { fixText } from './textFix.js'
 
 export function StudyDeck({ deck, c }) {
   const cards = Array.isArray(deck?.flashcards) ? deck.flashcards : []
@@ -71,11 +73,11 @@ export function StudyDeck({ deck, c }) {
             <div style={{ display: 'grid', transformStyle: 'preserve-3d', transition: 'transform 0.5s cubic-bezier(0.4, 0.2, 0.2, 1)', transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}>
               <div style={{ gridArea: '1 / 1', minHeight: '150px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1rem', borderRadius: '14px', border: `1px solid ${c.border}`, backgroundColor: c.bg, color: c.text, backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
                 <span style={{ fontSize: '0.7rem', opacity: 0.7, marginBottom: '0.5rem' }}>QUESTION (tap to flip)</span>
-                <span style={{ fontSize: '1rem', lineHeight: 1.5 }}>{cards[ci].q}</span>
+                <span style={{ fontSize: '1rem', lineHeight: 1.5 }}><MathText text={cards[ci].q} /></span>
               </div>
               <div style={{ gridArea: '1 / 1', minHeight: '150px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1rem', borderRadius: '14px', border: `1px solid ${c.border}`, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}>
                 <span style={{ fontSize: '0.7rem', opacity: 0.8, marginBottom: '0.5rem' }}>ANSWER</span>
-                <span style={{ fontSize: '1rem', lineHeight: 1.5 }}>{cards[ci].a}</span>
+                <span style={{ fontSize: '1rem', lineHeight: 1.5 }}><MathText text={cards[ci].a} /></span>
               </div>
             </div>
           </div>
@@ -99,7 +101,7 @@ export function StudyDeck({ deck, c }) {
         ) : (
           <div>
             <p style={{ fontSize: '0.75rem', color: c.subtext, marginBottom: '0.4rem' }}>Question {qi + 1} of {quiz.length}</p>
-            <p style={{ fontWeight: 'bold', marginBottom: '0.7rem', lineHeight: 1.5 }}>{quiz[qi].q}</p>
+            <p style={{ fontWeight: 'bold', marginBottom: '0.7rem', lineHeight: 1.5 }}><MathText text={quiz[qi].q} /></p>
             {(quiz[qi].options || []).map((opt, i) => {
               const isCorrect = i === Number(quiz[qi].answer)
               const isPicked = picked === i
@@ -114,13 +116,13 @@ export function StudyDeck({ deck, c }) {
                   onClick={() => pickOption(i)}
                   style={{ display: 'block', width: '100%', textAlign: 'left', padding: '0.6rem 0.8rem', marginBottom: '0.45rem', borderRadius: '12px', border: `1.5px solid ${border}`, backgroundColor: bg, color: c.text, fontSize: '0.88rem', cursor: picked === null ? 'pointer' : 'default' }}
                 >
-                  {String.fromCharCode(65 + i)}. {opt}
+                  {String.fromCharCode(65 + i)}. <MathText text={opt} />
                 </button>
               )
             })}
             {picked !== null && (
               <div style={{ marginTop: '0.5rem' }}>
-                {quiz[qi].why && <p style={{ fontSize: '0.82rem', color: c.subtext, marginBottom: '0.6rem' }}>{picked === Number(quiz[qi].answer) ? 'Correct. ' : 'Not quite. '}{quiz[qi].why}</p>}
+                {quiz[qi].why && <p style={{ fontSize: '0.82rem', color: c.subtext, marginBottom: '0.6rem' }}>{picked === Number(quiz[qi].answer) ? 'Correct. ' : 'Not quite. '}<MathText text={quiz[qi].why} /></p>}
                 <button type="button" onClick={nextQuestion} style={{ ...styles.chipBtn, borderColor: c.border, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText }}>
                   {qi + 1 >= quiz.length ? 'See score' : 'Next question'}
                 </button>
@@ -155,7 +157,7 @@ function MarkdownBlock({ text, c }) {
           p: (props) => <p {...props} style={{ margin: '0 0 0.5rem 0' }} />,
         }}
       >
-        {text || ''}
+        {fixText(text || '')}
       </ReactMarkdown>
     </div>
   )

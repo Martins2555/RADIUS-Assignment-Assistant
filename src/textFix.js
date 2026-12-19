@@ -1,3 +1,5 @@
+import { rescuePlainMath } from './plainMath.js'
+
 // Small text repairs applied to every reply before it is shown.
 
 // Some AI models write maths as \[ ... \] and \( ... \), or as a bare [ ... ]
@@ -139,7 +141,9 @@ export function fixMath(text) {
         // a whole line, or a few lines, wrapped in bare [ ] that contain LaTeX commands
         .replace(/^[ \t]*\[[ \t]*\n([\s\S]*?\\[a-zA-Z]+[\s\S]*?)\n[ \t]*\][ \t]*$/gm, (m, x) => `\n$$\n${tidyMath(x)}\n$$\n`)
         .replace(/^[ \t]*\[[ \t]*([^\n\]]*\\[a-zA-Z]+[^\n]*?)[ \t]*\][ \t]*$/gm, (m, x) => `\n$$\n${tidyMath(x)}\n$$\n`)
-      return layoutMath(fixTextCommands(wrapBareBoxed(wrapBareEnvs(fixed))))
+      // Last step, for every mode: a formula the AI wrote as plain text (ΔU = Q – W, T_C/T_H)
+      // is turned into real maths, so fractions and symbols are always drawn properly.
+      return rescuePlainMath(layoutMath(fixTextCommands(wrapBareBoxed(wrapBareEnvs(fixed)))))
     })
     .join('')
 }
