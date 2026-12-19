@@ -5,6 +5,9 @@
     },
     "api/project-extract.js": {
       "maxDuration": 60
+    },
+    "api/project-generate.js": {
+      "maxDuration": 60
     }
   },
   "crons": [
