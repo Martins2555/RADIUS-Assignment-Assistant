@@ -278,9 +278,12 @@ function Dashboard({ session }) {
   async function handleExportPdf(text) {
     try {
       const { renderToStaticMarkup } = await import('react-dom/server')
-      const html = renderToStaticMarkup(
+      let html = renderToStaticMarkup(
         <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]} rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]} components={diagramComponents(getPalette('light', accentColor), true)}>{text || ''}</ReactMarkdown>
       )
+      // Slides reply: every slide starts on its own page.
+      let slideSeen = 0
+      html = html.replace(/<h3>(\s*Slide\s*\d+)/gi, (m, t) => (slideSeen++ === 0 ? m : `<h3 style="break-before:page;page-break-before:always">${t}`))
       const pageCss = Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).map((n) => n.outerHTML).join('\n')
       const iframe = document.createElement('iframe')
       iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { getPalette } from './theme.js'
 import { BookmarkIcon, CopyIcon, DownloadIcon, PencilIcon, ReplyIcon, ShareIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons.jsx'
 import ReactMarkdown from 'react-markdown'
@@ -10,6 +10,7 @@ import { splitStudy } from './helpers.js'
 import { noSelectStyle, useLongPress, useSwipeReply } from './gestures.js'
 import { styles } from './styles.js'
 import { StudyDeck } from './study.jsx'
+import { SlideDeck, parseSlides } from './slides.jsx'
 
 // Small site-logo chips shown under a reply that used web search results.
 function SourceChips({ sources, c }) {
@@ -60,6 +61,99 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
   const pressHandlers = isUser ? longPress : {}
   const swipe = useSwipeReply(() => onReply(role, displayText))
 
+  // A reply written as "### Slide N: ..." sections is shown as a swipeable slide deck.
+  const slidesParsed = useMemo(() => (isUser ? null : parseSlides(displayText)), [isUser, displayText])
+
+  const renderMd = (txt) => (
+    <ReactMarkdown
+      remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
+      rehypePlugins={[[rehypeKatex, { errorColor: c.warn }]]}
+      components={{
+        ...diagramComponents(c),
+        blockquote: ({ node, ...rest }) => (
+          <blockquote {...rest} className="reply-quote" style={{ margin: '0 0 0.55rem 0', padding: '0.45rem 0.7rem', borderLeft: `4px solid ${isUser ? 'rgba(255,255,255,0.75)' : c.accent}`, backgroundColor: isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt, borderRadius: '10px', fontSize: '0.82rem', lineHeight: 1.4 }} />
+        ),
+        table: ({ node, ...rest }) => (
+          <div
+            data-noswipe="true"
+            className="md-table-wrap"
+            style={{ '--tbl-border': isUser ? 'rgba(0,0,0,0.28)' : c.border, '--tbl-head': isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt }}
+          >
+            <table {...rest} className="md-table" />
+          </div>
+        ),
+        img: (props) => (
+          <a href={props.src} target="_blank" rel="noreferrer">
+            <img
+              {...props}
+              style={{
+                width: '104px',
+                height: '104px',
+                objectFit: 'cover',
+                borderRadius: '10px',
+                margin: '3px',
+                display: 'inline-block',
+                verticalAlign: 'middle',
+                border: `1px solid ${isUser ? 'rgba(0,0,0,0.15)' : c.border}`,
+              }}
+            />
+          </a>
+        ),
+        a: (props) => {
+          const raw = Array.isArray(props.children) ? props.children.join('') : String(props.children ?? '')
+          if (raw.startsWith('📄 ')) {
+            const label = raw.slice(2).trim()
+            const ext = (label.includes('.') ? label.split('.').pop() : 'FILE').toUpperCase().slice(0, 4)
+            return (
+              <a
+                href={props.href}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  textDecoration: 'none',
+                  color: 'inherit',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.45rem 0.7rem',
+                  borderRadius: '10px',
+                  border: '1.5px solid currentColor',
+                  opacity: 0.95,
+                  maxWidth: '190px',
+                  margin: '3px',
+                  verticalAlign: 'middle',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.6rem',
+                    fontWeight: 'bold',
+                    padding: '2px 5px',
+                    borderRadius: '4px',
+                    backgroundColor: 'currentColor',
+                    color: isUser ? c.accent : c.bg,
+                    flexShrink: 0,
+                  }}
+                >
+                  {ext}
+                </span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.82rem' }}>{label}</span>
+              </a>
+            )
+          }
+          return (
+            <a href={props.href} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
+              {props.children}
+            </a>
+          )
+        },
+        p: (props) => <p {...props} style={{ margin: '0 0 0.5rem 0' }} />,
+      }}
+    >
+      {txt}
+    </ReactMarkdown>
+  )
+
   return (
     <div {...swipe.handlers} style={{ touchAction: 'pan-y', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: isUser ? 'flex-end' : 'flex-start', marginBottom: '0.35rem' }}>
       <div ref={swipe.iconRef} style={{ position: 'absolute', left: '6px', top: '14px', width: '30px', height: '30px', borderRadius: '50%', backgroundColor: c.surface, border: `1px solid ${c.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transform: 'scale(0.85)', pointerEvents: 'none' }}>
@@ -100,93 +194,13 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
         }}
       >
         <div style={{ lineHeight: '1.6' }} className="radius-markdown">
-          <ReactMarkdown
-            remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
-            rehypePlugins={[[rehypeKatex, { errorColor: c.warn }]]}
-            components={{
-              ...diagramComponents(c),
-              blockquote: ({ node, ...rest }) => (
-                <blockquote {...rest} className="reply-quote" style={{ margin: '0 0 0.55rem 0', padding: '0.45rem 0.7rem', borderLeft: `4px solid ${isUser ? 'rgba(255,255,255,0.75)' : c.accent}`, backgroundColor: isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt, borderRadius: '10px', fontSize: '0.82rem', lineHeight: 1.4 }} />
-              ),
-              table: ({ node, ...rest }) => (
-                <div
-                  data-noswipe="true"
-                  className="md-table-wrap"
-                  style={{ '--tbl-border': isUser ? 'rgba(0,0,0,0.28)' : c.border, '--tbl-head': isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt }}
-                >
-                  <table {...rest} className="md-table" />
-                </div>
-              ),
-              img: (props) => (
-                <a href={props.src} target="_blank" rel="noreferrer">
-                  <img
-                    {...props}
-                    style={{
-                      width: '104px',
-                      height: '104px',
-                      objectFit: 'cover',
-                      borderRadius: '10px',
-                      margin: '3px',
-                      display: 'inline-block',
-                      verticalAlign: 'middle',
-                      border: `1px solid ${isUser ? 'rgba(0,0,0,0.15)' : c.border}`,
-                    }}
-                  />
-                </a>
-              ),
-              a: (props) => {
-                const raw = Array.isArray(props.children) ? props.children.join('') : String(props.children ?? '')
-                if (raw.startsWith('📄 ')) {
-                  const label = raw.slice(2).trim()
-                  const ext = (label.includes('.') ? label.split('.').pop() : 'FILE').toUpperCase().slice(0, 4)
-                  return (
-                    <a
-                      href={props.href}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        textDecoration: 'none',
-                        color: 'inherit',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        padding: '0.45rem 0.7rem',
-                        borderRadius: '10px',
-                        border: '1.5px solid currentColor',
-                        opacity: 0.95,
-                        maxWidth: '190px',
-                        margin: '3px',
-                        verticalAlign: 'middle',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: '0.6rem',
-                          fontWeight: 'bold',
-                          padding: '2px 5px',
-                          borderRadius: '4px',
-                          backgroundColor: 'currentColor',
-                          color: isUser ? c.accent : c.bg,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {ext}
-                      </span>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.82rem' }}>{label}</span>
-                    </a>
-                  )
-                }
-                return (
-                  <a href={props.href} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
-                    {props.children}
-                  </a>
-                )
-              },
-              p: (props) => <p {...props} style={{ margin: '0 0 0.5rem 0' }} />,
-            }}
-          >
-            {displayText}
-          </ReactMarkdown>
+          {slidesParsed ? (
+            <>
+              {slidesParsed.intro && renderMd(slidesParsed.intro)}
+              <SlideDeck slides={slidesParsed.slides} c={c} />
+              {slidesParsed.outro && renderMd(slidesParsed.outro)}
+            </>
+          ) : renderMd(displayText)}
         </div>
       </div>
       )}

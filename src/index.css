@@ -416,3 +416,13 @@ button:not(:disabled):active { opacity: 0.8; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; }
 }
+
+/* Slides mode: swipeable slide deck */
+.slide-deck { -webkit-tap-highlight-color: transparent; }
+.slide-deck:active { cursor: grabbing; }
+.slide-deck:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@keyframes slide-fade-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.slide-fade { animation: slide-fade-in 0.3s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .slide-fade { animation: none; }
+}

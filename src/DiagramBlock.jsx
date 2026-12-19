@@ -3,6 +3,7 @@ import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES } from './diagr
 import { renderGraph } from './graphs.js'
 import { parseLoose } from './jsonLoose.js'
 import { canonicalizeDrawings, normalizeSpec } from './drawingExtract.js'
+import { CodeBlock } from './codeBlock.jsx'
 
 // Fenced code blocks in a reply (```diagram, ```graph, ```svg) are drawn by
 // these components instead of being shown as code.
@@ -366,6 +367,9 @@ export function diagramComponents(c, print = false) {
       const props = child && child.props ? child.props : {}
       const rawText = typeof props.children === 'string' ? props.children : textOf(props.children)
       if (drawingKind(langOf(props.className), rawText) || unwrapDrawing(rawText)) return <>{children}</>
+      // On screen every code block gets its own header and one-tap Copy button.
+      // The PDF / print version keeps the plain block (a button makes no sense on paper).
+      if (!print) return <CodeBlock lang={langOf(props.className)} code={rawText.replace(/\n$/, '')} c={c} />
       return <pre {...rest} style={{ overflowX: 'auto', maxWidth: '100%' }}>{children}</pre>
     },
     code: ({ node, className, children, ...rest }) => {

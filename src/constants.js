@@ -160,8 +160,8 @@ export const TOOL_INFO = {
     summary: 'Get slide titles, bullet points and speaker notes for your presentation.',
     steps: [
       'Give the topic and how many slides you need.',
-      'RADIUS writes each slide with bullets, a visual idea and speaker notes.',
-      'Copy it into PowerPoint or Google Slides.',
+      'RADIUS builds each slide with bullets, a visual idea and speaker notes.',
+      'Swipe left or right (or tap the arrows) to flip through the slides like a real presentation.',
     ],
     tip: 'Example: "10 slides on 3D printing for a class presentation"',
   },
@@ -181,7 +181,7 @@ export const TOOL_INFO = {
     steps: [
       'Paste your code or describe the task. Photos of code work too.',
       'RADIUS finds the bug or writes the code with short comments.',
-      'You also get how to run it and what to expect.',
+      'Tap the Copy button under each code block to copy it in one tap. Each language gets its own block and its own button.',
     ],
     tip: 'Example: "MATLAB code for Newton-Raphson on x^3 - 2x - 5"',
   }
