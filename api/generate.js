@@ -1184,7 +1184,7 @@ Today's date is ${todayText}. ${styleLine}`
     let out = ''
     const release = () => {
       released = true
-      const t = trimOverlap(prefix, held.replace(/\[TYPE:(ASSIGNMENT|GENERAL)\]\s*/gi, '').replace(/^\s*(?:#+\s*|\*\*)?[^\n]{0,60}\(continued\)\**[ \t]*\n/i, ''))
+      const t = trimOverlap(prefix, held.replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '').replace(/^\s*(?:#+\s*|\*\*)?[^\n]{0,60}\(continued\)\**[ \t]*\n/i, ''))
       held = ''
       if (t) { out += t; emit({ t: 'delta', text: t }) }
     }
@@ -1555,13 +1555,14 @@ Today's date is ${todayText}. ${styleLine}`
     // Defaults to 'general' (no chips) if the model ever forgets the tag.
     let responseType = 'general'
     let pendingPush = null
-    const tagMatch = text.match(/^\s*\[TYPE:(ASSIGNMENT|GENERAL)\]\s*/i)
+    // Any spelling of the tag is removed (the model once wrote ASSIGNGMENT), and anything starting with ASS counts as an assignment.
+    const tagMatch = text.match(/^\s*\[TYPE:\s*([A-Za-z_]+)\s*\]\s*/i)
     if (tagMatch) {
-      responseType = tagMatch[1].toLowerCase()
+      responseType = /^ASS/i.test(tagMatch[1]) ? 'assignment' : 'general'
       text = text.slice(tagMatch[0].length)
     }
 
-    text = text.replace(/\[TYPE:(ASSIGNMENT|GENERAL)\]\s*/gi, '')
+    text = text.replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '')
 
     // Whatever shape the model used for a drawing, send it as one clean block.
     // The final pass also repairs cut-off drawings, swaps one that cannot be
