@@ -247,6 +247,16 @@ function closeOpenSyntax(t) {
   return out
 }
 
+// The flashcards/quiz JSON carries LaTeX such as \frac and \Delta. In JSON a backslash must be
+// doubled, and a single one is either rejected (\Delta) or silently turned into another character
+// (\frac -> form feed, \text -> tab, \right -> return). Double the single ones before parsing;
+// text that is already correctly escaped is left exactly as it is.
+function repairStudyJson(raw) {
+  return String(raw)
+    .replace(/(?<!\\)\\(?=(?:frac|dfrac|tfrac|forall|text|textrm|times|theta|tau|tanh|tan|tilde|top|to|right|rho|rightarrow|beta|bar|bigg|big|begin|boxed|binom|bullet|neq|ne|nu|nabla|notin|not|nolimits)(?![A-Za-z]))/g, '\\\\')
+    .replace(/(?<!\\)\\(?!(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))/g, '\\\\')
+}
+
 function toolInstruction(tool, todayText) {
   switch (tool) {
     case 'notes':
@@ -256,7 +266,7 @@ function toolInstruction(tool, todayText) {
 ## Check These (only if something in the notes looks wrong or unclear; otherwise leave this heading out)
 Do NOT write flashcards or quiz questions in the visible reply. Instead, end your reply with one block of strict JSON wrapped exactly like this, with no code fences and nothing after it:
 <study_data>{"flashcards":[{"q":"question","a":"short answer"}],"quiz":[{"q":"question","options":["option text","option text","option text","option text"],"answer":0,"why":"one line reason"}]}</study_data>
-Rules for the JSON: up to 8 flashcards; exactly 5 multiple choice quiz questions with 4 options each; "answer" is the zero-based index of the correct option; options are plain text without letters like A) or B); only use facts supported by the notes or standard accepted knowledge of the subject; the JSON must be valid. Use [TYPE:ASSIGNMENT] for the tag.`
+Rules for the JSON: up to 8 flashcards; exactly 5 multiple choice quiz questions with 4 options each; "answer" is the zero-based index of the correct option; options are plain text without letters like A) or B); only use facts supported by the notes or standard accepted knowledge of the subject; the JSON must be valid. Write every symbol or formula inside the JSON text as LaTeX between $ and $ with each backslash doubled for JSON, for example "$\\\\Delta U = Q - W$" and "$\\\\eta = 1 - \\\\frac{T_C}{T_H}$", never as plain text or Unicode symbols. Use [TYPE:ASSIGNMENT] for the tag.`
     case 'pastq':
       return `TOOL: PAST QUESTION TRAINER. The student gives past exam questions (typed or attached) for a course.
 First message with questions: reply with
@@ -293,12 +303,12 @@ NEVER invent a source, author, year, DOI, volume or page number. If a detail is 
 Do NOT change the meaning, numbers, working or the student's own wording, apart from fixing formatting, spelling and obvious typos. Never add new facts, new sources or new sections of content. If a reference is incomplete, keep it and mark the missing part in [square brackets]. Finish with one short line: Tap the download icon under this reply and choose Save as PDF. Use [TYPE:ASSIGNMENT] for the tag.`
     case 'revise':
       return `TOOL: REVISION. The student names a topic or course, or gives notes or a past assignment (typed or photographed), and wants to revise for an exam. Reply using these headings in this order:
-## Summary (compact revision notes with short sub-headings and bullet points, about 300 words)
-## Formulas and Definitions (key formulas in LaTeX, key definitions in one line each; leave this heading out if there are none)
+## Summary (compact revision notes with short sub-headings and bullet points, about 300 words; any symbol or formula inside it is written in LaTeX between $ and $)
+## Formulas and Definitions (each key formula in LaTeX: on a bullet write the bold name and a colon, then the formula in its own $$ ... $$ display block under it, with fractions as \\frac{}{} and Greek letters as commands, never as plain text; then key definitions in one line each; leave this heading out if there are none)
 ## Likely Exam Questions (5 short questions, each with a one-line answer hint)
 Do NOT write flashcards or quiz questions in the visible reply. Instead, end your reply with one block of strict JSON wrapped exactly like this, with no code fences and nothing after it:
 <study_data>{\"flashcards\":[{\"q\":\"question\",\"a\":\"short answer\"}],\"quiz\":[{\"q\":\"question\",\"options\":[\"option text\",\"option text\",\"option text\",\"option text\"],\"answer\":0,\"why\":\"one line reason\"}]}</study_data>
-Rules for the JSON: up to 8 flashcards; exactly 5 multiple choice quiz questions with 4 options each; \"answer\" is the zero-based index of the correct option; options are plain text without letters like A) or B); only use standard accepted facts of the subject; the JSON must be valid. Use [TYPE:ASSIGNMENT] for the tag.`
+Rules for the JSON: up to 8 flashcards; exactly 5 multiple choice quiz questions with 4 options each; \"answer\" is the zero-based index of the correct option; options are plain text without letters like A) or B); only use standard accepted facts of the subject; the JSON must be valid. Write every symbol or formula inside the JSON text as LaTeX between $ and $ with each backslash doubled for JSON, for example \"$\\\\Delta U = Q - W$\" and \"$\\\\eta = 1 - \\\\frac{T_C}{T_H}$\", never as plain text or Unicode symbols. Use [TYPE:ASSIGNMENT] for the tag.`
     case 'verify':
       return `TOOL: VERIFICATION. The student gives a finished solution or answer (typed or photographed) and wants it checked before submitting. Reply with:
 ## Verdict (one line: Correct, Partly correct, or Has errors)
@@ -402,7 +412,7 @@ function actionInstruction(action) {
       return `ACTION: QUIZ. Build a ${difficulty} quiz. ${scope} ${shape}
 Reply with ONE short line of text, then one block of strict JSON wrapped exactly like this, with no code fences and nothing after it:
 <study_data>{"flashcards":[{"q":"question","a":"short answer"}],"quiz":[{"q":"question","options":["option text","option text","option text","option text"],"answer":0,"why":"one line reason"}]}</study_data>
-Rules for the JSON: "answer" is the zero-based index of the correct option; options are plain text without letters like A) or B); the JSON must be valid; questions must test the subject itself. Use [TYPE:GENERAL] for the tag.`
+Rules for the JSON: "answer" is the zero-based index of the correct option; options are plain text without letters like A) or B); the JSON must be valid; questions must test the subject itself. Write every symbol or formula inside the JSON text as LaTeX between $ and $ with each backslash doubled for JSON, for example "$\\\\Delta U = Q - W$" and "$\\\\eta = 1 - \\\\frac{T_C}{T_H}$", never as plain text or Unicode symbols. Use [TYPE:GENERAL] for the tag.`
     }
     default:
       return ''
@@ -924,6 +934,11 @@ MATH FORMATTING RULES (calculative mode). Follow this layout for every worked so
 - Optionally finish with one "Check:" line that verifies the answer a second way. Write the check like all other maths: the word Check: on its own line, then the equation in a $$ ... $$ display block. Never write raw LaTeX such as \\sigma or \\text in plain text.
 - Show every algebra manipulation, do not skip steps, and never describe maths in plain prose when it can be shown as an equation. Keep the sentences short.
 - Never use the long dash character anywhere.
+
+MATHS IN EVERY MODE. The layout above is for worked solutions, but the symbol rules below apply in EVERY mode and tool (Tutor, Revision, Verify, Study Pack, Project, Past Qs, Format, Slides, hints, summaries, explanations, quizzes, flashcards and plain chat), wherever any symbol, formula or equation appears:
+- Never write maths as plain text or with Unicode symbols. Write every formula and every maths symbol as LaTeX: Greek letters and operators as commands (\\Delta, \\eta, \\int, \\partial, \\le, \\ge, \\approx, \\times), subscripts and powers as _{...} and ^{...} (for example S_{\\text{gen}}, T_C, p_1 v_1^k), and every fraction as \\frac{numerator}{denominator}. Never write a fraction as a slash or on one line, such as T_C/T_H or (k-1)/k.
+- A formula that stands on its own (a law, a definition, an expression or a result) goes in its own $$ ... $$ display block with a blank line before and after, so it is centred on its own line. This includes formulas in bullet lists: write the bold name and a colon on the bullet, then put the formula in a display block under it. A symbol or a short expression inside a sentence uses $...$.
+- Whenever a calculation or a worked example appears, in any mode, lay it out as "### Step 1: ...", "### Step 2: ..." and so on, each with one short sentence and its equations in display blocks, and end with the final answer in \\boxed{...}.
 
 TABLES: When the student asks for a table, a comparison, a schedule, or any tabulated data, output a valid GitHub-flavoured markdown table: one header row, then a separator row like | --- | --- |, then each data row on its own line, with exactly the same number of columns in every row. Put a blank line before and after the table. Keep cell text short with no line breaks inside cells, and write every row before any commentary. Use - for a value you do not know instead of guessing. Put your verdict or summary in one or two sentences after the table, never inside it.
 
@@ -1732,7 +1747,7 @@ Today's date is ${todayText}. ${styleLine}`
         text = text.slice(0, idx).trim()
         let deck = null
         try {
-          const parsed = JSON.parse(raw)
+          const parsed = JSON.parse(repairStudyJson(raw))
           const flashcards = (Array.isArray(parsed.flashcards) ? parsed.flashcards : [])
             .filter((c) => c && typeof c.q === 'string' && typeof c.a === 'string')
             .slice(0, 12)
