@@ -45,11 +45,13 @@ function SourceChips({ sources, c }) {
   )
 }
 
-function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onReply, onSaveLibrary }) {
+function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onReply, onSaveLibrary }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
   const [solutionOpen, setSolutionOpen] = useState(!!defaultOpen)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exporting, setExporting] = useState('') // '' | 'word' | 'pptx' | 'failed'
   const collapsed = !isUser && kind === 'solution' && !solutionOpen
   // Only user messages get the custom long-press menu (copy/edit) — they have
   // no action buttons below them. AI replies already have copy/feedback
@@ -217,9 +219,28 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
           <button type="button" onClick={() => onShare(displayText)} style={styles.msgFeedbackBtn} aria-label="Share">
             <ShareIcon color={c.subtext} />
           </button>
-          <button type="button" onClick={() => onExportPdf(displayText)} style={styles.msgFeedbackBtn} aria-label="Save as PDF">
-            <DownloadIcon color={c.subtext} />
-          </button>
+          <div style={{ position: 'relative', display: 'inline-flex' }}>
+            <button type="button" onClick={() => { setExportOpen((o) => !o); if (exporting === 'failed') setExporting('') }} style={styles.msgFeedbackBtn} aria-label="Download">
+              <DownloadIcon color={exportOpen ? c.accent : c.subtext} />
+            </button>
+            {exportOpen && (
+              <>
+                <div onClick={() => setExportOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+                <div style={{ position: 'absolute', left: 0, bottom: '2rem', zIndex: 41, minWidth: '190px', padding: '0.3rem', borderRadius: '14px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', boxShadow: '0 8px 28px rgba(0,0,0,0.35)' }}>
+                  {[
+                    { key: 'pdf', label: 'Save as PDF', show: true, run: () => { setExportOpen(false); onExportPdf(displayText) } },
+                    { key: 'word', label: exporting === 'word' ? 'Preparing Word file...' : 'Save as Word (.docx)', show: !!onExportWord, run: async () => { if (exporting) return; setExporting('word'); try { await onExportWord(displayText); setExporting(''); setExportOpen(false) } catch (e) { setExporting('failed') } } },
+                    { key: 'pptx', label: exporting === 'pptx' ? 'Preparing PowerPoint...' : 'Save as PowerPoint (.pptx)', show: !!slidesParsed && !!onExportPptx, run: async () => { if (exporting) return; setExporting('pptx'); try { await onExportPptx(slidesParsed.slides, displayText); setExporting(''); setExportOpen(false) } catch (e) { setExporting('failed') } } },
+                  ].filter((o) => o.show).map((o) => (
+                    <button key={o.key} type="button" onClick={o.run} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '0.6rem 0.8rem', border: 'none', background: 'none', borderRadius: '10px', color: c.text, fontSize: '0.86rem', fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer' }}>
+                      {o.label}
+                    </button>
+                  ))}
+                  {exporting === 'failed' && <div style={{ padding: '0.3rem 0.8rem 0.5rem', fontSize: '0.74rem', color: c.warn || '#f59e0b' }}>Could not make the file. Please try again.</div>}
+                </div>
+              </>
+            )}
+          </div>
           {onSaveLibrary && (
             <button type="button" onClick={() => onSaveLibrary(displayText, kind, deck)} style={styles.msgFeedbackBtn} aria-label="Save to Study Library">
               <BookmarkIcon color={c.subtext} />

@@ -383,3 +383,20 @@ export function diagramComponents(c, print = false) {
     },
   }
 }
+
+
+// A drawing from a fenced block as PNG bytes on a white page (used by the Word export).
+export async function drawingToPng(kind, source) {
+  const shown = build(kind, source, EXPORT_PAL, false)
+  let out = null
+  if (shown.err) {
+    const healed = kind !== 'svg' ? build(kind, source, EXPORT_PAL, true) : null
+    if (!healed || healed.err) return null
+    out = healed.graph ? renderGraph(healed.graph, EXPORT_PAL) : healed.diagram
+  } else if (shown.graph) out = renderGraph(shown.graph, EXPORT_PAL)
+  else out = shown.svg || shown.diagram
+  if (!out || !out.svg) return null
+  const scale = Math.max(2, Math.min(4, 1800 / out.width))
+  const blob = await toImageBlob(out, 'png', scale)
+  return { data: new Uint8Array(await blob.arrayBuffer()), width: Math.round(out.width), height: Math.round(out.height) }
+}

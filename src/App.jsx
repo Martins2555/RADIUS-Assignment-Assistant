@@ -137,6 +137,8 @@ function Dashboard({ session }) {
     onCopy: (...a) => handlersRef.current.copy(...a),
     onShare: (...a) => handlersRef.current.share(...a),
     onExportPdf: (...a) => handlersRef.current.pdf(...a),
+    onExportWord: (...a) => handlersRef.current.word(...a),
+    onExportPptx: (...a) => handlersRef.current.pptx(...a),
     onFeedback: (...a) => handlersRef.current.feedback(...a),
     onReply: (...a) => handlersRef.current.reply(...a),
   }), [])
@@ -146,6 +148,8 @@ function Dashboard({ session }) {
     copy: handleCopyText,
     share: handleShareText,
     pdf: handleExportPdf,
+    word: handleExportWord,
+    pptx: handleExportPptx,
     feedback: handleSetFeedback,
     reply: startReply,
   }
@@ -271,6 +275,16 @@ function Dashboard({ session }) {
     } else {
       navigator.clipboard?.writeText(clean)
     }
+  }
+
+  // Word and PowerPoint files are made on the phone. The libraries load only when one of these is tapped.
+  async function handleExportWord(text) {
+    const { exportWord, titleFrom } = await import('./exportDocs.js')
+    await exportWord(text, titleFrom(text))
+  }
+  async function handleExportPptx(slides, text) {
+    const { exportPowerPoint, titleFrom } = await import('./exportDocs.js')
+    await exportPowerPoint(slides, titleFrom(text))
   }
 
   // Opens the phone's print sheet with only this reply on the page. Choose

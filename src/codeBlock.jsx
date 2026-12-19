@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { modeBase } from './theme.js'
+import { loadHighlighter } from './syntax.js'
+import { VS_CSS } from './syntaxTheme.js'
 
 // A code block with its own one-tap Copy button underneath.
 // Every fenced block in a reply is its own CodeBlock, so a reply with Python AND
@@ -64,10 +66,35 @@ function CheckGlyph({ color }) {
   )
 }
 
+// The VS Code colours are added to the page once.
+let themeAdded = false
+function addTheme() {
+  if (themeAdded || typeof document === 'undefined') return
+  themeAdded = true
+  const el = document.createElement('style')
+  el.setAttribute('data-vscode-theme', '1')
+  el.textContent = VS_CSS
+  document.head.appendChild(el)
+}
+
 export function CodeBlock({ lang, code, c }) {
   const [state, setState] = useState('idle') // idle | copied | failed
+  const [html, setHtml] = useState(null)
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
+
+  // Plain text shows straight away; the colours are added a moment later (and again, at most
+  // a few times a second, while a long reply is still streaming in).
+  useEffect(() => {
+    addTheme()
+    let alive = true
+    const t = setTimeout(() => {
+      loadHighlighter()
+        .then((highlight) => { if (alive) setHtml(highlight(code, lang)) })
+        .catch(() => { if (alive) setHtml(null) })
+    }, 140)
+    return () => { alive = false; clearTimeout(t) }
+  }, [code, lang])
 
   const dark = c.bg === modeBase.dark.bg
   const name = prettyLang(lang)
@@ -92,7 +119,7 @@ export function CodeBlock({ lang, code, c }) {
         borderRadius: '14px',
         overflow: 'hidden',
         border: `1px solid ${c.border}`,
-        backgroundColor: dark ? '#0a0c10' : '#f5f6fa',
+        backgroundColor: dark ? '#1e1e1e' : '#ffffff',
         boxShadow: dark ? '0 2px 10px rgba(0,0,0,0.25)' : '0 2px 10px rgba(20,24,40,0.07)',
       }}
     >
@@ -106,6 +133,7 @@ export function CodeBlock({ lang, code, c }) {
 
       <div data-noswipe="true" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
         <pre
+          className={`vs ${dark ? 'vs-dark' : 'vs-light'}`}
           style={{
             margin: 0,
             padding: '0.85rem 0.95rem',
@@ -120,10 +148,17 @@ export function CodeBlock({ lang, code, c }) {
             lineHeight: 1.6,
             tabSize: 4,
             whiteSpace: 'pre',
-            color: dark ? '#e6e9f0' : '#14161c',
+            color: dark ? '#d4d4d4' : '#1f1f1f',
           }}
         >
-          <code style={{ background: 'none', padding: 0, fontSize: 'inherit', fontFamily: 'inherit', color: 'inherit' }}>{code}</code>
+          {html ? (
+            <code
+              style={{ background: 'none', padding: 0, fontSize: 'inherit', fontFamily: 'inherit', color: 'inherit' }}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          ) : (
+            <code style={{ background: 'none', padding: 0, fontSize: 'inherit', fontFamily: 'inherit', color: 'inherit' }}>{code}</code>
+          )}
         </pre>
       </div>
 

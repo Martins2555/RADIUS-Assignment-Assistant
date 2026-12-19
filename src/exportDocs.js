@@ -1,0 +1,391 @@
+// Word (.docx) and PowerPoint (.pptx) export for a RADIUS reply.
+// Everything heavy is loaded only when the student taps the button, so the
+// rest of the app is not slower. Equations are drawn as sharp images (MathJax),
+// diagrams and graphs are embedded as pictures.
+
+const DRAWING_RE = /```(diagram|graph|svg)[^\n]*\n([\s\S]*?)(?:```|$)/g
+
+function saveBlob(blob, filename) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+function fileSafe(s) {
+  return (String(s || 'RADIUS').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40)) || 'RADIUS'
+}
+
+function plain(s) {
+  return String(s || '')
+    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
+    .replace(/\$([^$\n]+)\$/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\\(text|mathrm|mathbf)\{([^}]*)\}/g, '$2')
+    .replace(/\\(?:cdot|times)/g, 'x')
+    .replace(/\\(?:le|leq)\b/g, '<=')
+    .replace(/\\(?:ge|geq)\b/g, '>=')
+    .replace(/\\[a-zA-Z]+/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+// ---------------------------------------------------------------- equations
+let mathEngine = null
+async function getMath() {
+  if (mathEngine) return mathEngine
+  // MathJax reads its version from package.json with require(), which a browser does not have.
+  // Giving it the version up front skips that step.
+  if (typeof globalThis.PACKAGE_VERSION === 'undefined') globalThis.PACKAGE_VERSION = '3.2.1'
+  const [{ mathjax }, { TeX }, { SVG }, { liteAdaptor }, { RegisterHTMLHandler }, { AllPackages }] = await Promise.all([
+    import('mathjax-full/js/mathjax.js'),
+    import('mathjax-full/js/input/tex.js'),
+    import('mathjax-full/js/output/svg.js'),
+    import('mathjax-full/js/adaptors/liteAdaptor.js'),
+    import('mathjax-full/js/handlers/html.js'),
+    import('mathjax-full/js/input/tex/AllPackages.js'),
+  ])
+  const adaptor = liteAdaptor()
+  RegisterHTMLHandler(adaptor)
+  const doc = mathjax.document('', {
+    InputJax: new TeX({ packages: AllPackages.filter((p) => p !== 'bussproofs' && p !== 'html') }),
+    OutputJax: new SVG({ fontCache: 'none' }),
+  })
+  mathEngine = { adaptor, doc }
+  return mathEngine
+}
+
+// LaTeX -> standalone SVG text with pixel width and height, or null when it cannot be drawn.
+export async function texToSvg(tex, display) {
+  const { adaptor, doc } = await getMath()
+  const node = doc.convert(String(tex || ''), { display: !!display, em: 15, ex: 7.5, containerWidth: 640 })
+  let svg = adaptor.innerHTML(node)
+  if (!svg || /data-mjx-error|merror/.test(svg)) return null
+  const root = /<svg[^>]*>/.exec(svg)
+  if (!root) return null
+  const num = (name) => {
+    const m = new RegExp(`${name}="([0-9.]+)(ex|px)?"`).exec(root[0])
+    return m ? parseFloat(m[1]) * (m[2] === 'ex' ? 7.5 : 1) : null
+  }
+  const width = num('width')
+  const height = num('height')
+  if (!width || !height) return null
+  let tag = root[0].replace(/\swidth="[^"]*"/, ` width="${width}"`).replace(/\sheight="[^"]*"/, ` height="${height}"`).replace(/\sstyle="[^"]*"/, '')
+  if (!/\sxmlns=/.test(tag)) tag = tag.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
+  svg = svg.replace(root[0], tag).replace(/currentColor/g, '#000000')
+  return { svg, width, height }
+}
+
+// SVG text -> PNG bytes (drawn at 4x so it stays sharp when printed).
+export async function svgToPng(svg, width, height, scale = 4, background = null) {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image()
+      im.onload = () => resolve(im)
+      im.onerror = () => reject(new Error('image'))
+      im.src = url
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * scale))
+    canvas.height = Math.max(1, Math.round(height * scale))
+    const ctx = canvas.getContext('2d')
+    if (background) { ctx.fillStyle = background; ctx.fillRect(0, 0, canvas.width, canvas.height) }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('no image')
+    return new Uint8Array(await blob.arrayBuffer())
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+async function mathImage(tex, display) {
+  try {
+    const s = await texToSvg(tex, display)
+    if (!s) return null
+    const data = await svgToPng(s.svg, s.width, s.height, 4)
+    return { data, width: Math.round(s.width), height: Math.round(s.height) }
+  } catch (e) {
+    return null
+  }
+}
+
+// ---------------------------------------------------------------- word
+async function parseMarkdown(text) {
+  const [{ unified }, { default: remarkParse }, { default: remarkGfm }, { default: remarkMath }] = await Promise.all([
+    import('unified'),
+    import('remark-parse'),
+    import('remark-gfm'),
+    import('remark-math'),
+  ])
+  return unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(remarkMath).parse(text)
+}
+
+// Each fenced drawing becomes a numbered marker; the picture is made later.
+async function pullDrawings(text) {
+  const items = []
+  const body = String(text || '').replace(DRAWING_RE, (m, kind, source) => {
+    items.push({ kind, source })
+    return `\n\nRADIUSDRAWING${items.length - 1}END\n\n`
+  })
+  let pictures = []
+  if (items.length) {
+    try {
+      const { drawingToPng } = await import('./DiagramBlock.jsx')
+      pictures = await Promise.all(items.map((it) => drawingToPng(it.kind, it.source).catch(() => null)))
+    } catch (e) {
+      pictures = items.map(() => null)
+    }
+  }
+  return { body, pictures }
+}
+
+export async function exportWord(rawText, title = 'RADIUS') {
+  const docx = await import('docx')
+  const { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType, ShadingType, BorderStyle, Footer, PageNumber, LevelFormat, Tab, TabStopType } = docx
+
+  const cleaned = String(rawText || '').replace(/<!--STUDY:[\s\S]*?-->/g, '').replace(/\u2014/g, ',')
+  const { body, pictures } = await pullDrawings(cleaned)
+  const tree = await parseMarkdown(body)
+
+  const orderedLists = []
+  const MAX_W = 600 // pixels of usable page width (about 15.6 cm)
+
+  const imageRun = (img, maxW = MAX_W) => {
+    const k = img.width > maxW ? maxW / img.width : 1
+    return new ImageRun({ type: 'png', data: img.data, transformation: { width: Math.round(img.width * k), height: Math.round(img.height * k) } })
+  }
+
+  async function inline(nodes, style = {}) {
+    const out = []
+    for (const n of nodes || []) {
+      if (n.type === 'text') out.push(new TextRun({ text: n.value, ...style }))
+      else if (n.type === 'strong') out.push(...(await inline(n.children, { ...style, bold: true })))
+      else if (n.type === 'emphasis') out.push(...(await inline(n.children, { ...style, italics: true })))
+      else if (n.type === 'delete') out.push(...(await inline(n.children, { ...style, strike: true })))
+      else if (n.type === 'inlineCode') out.push(new TextRun({ text: n.value, font: 'Consolas', ...style }))
+      else if (n.type === 'link') out.push(...(await inline(n.children, { ...style, color: '1d4ed8', underline: {} })))
+      else if (n.type === 'break') out.push(new TextRun({ text: '', break: 1 }))
+      else if (n.type === 'inlineMath') {
+        const img = await mathImage(n.value, false)
+        out.push(img ? imageRun(img, 300) : new TextRun({ text: n.value, italics: true, ...style }))
+      } else if (n.children) out.push(...(await inline(n.children, style)))
+      else if (typeof n.value === 'string') out.push(new TextRun({ text: n.value, ...style }))
+    }
+    return out
+  }
+
+  const spacing = { after: 120, line: 300 }
+
+  async function block(n, ctx = {}) {
+    const out = []
+    switch (n.type) {
+      case 'heading': {
+        const levels = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6]
+        out.push(new Paragraph({ heading: levels[Math.min(5, n.depth - 1)], children: await inline(n.children), spacing: { before: 240, after: 120 }, keepNext: true }))
+        break
+      }
+      case 'paragraph': {
+        const m = n.children.length === 1 && n.children[0].type === 'text' && /^RADIUSDRAWING(\d+)END$/.exec(n.children[0].value.trim())
+        if (m) {
+          const pic = pictures[Number(m[1])]
+          out.push(pic
+            ? new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 120, after: 160 }, children: [imageRun(pic, 520)] })
+            : new Paragraph({ children: [new TextRun({ text: '[Diagram: see it in RADIUS]', italics: true, color: '6b7280' })], spacing }))
+        } else {
+          out.push(new Paragraph({ children: await inline(n.children), spacing, indent: ctx.indent ? { left: ctx.indent } : undefined }))
+        }
+        break
+      }
+      case 'math': {
+        // An equation number (tag 1) is taken out and written at the right margin, because
+        // MathJax draws a tagged equation at full page width, which cannot be placed as a picture.
+        const tagMatch = /\\tag\*?\{([^}]*)\}/.exec(n.value)
+        const tex = n.value.replace(/\\tag\*?\{[^}]*\}/g, '').trim()
+        const img = await mathImage(tex, true)
+        if (tagMatch) {
+          out.push(new Paragraph({
+            spacing: { before: 100, after: 140 },
+            tabStops: [{ type: TabStopType.CENTER, position: 4706 }, { type: TabStopType.RIGHT, position: 9412 }],
+            children: [
+              new TextRun({ children: [new Tab()] }),
+              img ? imageRun(img, 460) : new TextRun({ text: tex, italics: true }),
+              new TextRun({ children: [new Tab(), `(${tagMatch[1]})`] }),
+            ],
+          }))
+        } else {
+          out.push(new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 100, after: 140 },
+            children: [img ? imageRun(img, 560) : new TextRun({ text: tex, italics: true })],
+          }))
+        }
+        break
+      }
+      case 'code': {
+        for (const line of String(n.value).split('\n')) {
+          out.push(new Paragraph({ shading: { type: ShadingType.CLEAR, fill: 'f3f4f6' }, spacing: { after: 0, line: 260 }, children: [new TextRun({ text: line || ' ', font: 'Consolas', size: 20 })] }))
+        }
+        out.push(new Paragraph({ spacing: { after: 120 }, children: [] }))
+        break
+      }
+      case 'blockquote': {
+        for (const c of n.children) {
+          const ps = await block(c, ctx)
+          ps.forEach((p) => out.push(p))
+        }
+        break
+      }
+      case 'thematicBreak':
+        out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'bbbbbb', space: 1 } }, spacing: { after: 160 }, children: [] }))
+        break
+      case 'list': {
+        let ref = 'bullets'
+        if (n.ordered) {
+          ref = `num-${orderedLists.length}`
+          orderedLists.push(ref)
+        }
+        const level = ctx.level || 0
+        for (const li of n.children) {
+          let first = true
+          for (const child of li.children) {
+            if (child.type === 'list') {
+              out.push(...(await block(child, { level: Math.min(level + 1, 3) })))
+            } else if (child.type === 'paragraph' && first) {
+              out.push(new Paragraph({ numbering: { reference: ref, level }, children: await inline(child.children), spacing: { after: 80, line: 290 } }))
+              first = false
+            } else {
+              out.push(...(await block(child, { indent: 720 + level * 360 })))
+            }
+          }
+        }
+        break
+      }
+      case 'table': {
+        const cols = Math.max(...n.children.map((r) => r.children.length))
+        const rows = []
+        for (let r = 0; r < n.children.length; r++) {
+          const cells = []
+          for (let c = 0; c < cols; c++) {
+            const cell = n.children[r].children[c]
+            const children = cell ? await inline(cell.children, r === 0 ? { bold: true } : {}) : []
+            cells.push(new TableCell({
+              shading: r === 0 ? { type: ShadingType.CLEAR, fill: 'e5e7eb' } : undefined,
+              margins: { top: 60, bottom: 60, left: 100, right: 100 },
+              children: [new Paragraph({ children, spacing: { after: 0 } })],
+            }))
+          }
+          rows.push(new TableRow({ tableHeader: r === 0, cantSplit: true, children: cells }))
+        }
+        out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows }))
+        out.push(new Paragraph({ spacing: { after: 160 }, children: [] }))
+        break
+      }
+      default:
+        if (n.children) for (const c of n.children) out.push(...(await block(c, ctx)))
+    }
+    return out
+  }
+
+  const children = []
+  for (const n of tree.children) children.push(...(await block(n)))
+  if (!children.length) children.push(new Paragraph({ children: [new TextRun({ text: ' ' })] }))
+
+  const bulletLevels = [0, 1, 2, 3].map((lv) => ({ level: lv, format: LevelFormat.BULLET, text: ['\u2022', '\u25E6', '\u25AA', '\u2022'][lv], alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 540 + lv * 360, hanging: 270 } } } }))
+  const numLevels = [0, 1, 2, 3].map((lv) => ({ level: lv, format: LevelFormat.DECIMAL, text: `%${lv + 1}.`, alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 540 + lv * 360, hanging: 360 } } } }))
+
+  const doc = new Document({
+    creator: 'RADIUS',
+    title,
+    styles: {
+      default: { document: { run: { font: 'Calibri', size: 22 } } },
+      paragraphStyles: [
+        { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { size: 34, bold: true, color: '111827' } },
+        { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { size: 28, bold: true, color: '111827' } },
+        { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { size: 24, bold: true, color: '1f2937' } },
+        { id: 'Heading4', name: 'Heading 4', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { size: 22, bold: true, color: '1f2937' } },
+      ],
+    },
+    numbering: { config: [{ reference: 'bullets', levels: bulletLevels }, ...orderedLists.map((reference) => ({ reference, levels: numLevels }))] },
+    sections: [{
+      properties: { page: { margin: { top: 1134, bottom: 1134, left: 1247, right: 1247 } } },
+      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '6b7280' })] })] }) },
+      children,
+    }],
+  })
+  const blob = await Packer.toBlob(doc)
+  saveBlob(blob, `${fileSafe(title)}.docx`)
+}
+
+// ---------------------------------------------------------------- powerpoint
+// slides: the list from the slide viewer's parser: { n, title, bullets[], visual, notes }
+export async function exportPowerPoint(slidesIn, title = 'RADIUS') {
+  const slides = (Array.isArray(slidesIn) ? slidesIn : []).map((x) => ({
+    title: plain(x.title) || 'Slide',
+    bullets: (x.bullets || []).map(plain).filter(Boolean),
+    visual: plain(x.visual),
+    notes: plain(x.notes),
+  }))
+  if (!slides.length) throw new Error('no slides')
+  const { default: PptxGenJS } = await import('pptxgenjs')
+  const pptx = new PptxGenJS()
+  pptx.layout = 'LAYOUT_16x9' // 10 x 5.625 in
+  pptx.author = 'RADIUS'
+  pptx.title = title
+  const NAVY = '0F172A'
+  const GREEN = '16A34A'
+
+  pptx.defineSlideMaster({
+    title: 'RADIUS_CONTENT',
+    background: { color: 'FFFFFF' },
+    objects: [
+      { rect: { x: 0, y: 0, w: 0.22, h: 5.625, fill: { color: GREEN } } },
+      { text: { text: 'RADIUS', options: { x: 8.6, y: 5.25, w: 1.2, h: 0.3, fontSize: 9, color: '9CA3AF', align: 'right', fontFace: 'Calibri' } } },
+    ],
+    slideNumber: { x: 0.45, y: 5.25, w: 0.6, h: 0.3, fontSize: 9, color: '9CA3AF', fontFace: 'Calibri' },
+  })
+
+  slides.forEach((s, i) => {
+    if (i === 0) {
+      const slide = pptx.addSlide()
+      slide.background = { color: NAVY }
+      slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.3, h: 5.625, fill: { color: GREEN }, line: { color: GREEN } })
+      slide.addText(s.title, { x: 0.9, y: 1.5, w: 8.3, h: 1.6, fontSize: 38, bold: true, color: 'FFFFFF', fontFace: 'Calibri', valign: 'middle', fit: 'shrink' })
+      if (s.bullets.length) slide.addText(s.bullets.slice(0, 3).join('\n'), { x: 0.9, y: 3.2, w: 8.3, h: 1.2, fontSize: 18, color: 'CBD5E1', fontFace: 'Calibri', valign: 'top', fit: 'shrink' })
+      if (s.notes) slide.addNotes(s.notes)
+      return
+    }
+    const slide = pptx.addSlide({ masterName: 'RADIUS_CONTENT' })
+    slide.addText(s.title, { x: 0.6, y: 0.35, w: 8.9, h: 0.9, fontSize: 28, bold: true, color: NAVY, fontFace: 'Calibri', valign: 'middle', fit: 'shrink' })
+    slide.addShape(pptx.ShapeType.rect, { x: 0.6, y: 1.25, w: 1.2, h: 0.05, fill: { color: GREEN }, line: { color: GREEN } })
+    const items = s.bullets.length ? s.bullets : ['']
+    const fs = items.length > 5 ? 16 : 20
+    slide.addText(
+      items.map((b) => ({ text: b, options: { bullet: { indent: 18 }, breakLine: true, paraSpaceAfter: 8 } })),
+      { x: 0.6, y: 1.5, w: 8.9, h: s.visual ? 2.9 : 3.5, fontSize: fs, color: '1F2937', fontFace: 'Calibri', valign: 'top', fit: 'shrink' }
+    )
+    if (s.visual) {
+      slide.addText(`Visual idea: ${s.visual}`, { x: 0.6, y: 4.45, w: 8.9, h: 0.65, fontSize: 12, italic: true, color: '6B7280', fontFace: 'Calibri', valign: 'middle', fit: 'shrink' })
+    }
+    if (s.notes) slide.addNotes(s.notes)
+  })
+
+  const blob = await pptx.write({ outputType: 'blob' })
+  saveBlob(blob, `${fileSafe(title)}.pptx`)
+}
+
+// A file name from the reply: the first heading, else the first words.
+export function titleFrom(text) {
+  const t = String(text || '').replace(/<!--STUDY:[\s\S]*?-->/g, '')
+  const h = /^\s{0,3}#{1,2}\s+(.+)$/m.exec(t)
+  const first = h ? h[1] : t.replace(/[#*`$>\-]/g, ' ').trim().split(/\n/)[0]
+  return plain(first).slice(0, 40) || 'RADIUS'
+}
