@@ -15,12 +15,14 @@ export function learnFromMessage(text, accessToken) {
   }).catch(() => {})
 }
 
-// Settings card: see, add, delete or switch off what RADIUS remembers.
+// Settings: a compact "Memory" row. Tapping it opens a pop-up where the student can see, add,
+// delete or switch off what RADIUS remembers (the list scrolls when it grows long).
 export function MemoryCard({ c, session }) {
   const [notes, setNotes] = useState([])
   const [enabled, setEnabled] = useState(true)
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('loading')
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     supabase.from('user_memory').select('notes, enabled').eq('user_id', session.user.id).maybeSingle()
@@ -52,43 +54,83 @@ export function MemoryCard({ c, session }) {
   }
 
   const small = { ...styles.chipBtn, padding: '0.3rem 0.7rem', fontSize: '0.74rem', borderColor: c.border, color: c.text, flexShrink: 0 }
+  const ready = status === 'ready'
+  const summary = status === 'unavailable'
+    ? 'Memory is not set up yet.'
+    : !ready ? 'Loading...' : notes.length === 0 ? 'Nothing saved yet' : `${notes.length} saved ${notes.length === 1 ? 'note' : 'notes'}`
 
   return (
-    <div style={{ backgroundColor: 'var(--glass)', border: '1px solid var(--glass-border)', borderRadius: '20px', padding: '1.2rem', marginBottom: '1rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
-        <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: 0 }}>MEMORY</p>
-        {status === 'ready' && (
-          <button type="button" style={enabled ? { ...small, borderColor: c.accent, color: c.accent } : small} onClick={() => save(notes, !enabled)}>
-            {enabled ? 'On' : 'Off'}
-          </button>
-        )}
-      </div>
-      <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0.8rem' }}>
-        {status === 'unavailable'
-          ? 'Memory is not set up yet.'
-          : 'What RADIUS has learned about you, so you do not have to repeat it. It can also see the titles of your recent chats.'}
-      </p>
-      {status === 'ready' && (
-        <>
-          {notes.map((note, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
-              <span style={{ flex: 1, fontSize: '0.85rem', wordBreak: 'break-word' }}>{note}</span>
-              <button type="button" aria-label="Delete this memory" style={small} onClick={() => save(notes.filter((_, j) => j !== i), enabled)}>✕</button>
-            </div>
-          ))}
-          {notes.length === 0 && <p style={{ color: c.subtext, fontSize: '0.82rem', margin: '0 0 0.6rem' }}>Nothing saved yet.</p>}
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.6rem' }}>
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="e.g. I study Mechanical Engineering" maxLength={160}
-              style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.8rem', borderRadius: '12px', border: `1px solid ${c.border}`, background: 'transparent', color: c.text, fontSize: '0.85rem' }} />
-            <button type="button" style={small} onClick={add}>Add</button>
-          </div>
-          {notes.length > 0 && (
-            <button type="button" style={{ ...small, marginTop: '0.8rem', color: '#ef4444' }} onClick={async () => { if (await askConfirm({ title: 'Delete your memory?', message: 'RADIUS will forget everything it has noted about you. This cannot be undone.', confirmText: 'Delete all', danger: true })) save([], enabled) }}>
-              Clear all
-            </button>
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => status !== 'unavailable' && setOpen(true)}
+        onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && status !== 'unavailable') { e.preventDefault(); setOpen(true) } }}
+        style={{ backgroundColor: 'var(--glass)', border: '1px solid var(--glass-border)', borderRadius: '20px', padding: '1.2rem', marginBottom: '1rem', cursor: status === 'unavailable' ? 'default' : 'pointer' }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
+          <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: 0 }}>MEMORY</p>
+          {ready && (
+            <span style={enabled ? { ...small, borderColor: c.accent, color: c.accent } : small}>{enabled ? 'On' : 'Off'}</span>
           )}
-        </>
+        </div>
+        <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+          What RADIUS remembers about you, so you do not have to repeat yourself.
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.7rem', fontSize: '0.85rem', fontWeight: 600, color: c.text }}>
+          <span>{summary}</span>
+          {status !== 'unavailable' && <span style={{ color: c.subtext, fontSize: '1.3rem', lineHeight: 1 }}>{'\u203A'}</span>}
+        </div>
+      </div>
+
+      {open && (
+        <div
+          onClick={() => setOpen(false)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.2rem' }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Memory"
+            onClick={(e) => e.stopPropagation()}
+            style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.2rem', maxWidth: '420px', width: '100%', maxHeight: '82vh', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', color: c.text }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexShrink: 0 }}>
+              <p style={{ fontSize: '1.05rem', fontWeight: 'bold', margin: 0 }}>Memory</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <button type="button" style={enabled ? { ...small, borderColor: c.accent, color: c.accent } : small} onClick={() => save(notes, !enabled)}>
+                  {enabled ? 'On' : 'Off'}
+                </button>
+                <button type="button" aria-label="Close" style={small} onClick={() => setOpen(false)}>{'\u2715'}</button>
+              </div>
+            </div>
+            <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0.8rem', flexShrink: 0 }}>
+              What RADIUS has learned about you, so you do not have to repeat it. It can also see the titles of your recent chats.
+            </p>
+
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingRight: '0.2rem' }}>
+              {notes.map((note, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                  <span style={{ flex: 1, fontSize: '0.85rem', wordBreak: 'break-word' }}>{note}</span>
+                  <button type="button" aria-label="Delete this memory" style={small} onClick={() => save(notes.filter((_, j) => j !== i), enabled)}>{'\u2715'}</button>
+                </div>
+              ))}
+              {notes.length === 0 && <p style={{ color: c.subtext, fontSize: '0.82rem', margin: '0 0 0.6rem' }}>Nothing saved yet.</p>}
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.8rem', flexShrink: 0 }}>
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} placeholder="e.g. I study Mechanical Engineering" maxLength={160}
+                style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.8rem', borderRadius: '12px', border: `1px solid ${c.border}`, background: 'transparent', color: c.text, fontSize: '0.85rem' }} />
+              <button type="button" style={small} onClick={add}>Add</button>
+            </div>
+            {notes.length > 0 && (
+              <button type="button" style={{ ...small, marginTop: '0.8rem', color: '#ef4444', alignSelf: 'flex-start' }} onClick={async () => { if (await askConfirm({ title: 'Delete your memory?', message: 'RADIUS will forget everything it has noted about you. This cannot be undone.', confirmText: 'Delete all', danger: true })) save([], enabled) }}>
+                Clear all
+              </button>
+            )}
+          </div>
+        </div>
       )}
-    </div>
+    </>
   )
 }
