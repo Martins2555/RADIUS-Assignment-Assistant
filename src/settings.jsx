@@ -323,6 +323,17 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
           onChange={(v) => onSavePreference('preferred_subject', v)}
         />
 
+        <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '1.3rem 0 0.5rem' }}>DIAGRAMS</p>
+        <div onClick={() => onSavePreference('always_diagrams', profile?.always_diagrams === false)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', gap: '0.8rem' }}>
+          <div>
+            <p style={{ margin: 0, fontSize: '0.9rem', color: c.text }}>Always draw diagrams</p>
+            <p style={{ margin: '0.2rem 0 0', fontSize: '0.76rem', color: c.subtext }}>Draw a diagram for physics and engineering questions, like pulleys, circuits, beams, lenses and forces, even when you do not ask</p>
+          </div>
+          <div style={{ width: '46px', height: '26px', borderRadius: '13px', backgroundColor: profile?.always_diagrams !== false ? c.accent : c.surfaceAlt, position: 'relative', flexShrink: 0, transition: 'background-color 0.2s' }}>
+            <div style={{ position: 'absolute', top: '3px', left: profile?.always_diagrams !== false ? '23px' : '3px', width: '20px', height: '20px', borderRadius: '50%', backgroundColor: '#fff', transition: 'left 0.2s' }} />
+          </div>
+        </div>
+
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '1.3rem 0 0.7rem' }}>CHAT COLOR</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
           {accentOrder.map((key) => (

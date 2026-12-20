@@ -425,11 +425,11 @@ function Dashboard({ session }) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('nickname, avatar_url, streak_count, last_active_date, response_style, preferred_subject')
+        .select('nickname, avatar_url, streak_count, last_active_date, response_style, preferred_subject, always_diagrams')
         .eq('user_id', session.user.id)
         .maybeSingle()
       if (!error) {
-        setProfile(data || { nickname: null, avatar_url: null, streak_count: 0, response_style: 'balanced', preferred_subject: 'auto' })
+        setProfile(data || { nickname: null, avatar_url: null, streak_count: 0, response_style: 'balanced', preferred_subject: 'auto', always_diagrams: true })
         if (!data?.nickname) setShowNicknamePrompt(true)
         if (data?.preferred_subject && data.preferred_subject !== 'auto') {
           setSubject((prev) => prev || data.preferred_subject)
@@ -885,6 +885,7 @@ function Dashboard({ session }) {
           images: filesForApi,
           nickname: profile?.nickname || null,
           responseStyle: profile?.response_style || 'balanced',
+          alwaysDiagrams: profile?.always_diagrams !== false,
           stream: true,
           action: action || undefined,
           projectId: tool === 'project' ? activeProject?.id : undefined,
@@ -1414,6 +1415,7 @@ function Dashboard({ session }) {
         history: buildHistory(messages),
         nickname: profile?.nickname || null,
         responseStyle: profile?.response_style || 'balanced',
+          alwaysDiagrams: profile?.always_diagrams !== false,
         action,
         projectId: tool === 'project' ? activeProject?.id : undefined,
       }),
