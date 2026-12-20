@@ -6,7 +6,7 @@
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -71,7 +71,7 @@ function arrow(x1, y1, x2, y2, color, w = 2.2, head = 9) {
 
 function wrap(width, height, body) {
   return {
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" font-family="${FONT}">${body}</svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${Math.round(height)}" width="100%" role="img" font-family="${FONT}">${body}</svg>`,
     width,
     height,
   }
@@ -1804,6 +1804,389 @@ function snCurve(spec, p) {
   return wrap(W, y + 12, body)
 }
 
+// ---------------------------------------------------------------------------
+// 16. Pulley systems: Atwood machine, mass on a table, mass on an incline, block and tackle.
+//     Accelerations, tensions and friction are calculated here from the numbers given, so the
+//     arrows, the labels and the printed answers always agree. Rope and pulleys are ideal.
+// ---------------------------------------------------------------------------
+function pulley(spec, p) {
+  const raw = String(spec.kind || spec.system || spec.layout || '').toLowerCase()
+  const kind = /tackle|mechanical/.test(raw) ? 'tackle' : /incline|slope|ramp/.test(raw) ? 'incline' : /table|horizontal|surface|flat/.test(raw) ? 'table' : /atwood/.test(raw) ? 'atwood' : ('n' in spec && !('m1' in spec)) ? 'tackle' : 'atwood'
+  const W = 380
+  const RED = '#e5645b'
+  const GREEN = '#22a979'
+  const has = (k) => spec[k] !== undefined && spec[k] !== null && spec[k] !== '' && Number.isFinite(Number(spec[k]))
+  const g = has('g') && Number(spec.g) > 0 ? Number(spec.g) : 9.8
+  const ms = (m, size) => `<rect x="${r1(m.cx - m.w / 2)}" y="${r1(m.top)}" width="${m.w}" height="${m.h}" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>` + T(m.cx, m.top + m.h / 2 + 5, m.label, { size, weight: 700, fill: p.text })
+  const sizeOf = (m, ref) => clamp(Math.round(34 + 14 * (m / ref)), 34, 48)
+  let body = ''
+  let lines = []
+  let H = 300
+  if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
+  const dy = spec.title ? 22 : 0
+  // Printed answers: long lines are wrapped so nothing runs off the drawing.
+  const emit = (arr, y0, boldFirst, greyLast) => {
+    let out = ''
+    let yy = y0
+    arr.forEach((t, i) => {
+      const last = greyLast && i === arr.length - 1
+      wrapWords(t, 58).forEach((seg, k) => {
+        out += T(k ? 34 : 24, yy, seg, { size: 12, anchor: 'start', weight: i === 0 && boldFirst && k === 0 ? 600 : 400, fill: last ? p.sub : p.text, italic: last })
+        yy += 17
+      })
+    })
+    return [out, yy]
+  }
+
+  // ---------------- Atwood machine ----------------
+  if (kind === 'atwood') {
+    const m1 = has('m1') ? Number(spec.m1) : NaN
+    const m2 = has('m2') ? Number(spec.m2) : NaN
+    const nums = m1 > 0 && m2 > 0
+    if (has('m1') && !(m1 > 0)) throw new Error('The masses must be greater than 0.')
+    if (has('m2') && !(m2 > 0)) throw new Error('The masses must be greater than 0.')
+    const mu = '' // Atwood machine has no friction
+    const diff = nums ? m2 - m1 : 0
+    const a = nums ? (Math.abs(diff) * g) / (m1 + m2) : 0
+    const Tn = nums ? (2 * m1 * m2 * g) / (m1 + m2) : 0
+    const heavy = !nums || Math.abs(diff) < 1e-9 ? 0 : diff > 0 ? 2 : 1
+    const ref = nums ? Math.max(m1, m2) : 1
+    const w1 = nums ? sizeOf(m1, ref) : 42
+    const w2 = nums ? sizeOf(m2, ref) : 42
+    const cx1 = 160
+    const cx2 = 220
+    const pr = 30
+    const pcx = 190
+    const pcy = dy + 82
+    const base = pcy + 82
+    const drop = nums ? 26 : 0
+    const t1 = heavy === 1 ? base + drop : heavy === 2 ? base - drop : base
+    const t2 = heavy === 2 ? base + drop : heavy === 1 ? base - drop : base
+    const bh = 42
+    // ceiling and rod
+    body += line(pcx - 46, dy + 30, pcx + 46, dy + 30, p.text, 2)
+    for (let x = pcx - 46; x < pcx + 46; x += 9) body += line(x, dy + 30, x + 7, dy + 22, p.sub, 1)
+    body += line(pcx, dy + 30, pcx, pcy, p.text, 2)
+    // ropes and pulley
+    body += line(cx1, pcy, cx1, t1, p.text, 1.8) + line(cx2, pcy, cx2, t2, p.text, 1.8)
+    body += `<circle cx="${pcx}" cy="${pcy}" r="${pr}" fill="${p.bg}" stroke="${p.text}" stroke-width="2.4"/><circle cx="${pcx}" cy="${pcy}" r="4" fill="${p.text}"/>`
+    body += `<path d="M${cx1} ${pcy} A${pr} ${pr} 0 0 1 ${cx2} ${pcy}" fill="none" stroke="${p.text}" stroke-width="2.4"/>`
+    const bx = [{ cx: cx1, top: t1, w: w1, h: bh, label: 'm_1' }, { cx: cx2, top: t2, w: w2, h: bh, label: 'm_2' }]
+    bx.forEach((m, i) => {
+      body += ms(m, 14)
+      const side = i === 0 ? -1 : 1
+      const anchor = i === 0 ? 'end' : 'start'
+      // tension up, weight down
+      body += arrow(m.cx, m.top, m.cx, m.top - 32, p.accent, 2.4, 9)
+      body += T(m.cx + side * 8, m.top - 20, 'T', { size: 13, weight: 700, fill: p.accent, anchor, halo: p.bg })
+      body += arrow(m.cx, m.top + m.h, m.cx, m.top + m.h + 34, RED, 2.4, 9)
+      body += T(m.cx + side * 10, m.top + m.h + 32, `m_${i + 1} g`, { size: 13, weight: 700, fill: RED, anchor, halo: p.bg })
+    })
+    // acceleration arrows on the outer sides
+    if (heavy) {
+      const up = heavy === 2 ? bx[0] : bx[1]
+      const dn = heavy === 2 ? bx[1] : bx[0]
+      ;[[up, -1], [dn, 1]].forEach(([m, dir]) => {
+        const ax = m.cx + (m === bx[0] ? -1 : 1) * 54
+        const mid = m.top + m.h / 2
+        if (dir < 0) body += arrow(ax, mid + 14, ax, mid - 20, GREEN, 2.4, 9)
+        else body += arrow(ax, mid - 14, ax, mid + 20, GREEN, 2.4, 9)
+        body += T(ax + (m === bx[0] ? -7 : 7), mid + 4, 'a', { size: 13, weight: 700, fill: GREEN, anchor: m === bx[0] ? 'end' : 'start', italic: true })
+      })
+    }
+    const bottom = Math.max(t1, t2) + bh + 34
+    if (nums) {
+      lines.push(`m_1 = ${fmt(m1)} kg, m_2 = ${fmt(m2)} kg, g = ${fmt(g)} m/s^2`)
+      if (heavy) {
+        const hv = heavy === 2 ? 'm_2' : 'm_1'
+        const lt = heavy === 2 ? 'm_1' : 'm_2'
+        lines.push(`${hv} (the heavier mass) moves down, ${lt} moves up`)
+        lines.push(`a = (${hv} \u2212 ${lt}) g / (m_1 + m_2) = ${fmt(a)} m/s^2`)
+      } else lines.push('The masses are equal, so a = 0 and the system stays at rest')
+      lines.push(`T = 2 m_1 m_2 g / (m_1 + m_2) = ${fmt(Tn)} N`)
+      lines.push(`Check: T = m_1 (g + a) for the mass going up = ${fmt(heavy ? (heavy === 2 ? m1 : m2) * (g + a) : m1 * g)} N`)
+    } else {
+      lines.push('a = (m_heavy \u2212 m_light) g / (m_1 + m_2)')
+      lines.push('T = 2 m_1 m_2 g / (m_1 + m_2)')
+    }
+    lines.push('Light, frictionless pulley and a rope that does not stretch')
+    let y = bottom + 20
+    { const r = emit(lines, y, nums, false); body += r[0]; y = r[1] }
+    H = y + 4
+    void mu
+    return wrap(W, H, body)
+  }
+
+  // ---------------- mass on a table with a hanging mass ----------------
+  if (kind === 'table') {
+    const m1 = has('m1') ? Number(spec.m1) : NaN
+    const m2 = has('m2') ? Number(spec.m2) : NaN
+    const nums = m1 > 0 && m2 > 0
+    if ((has('m1') && !(m1 > 0)) || (has('m2') && !(m2 > 0))) throw new Error('The masses must be greater than 0.')
+    const mu = has('mu') ? clamp(Number(spec.mu), 0, 5) : 0
+    const fmax = nums ? mu * m1 * g : 0
+    const drive = nums ? m2 * g : 0
+    const moving = nums && drive > fmax + 1e-9
+    const a = moving ? (drive - fmax) / (m1 + m2) : 0
+    const Tn = nums ? (moving ? m1 * (a + mu * g) : drive) : 0
+    const ty = dy + 120 // table top
+    const bh = 44
+    const bw1 = nums ? sizeOf(m1, Math.max(m1, m2)) + 14 : 60
+    const cxb = 118
+    const bcy = ty - bh / 2
+    const pcx = 294
+    const pcy = ty
+    const pr = 20
+    const ropeY = pcy - pr
+    const hw = nums ? sizeOf(m2, Math.max(m1, m2)) : 44
+    const hx = pcx + pr
+    const htop = pcy + 78
+    // table
+    body += `<rect x="24" y="${ty}" width="${pcx - pr - 24 + 2}" height="16" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+    for (let x = 30; x < pcx - pr - 6; x += 10) body += line(x, ty + 16, x - 7, ty + 24, p.sub, 1)
+    body += line(pcx - pr + 2, ty + 12, pcx - 4, pcy + 4, p.text, 2)
+    // rope, pulley, hanging mass
+    body += line(cxb + bw1 / 2, ropeY, pcx, ropeY, p.text, 1.8)
+    body += `<circle cx="${pcx}" cy="${pcy}" r="${pr}" fill="${p.bg}" stroke="${p.text}" stroke-width="2.4"/><circle cx="${pcx}" cy="${pcy}" r="3.5" fill="${p.text}"/>`
+    body += `<path d="M${pcx} ${ropeY} A${pr} ${pr} 0 0 1 ${hx} ${pcy}" fill="none" stroke="${p.text}" stroke-width="2.4"/>`
+    body += line(hx, pcy, hx, htop, p.text, 1.8)
+    body += ms({ cx: cxb, top: ty - bh, w: bw1, h: bh, label: 'm_1' }, 14)
+    body += ms({ cx: hx, top: htop, w: hw, h: bh, label: 'm_2' }, 14)
+    // forces on m_1
+    body += arrow(cxb + bw1 / 2, ropeY, cxb + bw1 / 2 + 38, ropeY, p.accent, 2.4, 9)
+    body += T(cxb + bw1 / 2 + 22, ropeY - 8, 'T', { size: 13, weight: 700, fill: p.accent, halo: p.bg })
+    if (mu > 0) {
+      body += arrow(cxb - bw1 / 2, ty - 10, cxb - bw1 / 2 - 38, ty - 10, '#e8a33d', 2.4, 9)
+      body += T(cxb - bw1 / 2 - 22, ty - 18, 'f', { size: 13, weight: 700, fill: '#e8a33d', halo: p.bg, italic: true })
+    }
+    if (moving) {
+      body += arrow(cxb - 14, ty - bh - 22, cxb + 26, ty - bh - 22, GREEN, 2.4, 9)
+      body += T(cxb + 6, ty - bh - 30, 'a', { size: 13, weight: 700, fill: GREEN, italic: true, halo: p.bg })
+    }
+    // forces on m_2
+    body += arrow(hx, htop, hx, htop - 30, p.accent, 2.4, 9)
+    body += T(hx + 8, htop - 12, 'T', { size: 13, weight: 700, fill: p.accent, anchor: 'start', halo: p.bg })
+    body += arrow(hx, htop + bh, hx, htop + bh + 34, RED, 2.4, 9)
+    body += T(hx + 8, htop + bh + 30, 'm_2 g', { size: 13, weight: 700, fill: RED, anchor: 'start', halo: p.bg })
+    if (moving) {
+      body += arrow(hx - hw / 2 - 16, htop + 8, hx - hw / 2 - 16, htop + bh - 6, GREEN, 2.4, 9)
+      body += T(hx - hw / 2 - 23, htop + bh / 2 + 4, 'a', { size: 13, weight: 700, fill: GREEN, italic: true, anchor: 'end' })
+    }
+    const bottom = htop + bh + 40
+    if (nums) {
+      lines.push(`m_1 = ${fmt(m1)} kg, m_2 = ${fmt(m2)} kg, \u03BC = ${fmt(mu)}, g = ${fmt(g)} m/s^2`)
+      if (moving) {
+        lines.push(mu > 0 ? `a = (m_2 \u2212 \u03BC m_1) g / (m_1 + m_2) = ${fmt(a)} m/s^2` : `a = m_2 g / (m_1 + m_2) = ${fmt(a)} m/s^2`)
+        lines.push(mu > 0 ? `T = m_1 (a + \u03BC g) = ${fmt(Tn)} N` : `T = m_1 a = ${fmt(Tn)} N`)
+        if (mu > 0) lines.push(`Friction f = \u03BC m_1 g = ${fmt(fmax)} N`)
+      } else {
+        lines.push(`m_2 g = ${fmt(drive)} N does not beat friction \u03BC m_1 g = ${fmt(fmax)} N`)
+        lines.push(`The system stays at rest: a = 0, T = m_2 g = ${fmt(Tn)} N`)
+      }
+    } else {
+      lines.push(mu > 0 ? 'a = (m_2 \u2212 \u03BC m_1) g / (m_1 + m_2)' : 'a = m_2 g / (m_1 + m_2)')
+      lines.push(mu > 0 ? 'T = m_1 (a + \u03BC g)' : 'T = m_1 m_2 g / (m_1 + m_2)')
+    }
+    lines.push('Light, frictionless pulley and a rope that does not stretch')
+    let y = bottom + 18
+    { const r = emit(lines, y, nums, false); body += r[0]; y = r[1] }
+    H = y + 4
+    return wrap(W, H, body)
+  }
+
+  // ---------------- mass on an incline with a hanging mass ----------------
+  if (kind === 'incline') {
+    const m1 = has('m1') ? Number(spec.m1) : NaN
+    const m2 = has('m2') ? Number(spec.m2) : NaN
+    const nums = m1 > 0 && m2 > 0
+    if ((has('m1') && !(m1 > 0)) || (has('m2') && !(m2 > 0))) throw new Error('The masses must be greater than 0.')
+    const ang = clamp(num(spec.angle ?? spec.theta ?? spec.incline, 30), 10, 70)
+    const th = (ang * Math.PI) / 180
+    const mu = has('mu') ? clamp(Number(spec.mu), 0, 5) : 0
+    const sinT = Math.sin(th)
+    const cosT = Math.cos(th)
+    const net = nums ? m2 * g - m1 * g * sinT : 0 // positive: the block is pulled up the slope
+    const fmax = nums ? mu * m1 * g * cosT : 0
+    const moving = nums && Math.abs(net) > fmax + 1e-9
+    const up = net > 0
+    const a = moving ? (Math.abs(net) - fmax) / (m1 + m2) : 0
+    const Tn = nums ? (moving ? (up ? m1 * (a + g * sinT + mu * g * cosT) : m1 * (g * sinT - mu * g * cosT - a)) : m2 * g) : 0
+    const ax0 = 30
+    const L = Math.min(236 / cosT, 150 / sinT)
+    const ay0 = dy + 72 + L * sinT
+    const bxp = ax0 + L * cosT
+    const typ = ay0 - L * sinT
+    const d = [cosT, -sinT]
+    const nrm = [-sinT, -cosT]
+    // incline
+    body += `<polygon points="${ax0},${ay0} ${r1(bxp)},${ay0} ${r1(bxp)},${r1(typ)}" fill="${p.sub}" fill-opacity="0.12" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
+    const r = 16
+    const off = 22
+    const tt = 28
+    const cp = [bxp + nrm[0] * (off - r) + d[0] * tt, typ + nrm[1] * (off - r) + d[1] * tt]
+    const t1 = [cp[0] + nrm[0] * r, cp[1] + nrm[1] * r]
+    const rp = [cp[0] + r, cp[1]]
+    // block on the slope
+    const s = L * 0.42
+    const bc = [ax0 + s * cosT + nrm[0] * off, ay0 - s * sinT + nrm[1] * off]
+    const bw = nums ? sizeOf(m1, Math.max(m1, m2)) + 14 : 58
+    const bh = 40
+    body += `<rect x="${r1(bc[0] - bw / 2)}" y="${r1(bc[1] - bh / 2)}" width="${bw}" height="${bh}" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8" transform="rotate(${r1(-ang)} ${r1(bc[0])} ${r1(bc[1])})"/>`
+    body += `<g transform="rotate(${r1(-ang)} ${r1(bc[0])} ${r1(bc[1])})">${T(bc[0], bc[1] + 5, 'm_1', { size: 14, weight: 700, fill: p.text })}</g>`
+    // angle
+    const ar = 42
+    body += `<path d="M${r1(ax0 + ar)} ${ay0} A${ar} ${ar} 0 0 0 ${r1(ax0 + ar * cosT)} ${r1(ay0 - ar * sinT)}" fill="none" stroke="${p.sub}" stroke-width="1.4"/>`
+    body += T(ax0 + ar + 8, ay0 - 7, `\u03B8 = ${fmt(ang)}\u00B0`, { size: 12.5, weight: 600, fill: p.text, anchor: 'start', halo: p.bg })
+    // rope: block (edge) to pulley, around, down to m_2
+    const edge = [bc[0] + d[0] * (bw / 2), bc[1] + d[1] * (bw / 2)]
+    const hw2 = nums ? sizeOf(m2, Math.max(m1, m2)) : 44
+    const htop = cp[1] + 70
+    body += line(bxp + nrm[0] * (off - r) + d[0] * 0 - 0, typ, cp[0], cp[1], p.text, 2) // support from the apex
+    body += line(edge[0], edge[1], t1[0], t1[1], p.text, 1.8)
+    body += `<circle cx="${r1(cp[0])}" cy="${r1(cp[1])}" r="${r}" fill="${p.bg}" stroke="${p.text}" stroke-width="2.4"/><circle cx="${r1(cp[0])}" cy="${r1(cp[1])}" r="3" fill="${p.text}"/>`
+    body += `<path d="M${r1(t1[0])} ${r1(t1[1])} A${r} ${r} 0 0 1 ${r1(rp[0])} ${r1(rp[1])}" fill="none" stroke="${p.text}" stroke-width="2.4"/>`
+    body += line(rp[0], rp[1], rp[0], htop, p.text, 1.8)
+    body += ms({ cx: rp[0], top: htop, w: hw2, h: bh, label: 'm_2' }, 14)
+    // forces on m_1 (along the slope)
+    const arrAlong = (from, len, sgn, col) => arrow(from[0], from[1], from[0] + d[0] * len * sgn, from[1] + d[1] * len * sgn, col, 2.4, 9)
+    const upper = [bc[0] + d[0] * (bw / 2), bc[1] + d[1] * (bw / 2)]
+    const lower = [bc[0] - d[0] * (bw / 2), bc[1] - d[1] * (bw / 2)]
+    body += arrAlong(upper, 36, 1, p.accent)
+    body += T(upper[0] + d[0] * 46 + nrm[0] * 8, upper[1] + d[1] * 46 + nrm[1] * 8, 'T', { size: 13, weight: 700, fill: p.accent, halo: p.bg })
+    if (mu > 0) {
+      const dirF = !nums || up || !moving ? -1 : 1 // friction opposes the motion (or the tendency to move)
+      const from = dirF < 0 ? lower : upper
+      if (dirF < 0) {
+        body += arrAlong(lower, 34, -1, '#e8a33d')
+        body += T(lower[0] - d[0] * 44 + nrm[0] * 8, lower[1] - d[1] * 44 + nrm[1] * 8, 'f', { size: 13, weight: 700, fill: '#e8a33d', italic: true, halo: p.bg })
+      } else void from
+    }
+    if (moving) {
+      const o = [bc[0] + nrm[0] * 40, bc[1] + nrm[1] * 40]
+      const sg = up ? 1 : -1
+      body += arrAlong([o[0] - d[0] * 16 * sg, o[1] - d[1] * 16 * sg], 32, sg, GREEN)
+      body += T(o[0] + nrm[0] * 8, o[1] + nrm[1] * 8 + 4, 'a', { size: 13, weight: 700, fill: GREEN, italic: true, halo: p.bg })
+    }
+    // forces on m_2
+    body += arrow(rp[0], htop, rp[0], htop - 28, p.accent, 2.4, 9)
+    body += T(rp[0] + 8, htop - 10, 'T', { size: 13, weight: 700, fill: p.accent, anchor: 'start', halo: p.bg })
+    body += arrow(rp[0], htop + bh, rp[0], htop + bh + 32, RED, 2.4, 9)
+    body += T(rp[0] + 8, htop + bh + 30, 'm_2 g', { size: 13, weight: 700, fill: RED, anchor: 'start', halo: p.bg })
+    if (moving) {
+      const x = rp[0] + hw2 / 2 + 16
+      if (up) { body += arrow(x, htop + 8, x, htop + bh - 6, GREEN, 2.4, 9) } else { body += arrow(x, htop + bh - 6, x, htop + 8, GREEN, 2.4, 9) }
+      body += T(x + 7, htop + bh / 2 + 4, 'a', { size: 13, weight: 700, fill: GREEN, italic: true, anchor: 'start' })
+    }
+    const bottom = Math.max(ay0, htop + bh + 38)
+    if (nums) {
+      lines.push(`m_1 = ${fmt(m1)} kg, m_2 = ${fmt(m2)} kg, \u03B8 = ${fmt(ang)}\u00B0, \u03BC = ${fmt(mu)}, g = ${fmt(g)} m/s^2`)
+      lines.push(`m_2 g = ${fmt(m2 * g)} N, m_1 g sin\u03B8 = ${fmt(m1 * g * sinT)} N` + (mu > 0 ? `, friction limit \u03BC m_1 g cos\u03B8 = ${fmt(fmax)} N` : ''))
+      if (!moving) {
+        lines.push(`The pull difference ${fmt(Math.abs(net))} N does not beat friction, so the system stays at rest`)
+        lines.push(`a = 0, T = m_2 g = ${fmt(Tn)} N`)
+      } else if (up) {
+        lines.push(`m_2 pulls m_1 up the slope: a = (m_2 g \u2212 m_1 g sin\u03B8${mu > 0 ? ' \u2212 \u03BC m_1 g cos\u03B8' : ''}) / (m_1 + m_2) = ${fmt(a)} m/s^2`)
+        lines.push(`T = m_1 (a + g sin\u03B8${mu > 0 ? ' + \u03BC g cos\u03B8' : ''}) = ${fmt(Tn)} N`)
+      } else {
+        lines.push(`m_1 slides down the slope and lifts m_2: a = (m_1 g sin\u03B8 \u2212 m_2 g${mu > 0 ? ' \u2212 \u03BC m_1 g cos\u03B8' : ''}) / (m_1 + m_2) = ${fmt(a)} m/s^2`)
+        lines.push(`T = m_2 (g + a) = ${fmt(m2 * (g + a))} N`)
+      }
+    } else {
+      lines.push('Up the slope: a = (m_2 g \u2212 m_1 g sin\u03B8 \u2212 \u03BC m_1 g cos\u03B8) / (m_1 + m_2)')
+      lines.push('T = m_1 (a + g sin\u03B8 + \u03BC g cos\u03B8)')
+    }
+    lines.push('Light, frictionless pulley and a rope that does not stretch')
+    let y = bottom + 20
+    { const r = emit(lines, y, nums, false); body += r[0]; y = r[1] }
+    H = y + 4
+    return wrap(W, H, body)
+  }
+
+  // ---------------- block and tackle ----------------
+  const n = clamp(Math.round(num(spec.n ?? spec.strands ?? spec.ropes ?? spec.supports, 3)), 2, 6)
+  const unit = spec.unit ? String(spec.unit) : 'N'
+  const load = has('load') ? Number(spec.load) : has('W') ? Number(spec.W) : NaN
+  let effort = has('effort') ? Number(spec.effort) : has('E') ? Number(spec.E) : NaN
+  let eff = has('efficiency') ? Number(spec.efficiency) : has('eta') ? Number(spec.eta) : NaN
+  if (Number.isFinite(eff) && eff > 1) eff /= 100
+  if (Number.isFinite(eff) && !(eff > 0 && eff <= 1)) throw new Error('The efficiency must be between 0 and 100 percent.')
+  if (Number.isFinite(load) && !(load > 0)) throw new Error('The load must be greater than 0.')
+  if (!Number.isFinite(effort) && Number.isFinite(load)) effort = load / (n * (Number.isFinite(eff) ? eff : 1))
+  const MA = Number.isFinite(load) && Number.isFinite(effort) ? load / effort : n * (Number.isFinite(eff) ? eff : 1)
+  const VR = n
+  const etaOut = MA / VR
+  const sp = Math.min(36, 210 / n)
+  const x0 = 96
+  const yTop = dy + 70
+  const yBot = yTop + 120
+  const rr = sp / 2
+  // strands 0..n : strand 0 is the free end where the effort is applied
+  const sx = (i) => x0 + i * sp
+  // blocks
+  const topPairs = []
+  const botPairs = []
+  for (let i = 0; i < n; i++) (i % 2 === 0 ? topPairs : botPairs).push([i, i + 1])
+  const topSt = new Set()
+  topPairs.forEach(([a, b]) => { topSt.add(a); topSt.add(b) })
+  const botSt = new Set()
+  botPairs.forEach(([a, b]) => { botSt.add(a); botSt.add(b) })
+  const anchorTop = !topSt.has(n) // last strand hangs from the fixed block
+  const anchorBot = !botSt.has(n) // last strand ends on the movable block
+  const fixedXs = [...topSt, ...(anchorTop ? [n] : [])]
+  const movXs = [...botSt, ...(anchorBot ? [n] : [])].filter((i) => i !== 0)
+  const fL = sx(Math.min(...fixedXs)) - 12
+  const fR = sx(Math.max(...fixedXs)) + 12
+  body += line(fL - 14, yTop - rr - 26, fR + 14, yTop - rr - 26, p.text, 2.4)
+  for (let x = fL - 14; x < fR + 14; x += 9) body += line(x, yTop - rr - 26, x + 7, yTop - rr - 34, p.sub, 1)
+  body += line((fL + fR) / 2, yTop - rr - 26, (fL + fR) / 2, yTop - rr - 10, p.text, 2)
+  body += `<rect x="${r1(fL)}" y="${r1(yTop - rr - 10)}" width="${r1(fR - fL)}" height="${r1(rr + 18)}" rx="4" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+  const mL = sx(Math.min(...movXs)) - 12
+  const mR = sx(Math.max(...movXs)) + 12
+  body += `<rect x="${r1(mL)}" y="${r1(yBot - 8)}" width="${r1(mR - mL)}" height="${r1(rr + 16)}" rx="4" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+  // sheaves
+  topPairs.forEach(([a, b]) => { body += `<circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yTop}" r="${r1(rr - 3)}" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/><circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yTop}" r="2" fill="${p.text}"/>` })
+  botPairs.forEach(([a, b]) => { body += `<circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yBot}" r="${r1(rr - 3)}" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/><circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yBot}" r="2" fill="${p.text}"/>` })
+  // rope
+  const rope = (d) => `<path d="${d}" fill="none" stroke="${p.accent}" stroke-width="2.4" stroke-linecap="round"/>`
+  for (let i = 0; i <= n; i++) {
+    const y1 = i === 0 ? yTop : topSt.has(i) || (i === n && anchorTop) ? yTop : yTop
+    const y2 = i === 0 ? yBot + 64 : yBot
+    body += rope(`M${r1(sx(i))} ${r1(y1)}L${r1(sx(i))} ${r1(y2)}`)
+  }
+  topPairs.forEach(([a, b]) => { body += rope(`M${r1(sx(a))} ${r1(yTop)}A${r1(rr)} ${r1(rr)} 0 0 1 ${r1(sx(b))} ${r1(yTop)}`) })
+  botPairs.forEach(([a, b]) => { body += rope(`M${r1(sx(a))} ${r1(yBot)}A${r1(rr)} ${r1(rr)} 0 0 0 ${r1(sx(b))} ${r1(yBot)}`) })
+  // anchors
+  if (anchorTop) body += `<circle cx="${r1(sx(n))}" cy="${r1(yTop)}" r="3.4" fill="${p.text}"/>`
+  if (anchorBot) body += `<circle cx="${r1(sx(n))}" cy="${r1(yBot)}" r="3.4" fill="${p.text}"/>`
+  // effort at the free end
+  body += arrow(sx(0), yBot + 20, sx(0), yBot + 70, p.accent, 2.6, 10)
+  body += T(sx(0) - 9, yBot + 54, Number.isFinite(effort) ? `E = ${fmt(effort)} ${unit}` : 'E (effort)', { size: 12.5, weight: 700, fill: p.accent, anchor: 'end', halo: p.bg })
+  // load hanging from the movable block
+  const lx = (mL + mR) / 2
+  const ly = yBot + rr + 36
+  body += line(lx, yBot + rr + 8, lx, ly, p.text, 1.8)
+  body += `<rect x="${r1(lx - 30)}" y="${r1(ly)}" width="60" height="38" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>`
+  body += T(lx, ly + 24, Number.isFinite(load) ? `W = ${fmt(load)}` : 'Load W', { size: 12.5, weight: 700, fill: p.text })
+  body += arrow(lx + 44, ly + 6, lx + 44, ly + 46, RED, 2.4, 9)
+  const bottom = Math.max(ly + 38, yBot + 70)
+  body += T(mR + 12, (yTop + yBot) / 2, `${n} strands`, { size: 12, weight: 600, fill: p.sub, anchor: 'start' })
+  body += T(mR + 12, (yTop + yBot) / 2 + 15, 'support the load', { size: 12, fill: p.sub, anchor: 'start' })
+  lines.push(`Strands supporting the load: n = ${n}, so VR = n = ${n}`)
+  if (Number.isFinite(load) && Number.isFinite(effort)) {
+    lines.push(`MA = W / E = ${fmt(load)} / ${fmt(effort)} = ${fmt(MA)}`)
+    lines.push(`Efficiency \u03B7 = MA / VR = ${fmt(MA)} / ${n} = ${fmt(100 * etaOut)} %`)
+    if (!has('effort') && !has('E')) lines.push(`E = W / (n \u03B7) = ${fmt(load)} / (${n} \u00D7 ${fmt(Number.isFinite(eff) ? eff : 1)}) = ${fmt(effort)} ${unit}`)
+  } else {
+    lines.push('MA = W / E,   VR = n,   \u03B7 = MA / VR')
+    lines.push(`Ideal tackle: E = W / ${n}`)
+  }
+  lines.push('Schematic diagram, not to scale')
+  let y = bottom + 22
+  { const r = emit(lines, y, true, true); body += r[0]; y = r[1] }
+  H = y + 4
+  return wrap(W, H, body)
+}
+
 export function inferType(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return ''
   const t = String(o.type || '').toLowerCase()
@@ -1814,6 +2197,7 @@ export function inferType(o) {
   if (Array.isArray(o.forces)) return 'fbd'
   if ('f' in o && 'u' in o) return 'lens'
   if ('v0' in o && 'angle' in o) return 'projectile'
+  if ('m1' in o && 'm2' in o) return 'pulley'
   if (Array.isArray(o.nodes)) return 'flow'
   if (Array.isArray(o.items)) return 'sketch'
   if ('wavelength' in o || 'amplitude' in o || 'loops' in o || (o.cycles !== undefined && o.kind !== undefined)) return 'wave'
@@ -1864,6 +2248,8 @@ export function renderDiagram(spec, p) {
     case 's_n':
     case 'fatigue':
       return snCurve(spec, p)
+    case 'pulley':
+      return pulley(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
