@@ -66,6 +66,8 @@ Reference lines: \"lines\":[...]. A least squares line through part of a series:
 Two scales: when two quantities differ a lot in size (for example temperature and pressure on one time axis), give the series that needs its own scale \"axis\":\"right\" and add \"y2label\" (optionally \"y2min\", \"y2max\"). Legend, labels and {y} use each series' real numbers. Do not fit lines to, or intersect lines with, a right-axis series.
 Equations: \"curves\":[{\"expr\":\"x^2 - 4*x + 3\",\"label\":\"y = x^2 - 4x + 3\",\"dashed\":true}]. In \"expr\" use only x, numbers, + - * / ^, brackets, the functions sin cos tan asin acos atan sinh cosh tanh sqrt abs ln log exp, and the constants pi and e (angles in radians). Write each equation solved for y. For a circle or other curve that cannot be solved for y, use a parametric curve: {\"param\":{\"x\":\"3*cos(t)\",\"y\":\"3*sin(t)\",\"t\":[0,6.2832]},\"label\":\"x^2 + y^2 = 9\"}. Always set xmin and xmax (and ymin and ymax when you know sensible values) so the interesting part of the graph is visible. Use \"dashed\":true on a second or comparison curve. Also available: \"vlines\":[{\"x\":2,\"label\":\"x = 2\"}], \"hlines\":[{\"y\":1,\"label\":\"y = 1\"}], \"points\":[{\"x\":1,\"y\":2,\"label\":\"A\"}]. Intercepts and turning points of equations are marked automatically, so do not add them as points. SHADING: to shade an area add \"shade\":[{\"curve\":1,\"from\":0,\"to\":5,\"label\":\"Area = 10\"}]. \"curve\" is the number of the curve in \"curves\" (1 is the first). This shades the region between that curve and the x-axis from x = from to x = to (leave out \"from\" and \"to\" to shade the whole width; add \"y\":2 to shade down to the line y = 2 instead of the x-axis). To shade between two curves add \"other\":2. Put the area value you worked out in \"label\". Whenever the student says shade, area under, area between or area bounded by, you MUST include \"shade\" (up to 3 regions) and you may add \"shaded area\" to \"expect\". For an area between limits a and b also add \"vlines\" at x = a and x = b, and set xmin a little below a and xmax a little above b so the whole region is clearly visible. If everything shown lies in the first quadrant (for example the area under y = 4x/5 from 0 to 5), also set xmin and ymin to 0.`
 
+const ALWAYS_DRAW_RULE = `ALWAYS DRAW (the student turned this setting on): for every physics or engineering question that has a drawing type listed here, include the drawing even when the student did not ask for one. That covers crystal planes and unit cells, forces and free body diagrams, beams with SFD and BMD, circuits, lenses, spherical mirrors, waves, projectile motion, pulley systems (Atwood machine, a mass on a table or an incline joined to a hanging mass, block and tackle), stress-strain curves, Mohr's circle, P-V cycles, S-N curves and graphs of functions. The drawing is part of a complete answer, so never leave it out. This only applies to those technical questions. For anything else (definitions, essays, theory with nothing to draw, other subjects, ordinary chat) draw nothing unless the student asks.`
+
 const DIAGRAM_RULES = `DIAGRAMS AND GRAPHS: The app draws accurate diagrams and graphs from a JSON spec. When the student asks to show, draw, sketch, illustrate, plot or represent something, or when a diagram would clearly help (crystal planes and unit cells, forces, beams, circuits, lenses, waves, graphs of functions), put exactly ONE fenced code block in your reply. Use the language "diagram" for diagrams and "graph" for graphs. The block must be written with the fence lines on their own lines: a line containing only \`\`\`diagram (or \`\`\`graph), then the JSON, then a line containing only \`\`\`. Always label the code fence exactly diagram (or graph), never beam, circuit, lens or any other name. Never show the JSON without the fence, never put it in single backticks, and never write the word diagram or graph in front of it on the same line. The drawing must use exactly the same numbers as your answer. Never draw ASCII or text art, never use box-drawing characters, and never output image links. Write the working and explanation as normal text; the drawing does not replace it. Put the block after the explanation unless the student only asked for a drawing. Introduce it in a few words ("Here is the diagram:") and never mention JSON, specs, or code to the student. The JSON must be valid: double quotes, no comments, no trailing commas, and written on ONE single line (do not pretty-print or indent it). Leave a blank line before and after the block. Do not put any other text inside the block.
 
 DIAGRAM block (language "diagram"), pick the "type" that fits:
@@ -97,14 +99,17 @@ ${GRAPH_SPEC_HELP}`
 // Words that clearly ask for a picture (used in every mode).
 const DIAGRAM_ASK = /\b(draw|drawing|sketch|diagram|plot|graph|illustrat\w*|visuali[sz]e|depict|schematic|figure|label(?:led)?)\b|unit cell|show me/i
 // Engineering and physics topics where a drawing usually helps (used for calculative questions).
-const DIAGRAM_TOPIC = /\b(miller|crystal|lattice|plane|beam|cantilever|support|reaction|udl|truss|shear|bending|moment|free[\s-]?body|fbd|forces?|incline|pulley|friction|circuit|resistors?|capacitors?|inductors?|battery|series|parallel|lens|focal|mirror|rays?|optics|projectile|trajectory|flow\s*chart|waves?|wavelength|amplitude|crest|trough|transverse|longitudinal|oscillat\w*|sinusoid\w*|standing wave|nodes?|antinodes?|stress[\s-]?strain|elastic\w*|yield\w*|ductile|brittle|hooke\w*|tensile|mohr|principal\s+stress\w*|otto|diesel|carnot|brayton|fatigue|endurance)\b/i
+const STRONG_TOPIC = /\b(pulleys?|atwood|block\s+and\s+tackle|free[\s-]?body|fbd|inclined?\s+plane|incline|cantilever|simply\s+supported|udl|shear\s+force|bending\s+moment|circuit|resistors?|capacitors?|lens|concave|convex|mirror|focal\s+length|projectile|trajectory|miller|unit\s+cell|stress[\s-]?strain|mohr|otto\s+cycle|diesel\s+cycle|carnot|brayton|fatigue|s-n\s+curve)\b/i
+const DIAGRAM_TOPIC = /\b(miller|crystal|lattice|plane|beam|cantilever|support|reaction|udl|truss|shear|bending|moment|free[\s-]?body|fbd|forces?|incline|inclined|pulley|pulleys|atwood|tackle|tension|concave|convex|friction|circuit|resistors?|capacitors?|inductors?|battery|series|parallel|lens|focal|mirror|rays?|optics|projectile|trajectory|flow\s*chart|waves?|wavelength|amplitude|crest|trough|transverse|longitudinal|oscillat\w*|sinusoid\w*|standing wave|nodes?|antinodes?|stress[\s-]?strain|elastic\w*|yield\w*|ductile|brittle|hooke\w*|tensile|mohr|principal\s+stress\w*|otto|diesel|carnot|brayton|fatigue|endurance)\b/i
 
-function needsDiagramRules({ question, history, tool, mode, hasAttachments }) {
+function needsDiagramRules({ question, history, tool, mode, hasAttachments, alwaysDraw }) {
   if (tool === 'graph') return false // Graph mode carries its own copy of the graph rules
   if (!['chat', 'project', 'pastq', 'notes', 'tutor', 'verify'].includes(tool)) return false
   const recent = (Array.isArray(history) ? history.slice(-4) : []).map((t) => (t && typeof t.content === 'string' ? t.content : '')).join(' ')
   const text = `${question || ''} ${recent}`
   if (DIAGRAM_ASK.test(question || '')) return true
+  // The student's "Always draw diagrams" setting: a technical topic gets the drawing rules in every mode.
+  if (alwaysDraw && DIAGRAM_TOPIC.test(text)) return true
   // Wave questions almost always want the picture (parts of a wave, crest and trough, standing waves), in any mode.
   if (/\b(parts?\s+of\s+(?:a\s+|the\s+)?wave|wavelength|crests?|troughs?|transverse|longitudinal|standing\s+waves?|antinodes?)\b/i.test(question || '')) return true
   // A follow-up to a conversation that already has a drawing in it ("now make the load 30 kN").
@@ -770,7 +775,8 @@ export default async function handler(req, res) {
     console.error('Access check threw (failing open):', e?.message)
   }
 
-  const { subject, mode, assignmentText: rawAssignmentText, history, images, nickname, responseStyle, tool: rawTool, projectId, conversationId, kind: saveKind, replaceLast } = req.body
+  const { subject, mode, assignmentText: rawAssignmentText, history, images, nickname, responseStyle, tool: rawTool, projectId, conversationId, kind: saveKind, replaceLast, alwaysDiagrams } = req.body
+  const alwaysDraw = alwaysDiagrams !== false
   const tool = VALID_TOOLS.includes(rawTool) ? rawTool : 'chat'
   const rawAction = req.body && req.body.action
   const action = rawAction && VALID_ACTIONS.includes(rawAction.kind) ? rawAction : null
@@ -872,8 +878,8 @@ export default async function handler(req, res) {
 
   // Diagram rules go wherever a drawing could help. Graph mode already carries its own copy of the graph rules.
   const diagramProbe = [rawAssignmentText || '', lastUserTurn ? lastUserTurn.content : ''].join(' ')
-  const diagramOn = needsDiagramRules({ question: diagramProbe, history, tool: effTool, mode, hasAttachments: imageList.length > 0 })
-  const diagramBlock = diagramOn ? DIAGRAM_RULES : ''
+  const diagramOn = needsDiagramRules({ question: diagramProbe, history, tool: effTool, mode, hasAttachments: imageList.length > 0, alwaysDraw })
+  const diagramBlock = diagramOn ? (alwaysDraw ? `${DIAGRAM_RULES}\n\n${ALWAYS_DRAW_RULE}` : DIAGRAM_RULES) : ''
 
   // ---- What RADIUS remembers about this student (see api/memory.js) ----
   let memoryBlock = ''
@@ -1657,7 +1663,8 @@ Today's date is ${todayText}. ${styleLine}`
       const fin = finalizeDrawings(text, { question: drawQuestion, tool: effTool })
       text = fin.text
       // Asked for a drawing and still none (a beam, a circuit...): one quick, focused retry.
-      if (fin.wanted && DEADLINE - Date.now() > 14000) {
+      const missedTopic = alwaysDraw && fin.drawn === 0 && STRONG_TOPIC.test(drawQuestion) && /\d/.test(drawQuestion) && ['chat', 'project', 'pastq', 'notes', 'tutor', 'verify'].includes(effTool)
+      if ((fin.wanted || missedTopic) && DEADLINE - Date.now() > 14000) {
         const spec = await aiDrawingSpec({ question: drawQuestion, reply: text })
         if (spec) text = text.trimEnd() + drawingBlock(spec)
       }
