@@ -37,7 +37,7 @@ THE MODES (tap a chip above the message box; the row scrolls sideways; each mode
 - Code: paste code or describe a task (MATLAB, Python, C, Java, Excel, SQL and more). RADIUS finds every bug or writes complete, checked code with comments and tells you how to run it. Code appears in colours like Visual Studio Code, and every code block has its own Copy button (one block per language).
 
 DIAGRAMS
-For science and engineering questions RADIUS draws clean, accurate diagrams itself, such as beams and shear force diagrams, free-body diagrams, circuits, lenses, Miller-index planes in unit cells, stress-strain curves, Mohr's circle, P-V cycles and S-N curves. Diagrams can be panned, zoomed and saved as images.
+For science and engineering questions RADIUS draws clean, accurate diagrams itself, such as beams and shear force diagrams, free-body diagrams, circuits, lenses, Miller-index planes in unit cells, stress-strain curves, Mohr's circle, P-V cycles, S-N curves, spherical mirrors and pulley systems (Atwood machine, mass on a table or incline with a hanging mass, block and tackle). Diagrams can be panned, zoomed and saved as images.
 
 UNDER EVERY ANSWER
 - Reply (quote this message), Copy, Share, Download (tap it to choose Save as PDF, Save as Word, or Save as PowerPoint for slide decks), Save to Study Library, thumbs up, thumbs down.
