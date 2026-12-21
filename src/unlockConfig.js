@@ -1,21 +1,37 @@
 // Contact details for requesting an unlock code.
 // Defaults preserve the original links, and can be overridden with Vite env vars
-// in Vercel (VITE_UNLOCK_X_USER_ID, VITE_UNLOCK_X_HANDLE, VITE_UNLOCK_WHATSAPP_NUMBER)
-// without editing source code.
+// in Vercel (VITE_X_USER_ID, VITE_X_HANDLE, VITE_WHATSAPP_NUMBER) without editing
+// source code. Older VITE_UNLOCK_* variable names still work as fallbacks.
 
 const viteEnv = (typeof import.meta !== 'undefined' && import.meta.env) || {}
 
+const DEFAULT_X_USER_ID = '1817816481905680385'
+const DEFAULT_X_HANDLE = 'RadiusMO'
+const DEFAULT_WHATSAPP_NUMBER = '2347013892555'
+
+// Blank strings (like the empty lines copied from .env.example) count as unset,
+// so defaults are never wiped out by an empty variable.
+function pickFirst(env, keys, fallback) {
+  for (const key of keys) {
+    if (env && env[key] !== undefined && String(env[key]).trim() !== '') {
+      return String(env[key]).trim()
+    }
+  }
+  return fallback
+}
+
 export function buildUnlockConfig(env = {}) {
-  const pick = (key, fallback) => (env[key] !== undefined && String(env[key]).trim() !== '' ? String(env[key]).trim() : fallback)
   return {
-    xHandle: pick('VITE_UNLOCK_X_HANDLE', 'RadiusMO').replace(/^@/, ''),
-    xUserId: pick('VITE_UNLOCK_X_USER_ID', '1817816481905680385'),
-    whatsappNumber: pick('VITE_UNLOCK_WHATSAPP_NUMBER', '2347013892555').replace(/\D/g, ''),
+    xHandle: pickFirst(env, ['VITE_X_HANDLE', 'VITE_UNLOCK_X_HANDLE'], DEFAULT_X_HANDLE).replace(/^@/, ''),
+    xUserId: pickFirst(env, ['VITE_X_USER_ID', 'VITE_UNLOCK_X_USER_ID'], DEFAULT_X_USER_ID),
+    whatsappNumber: pickFirst(env, ['VITE_WHATSAPP_NUMBER', 'VITE_UNLOCK_WHATSAPP_NUMBER'], DEFAULT_WHATSAPP_NUMBER).replace(/\D/g, ''),
   }
 }
 
 export const UNLOCK_CONFIG = buildUnlockConfig(viteEnv)
 export const X_USER_ID = UNLOCK_CONFIG.xUserId
+export const X_HANDLE = UNLOCK_CONFIG.xHandle
+export const WHATSAPP_NUMBER = UNLOCK_CONFIG.whatsappNumber
 
 export function requestCodeUrlFor(config, email) {
   if (!config.xUserId) return `https://x.com/${config.xHandle}`

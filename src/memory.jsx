@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { styles } from './styles.js'
 import { askConfirm, showNotice } from './dialogs.jsx'
+import { useModalDialog } from './a11y.js'
 
 // Only messages that sound like they are about the student are worth checking.
 const ABOUT_ME = /\b(i am|i'm|im|my|call me|remember|forget|i study|i'm studying|i prefer|i like|i want you to|i have (an?|my) (exam|test))\b/i

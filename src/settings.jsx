@@ -3,6 +3,11 @@ import { RESPONSE_STYLES, SUBJECTS, accentColors, accentOrder, getPalette, hexTo
 import { BackIcon, CameraIcon, FlameIcon, XSocialIcon } from './icons.jsx'
 import { supabase } from './supabaseClient'
 import { MemoryCard } from './memory.jsx'
+import { TOOLS } from './constants.js'
+import {
+  DEFAULT_USAGE_DAYS, STATUS_LABELS, USAGE_DAY_OPTIONS, USAGE_LIMIT,
+  buildUsageQuery, formatDurationMs, summarizeUsage,
+} from './usageStats.js'
 import { btnPrimary, styles } from './styles.js'
 import { urlBase64ToUint8Array } from './helpers.js'
 import { askConfirm, showNotice } from './dialogs.jsx'
@@ -115,7 +120,7 @@ export function AboutScreen({ theme, accentColor, onBack }) {
   )
 }
 
-export function SettingsScreen({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onBack }) {
+export function SettingsScreen({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onBack, onReplayTour }) {
   const c = getPalette(theme, accentColor)
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -145,6 +150,7 @@ export function SettingsScreen({ session, theme, themePreference, setThemePrefer
         setEnterToSend={setEnterToSend}
         onDeleteAccount={onDeleteAccount}
         onLogout={handleLogout}
+        onReplayTour={onReplayTour}
         c={c}
       />
     </div>
@@ -159,7 +165,7 @@ function SettingsCard({ c, children, style }) {
   )
 }
 
-function SettingsBody({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onLogout, c }) {
+function SettingsBody({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onLogout, onReplayTour, c }) {
   const [nicknameDraft, setNicknameDraft] = useState(profile?.nickname || '')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -375,6 +381,11 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '0 0 0.7rem' }}>MESSAGING</p>
         <div
           onClick={() => setEnterToSend(!enterToSend)}
+          role="switch"
+          tabIndex={0}
+          aria-checked={!!enterToSend}
+          aria-label="Enter key sends message"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEnterToSend(!enterToSend) } }}
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
         >
           <div>
@@ -411,6 +422,23 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       </SettingsCard>
 
       <MemoryCard c={c} session={session} />
+
+      <UsageCard c={c} session={session} />
+
+      {/* Guided tour */}
+      <SettingsCard c={c}>
+        <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '0 0 0.6rem' }}>GUIDED TOUR</p>
+        <p style={{ margin: '0 0 0.85rem', fontSize: '0.86rem', color: c.text, lineHeight: 1.5 }}>
+          New to RADIUS or want a refresher? Replay the tour of all 16 tools.
+        </p>
+        <button
+          type="button"
+          onClick={() => onReplayTour && onReplayTour()}
+          style={{ ...styles.chipBtn, borderColor: c.accent, color: c.accent, fontWeight: 700, cursor: 'pointer' }}
+        >
+          Replay tour
+        </button>
+      </SettingsCard>
 
       {/* Install as an app */}
       <InstallCard c={c} />
@@ -492,6 +520,200 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         </p>
       )}
     </div>
+  )
+}
+
+const USAGE_TOOL_LABELS = Object.fromEntries(TOOLS.map((t) => [t.id, t.label]))
+const ACTION_KIND_LABELS = { regen: 'Regenerate', explain: 'Explain', hint: 'Hint', quiz: 'Quiz', summary: 'Summary', solution: 'Show solution' }
+const STATUS_CARD_LABELS = {
+  ok: 'OK',
+  partial: 'Partial',
+  failed: 'Failed',
+  rate_limited: 'Rate limited',
+  locked: 'Locked',
+  other: 'Other',
+}
+
+export function UsageCard({ c, session }) {
+  const [days, setDays] = useState(DEFAULT_USAGE_DAYS)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [status, setStatus] = useState('loading')
+  const [summary, setSummary] = useState(null)
+  const [truncated, setTruncated] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      if (!session?.user?.id) {
+        setStatus('error')
+        setSummary(null)
+        return
+      }
+      setStatus('loading')
+      try {
+        const query = buildUsageQuery(supabase.from('request_logs'), {
+          userId: session.user.id,
+          days,
+          limit: USAGE_LIMIT,
+        })
+        const { data, error } = await query
+        if (cancelled) return
+        if (error) {
+          const msg = String(error.message || '').toLowerCase()
+          const code = String(error.code || '')
+          const missing = code === '42P01' || code === 'PGRST205' || code === '42501'
+            || msg.includes('request_logs') || msg.includes('does not exist')
+            || msg.includes('permission denied') || msg.includes('row-level security')
+          setStatus(missing ? 'unavailable' : 'error')
+          setSummary(null)
+          return
+        }
+        const rows = Array.isArray(data) ? data : []
+        setSummary(summarizeUsage(rows, { toolLabels: USAGE_TOOL_LABELS }))
+        setTruncated(rows.length >= USAGE_LIMIT)
+        setStatus('ready')
+      } catch (e) {
+        if (cancelled) return
+        setSummary(null)
+        setStatus('error')
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [days, reloadKey, session?.user?.id])
+
+  const smallBtn = (active) => ({
+    ...styles.chipBtn,
+    fontSize: '0.74rem',
+    padding: '0.3rem 0.65rem',
+    borderColor: active ? c.accent : c.border,
+    color: active ? c.accentText : c.text,
+    backgroundColor: active ? c.accent : 'transparent',
+    backgroundImage: active ? c.accentGrad : 'none',
+  })
+
+  return (
+    <SettingsCard c={c}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.8rem', flexWrap: 'wrap' }}>
+        <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: 0 }}>USAGE ANALYTICS</p>
+        <div style={{ display: 'flex', gap: '0.35rem' }} role="group" aria-label="Usage time window">
+          {USAGE_DAY_OPTIONS.map((d) => (
+            <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} style={smallBtn(days === d)}>
+              {d} days
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {status === 'loading' && (
+        <p role="status" style={{ margin: 0, fontSize: '0.84rem', color: c.subtext }}>Loading your usage stats...</p>
+      )}
+
+      {status === 'unavailable' && (
+        <div>
+          <p role="status" style={{ margin: '0 0 0.75rem', fontSize: '0.84rem', color: c.subtext, lineHeight: 1.5 }}>
+            Usage logging is not set up on this server yet (the request_logs table or its read policy may not be available). Your chats and study tools still work normally.
+          </p>
+          <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={{ ...smallBtn(false), color: c.text }}>Retry</button>
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div>
+          <p role="alert" style={{ margin: '0 0 0.75rem', fontSize: '0.84rem', color: c.text, lineHeight: 1.5 }}>
+            Could not load your usage stats right now. Check your connection and tap Retry.
+          </p>
+          <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={{ ...smallBtn(false), color: c.text }}>Retry</button>
+        </div>
+      )}
+
+      {status === 'ready' && summary && summary.total === 0 && (
+        <p style={{ margin: 0, fontSize: '0.84rem', color: c.subtext, lineHeight: 1.5 }}>
+          No requests were recorded in the last {days} days yet. Once you send assignment questions, their counts and outcomes will show up here.
+        </p>
+      )}
+
+      {status === 'ready' && summary && summary.total > 0 && (
+        <div>
+          <div style={{ display: 'flex', gap: '0.7rem', marginBottom: '0.8rem' }}>
+            <div style={{ flex: 1, padding: '0.7rem', borderRadius: '12px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
+              <p style={{ margin: 0, fontSize: '0.72rem', color: c.subtext }}>Total requests</p>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '1.4rem', fontWeight: 800, color: c.text }}>{summary.total}</p>
+            </div>
+            <div style={{ flex: 1, padding: '0.7rem', borderRadius: '12px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
+              <p style={{ margin: '0', fontSize: '0.72rem', color: c.subtext }}>Fully OK replies</p>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '1.4rem', fontWeight: 800, color: c.accent }}>{summary.successPercent}%</p>
+              <p style={{ margin: 0, fontSize: '0.7rem', color: c.subtext }}>({summary.statusCounts.ok} of {summary.total})</p>
+            </div>
+          </div>
+
+          <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>OUTCOMES</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.4rem', marginBottom: '0.9rem' }}>
+            {Object.keys(STATUS_CARD_LABELS).map((k) => (
+              <div key={k} style={{ padding: '0.45rem 0.5rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
+                <p style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: c.text }}>{summary.statusCounts[k]}</p>
+                <p title={STATUS_LABELS[k]} style={{ margin: 0, fontSize: '0.68rem', color: c.subtext, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{STATUS_CARD_LABELS[k]}</p>
+              </div>
+            ))}
+          </div>
+
+          {summary.latency.ok && (
+            <p style={{ margin: '0 0 0.9rem', fontSize: '0.8rem', color: c.text }}>
+              Median OK reply time: <strong>{formatDurationMs(summary.latency.ok.median)}</strong>{' '}
+              <span style={{ color: c.subtext, fontSize: '0.74rem' }}>(over {summary.latency.ok.count} timed OK reply{summary.latency.ok.count === 1 ? '' : 'ies'})</span>
+            </p>
+          )}
+
+          <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>PER TOOL</p>
+          <div style={{ marginBottom: '0.9rem' }}>
+            {summary.tools.map((t) => (
+              <div key={t.key} style={{ marginBottom: '0.45rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: c.text, marginBottom: '0.2rem' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.label}</span>
+                  <span style={{ color: c.subtext, flexShrink: 0 }}>{t.count} ({t.sharePercent}%)</span>
+                </div>
+                <div style={{ height: '5px', borderRadius: '3px', backgroundColor: c.bg, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${Math.min(100, t.sharePercent)}%`, backgroundColor: c.accent, borderRadius: '3px' }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {summary.actionKinds.length > 0 && (
+            <p style={{ margin: '0 0 0.9rem', fontSize: '0.78rem', color: c.subtext, lineHeight: 1.6 }}>
+              <strong style={{ color: c.text }}>Quick actions used: </strong>
+              {summary.actionKinds.map((a) => `${ACTION_KIND_LABELS[a.kind] || a.kind}: ${a.count}`).join(' · ')}
+            </p>
+          )}
+
+          <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>BY PROVIDER</p>
+          {summary.providers.rows.length === 0 ? (
+            <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: c.subtext }}>No AI provider was reached in this window.</p>
+          ) : (
+            <div style={{ marginBottom: '0.5rem' }}>
+              {summary.providers.rows.map((p) => (
+                <p key={p.key} style={{ margin: '0 0 0.35rem', fontSize: '0.82rem', color: c.text }}>
+                  {p.label}: <strong>{p.count}</strong>{' '}
+                  <span style={{ color: c.subtext, fontSize: '0.75rem' }}>({p.sharePercent}% of provider-recorded · {p.okPercent}% fully OK)</span>
+                </p>
+              ))}
+            </div>
+          )}
+          {summary.providers.unattributedTotal > 0 && (
+            <p style={{ margin: '0 0 0.5rem', padding: '0.55rem 0.7rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg, fontSize: '0.76rem', color: c.subtext, lineHeight: 1.5 }}>
+              No provider recorded: <strong style={{ color: c.text }}>{summary.providers.unattributedTotal}</strong> request(s).
+              Requests that failed before a model ran, hit the hourly rate limit ({summary.statusCounts.rate_limited}), or hit the free daily limit ({summary.statusCounts.locked}) are logged with no provider, so they are never counted against any AI model above.
+            </p>
+          )}
+
+          {truncated && (
+            <p style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', color: c.subtext }}>Showing the latest {USAGE_LIMIT} requests in this window.</p>
+          )}
+
+          <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={{ ...smallBtn(false), color: c.text }}>Refresh</button>
+        </div>
+      )}
+    </SettingsCard>
   )
 }
 

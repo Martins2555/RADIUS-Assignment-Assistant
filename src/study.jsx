@@ -11,6 +11,10 @@ import { btnPrimary, styles } from './styles.js'
 import { Cube3D } from './visuals.jsx'
 import { fileIsStale } from './helpers.js'
 import { KIND_LABELS } from './constants.js'
+import {
+  DAY_MS, REVIEW_GRADES, applyReviewToStore, cardIdForQuestion, countDueToday,
+  isDueToday, questionsInDeck, readSrsStore, writeSrsStore,
+} from './srs.js'
 import { askConfirm } from './dialogs.jsx'
 import { MathText } from './mathText.jsx'
 import { fixText } from './textFix.js'
@@ -25,8 +29,27 @@ export function StudyDeck({ deck, c }) {
   const [picked, setPicked] = useState(null)
   const [score, setScore] = useState(0)
   const [done, setDone] = useState(false)
+  const [srsStore, setSrsStore] = useState(() => readSrsStore())
+  const [reviewedCount, setReviewedCount] = useState(0)
+  const [reviewNote, setReviewNote] = useState('')
 
   if (!cards.length && !quiz.length) return null
+
+  const gradeLabels = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' }
+  const gradeFlashcard = (grade) => {
+    const card = cards[Math.min(ci, Math.max(0, cards.length - 1))]
+    if (!card || typeof card.q !== 'string' || !card.q.trim()) return
+    try {
+      const { store, card: next } = applyReviewToStore(srsStore, card.q, grade)
+      setSrsStore(store)
+      writeSrsStore(store)
+      setReviewedCount((n) => n + 1)
+      setReviewNote(`Next review in ${next.interval} day${next.interval === 1 ? '' : 's'}`)
+      if (cards.length > 1) goCard((ci + 1) % cards.length)
+    } catch (e) { /* invalid grade: ignore */ }
+  }
+  const currentCard = cards[Math.min(ci, Math.max(0, cards.length - 1))]
+  const currentSrs = currentCard?.q ? srsStore[cardIdForQuestion(currentCard.q)] : null
 
   const tabBtn = (id, label) => (
     <button
@@ -85,6 +108,41 @@ export function StudyDeck({ deck, c }) {
             <button type="button" disabled={ci === 0} onClick={() => goCard(ci - 1)} style={{ ...styles.chipBtn, borderColor: c.border, color: c.text, opacity: ci === 0 ? 0.4 : 1 }}>Prev</button>
             <span style={{ fontSize: '0.8rem', color: c.subtext }}>{ci + 1} / {cards.length}</span>
             <button type="button" disabled={ci === cards.length - 1} onClick={() => goCard(ci + 1)} style={{ ...styles.chipBtn, borderColor: c.border, color: c.text, opacity: ci === cards.length - 1 ? 0.4 : 1 }}>Next</button>
+          </div>
+          <div style={{ marginTop: '0.85rem', paddingTop: '0.7rem', borderTop: `1px solid ${c.border}` }}>
+            <p style={{ margin: '0 0 0.45rem', fontSize: '0.76rem', color: c.subtext }}>
+              {currentSrs
+                ? (isDueToday(currentSrs) ? 'Due for review today. How well do you remember it?' : (() => {
+                  const daysLeft = Math.max(1, Math.ceil((currentSrs.due - Date.now()) / DAY_MS))
+                  return `Next review in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. Review again or rate below:`
+                })())
+                : 'New card. How well did you remember it?'}
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.35rem' }}>
+              {REVIEW_GRADES.map((grade) => (
+                <button
+                  key={grade}
+                  type="button"
+                  onClick={() => gradeFlashcard(grade)}
+                  style={{
+                    padding: '0.5rem 0.2rem',
+                    borderRadius: '10px',
+                    border: `1px solid ${grade === 'good' ? c.accent : c.border}`,
+                    backgroundColor: grade === 'good' ? `${c.accent}22` : 'transparent',
+                    color: c.text,
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  {gradeLabels[grade]}
+                </button>
+              ))}
+            </div>
+            <p aria-live="polite" style={{ margin: '0.5rem 0 0', fontSize: '0.72rem', color: c.subtext }}>
+              {reviewNote ? `${reviewNote} · ` : ''}Reviewed this session: {reviewedCount} · Scheduled due today: {countDueToday(questionsInDeck(deck), srsStore)}
+            </p>
           </div>
         </div>
       )}

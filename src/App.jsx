@@ -21,6 +21,8 @@ import { RecentUploads, UploadsPicker, saveUpload, uploadToAttachment } from './
 import { learnFromMessage } from './memory.jsx'
 import { GyroHero, LaunchSplash, SignInOverlay } from './motion.jsx'
 import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.jsx'
+import { TourOverlay } from './onboarding.jsx'
+import { hasSeenTour, shouldAutoShowTour } from './onboarding.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -28,7 +30,7 @@ const AboutScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: 
 
 const SPLASH_MS = 2600
 
-function Dashboard({ session }) {
+function Dashboard({ session, splashDone = true }) {
   const [view, setView] = useState('main')
   const [themePreference, setThemePreference] = useState(() => localStorage.getItem('radius-theme') || 'dark')
   // Tracks the OS-level color scheme live, so switching device theme while
@@ -93,7 +95,10 @@ function Dashboard({ session }) {
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const [longPressMenu, setLongPressMenu] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [showNicknamePrompt, setShowNicknamePrompt] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
+  const tourAutoTriggeredRef = useRef(false)
   const [enterToSend, setEnterToSend] = useState(() => localStorage.getItem('radius-enter-to-send') === 'true')
   const [streaming, setStreaming] = useState(false)
   const [retryPayload, setRetryPayload] = useState(null)
@@ -140,6 +145,7 @@ function Dashboard({ session }) {
     onCopy: (...a) => handlersRef.current.copy(...a),
     onShare: (...a) => handlersRef.current.share(...a),
     onExportPdf: (...a) => handlersRef.current.pdf(...a),
+    onExportMarkdown: (...a) => handlersRef.current.md(...a),
     onExportWord: (...a) => handlersRef.current.word(...a),
     onExportPptx: (...a) => handlersRef.current.pptx(...a),
     onFeedback: (...a) => handlersRef.current.feedback(...a),
@@ -151,6 +157,7 @@ function Dashboard({ session }) {
     copy: handleCopyText,
     share: handleShareText,
     pdf: handleExportPdf,
+    md: handleExportMarkdownMessage,
     word: handleExportWord,
     pptx: handleExportPptx,
     feedback: handleSetFeedback,
@@ -358,6 +365,63 @@ function Dashboard({ session }) {
     }
   }
 
+  async function handleExportMarkdownMessage(text) {
+    try {
+      const { exportChatMarkdown, titleFrom } = await import('./exportDocs.js')
+      const res = exportChatMarkdown([{ role: 'assistant', content: text }], { title: titleFrom(text) })
+      if (res) showToast('Reply saved as Markdown (.md)')
+      else showToast('Nothing to export yet.')
+    } catch (e) {
+      showToast('Could not save the Markdown file. Please try again.')
+    }
+  }
+
+  const currentChatExportTitle = () =>
+    conversations.find((cv) => cv.id === activeConversationId)?.title || lastQuestionText() || 'RADIUS chat'
+
+  async function handleExportChatMarkdown() {
+    try {
+      const { exportChatMarkdown } = await import('./exportDocs.js')
+      const res = exportChatMarkdown(messages, { title: currentChatExportTitle() })
+      showToast(res ? 'Chat saved as Markdown (.md)' : 'This chat has no messages to export yet.')
+    } catch (e) {
+      showToast('Could not export this chat as Markdown. Please try again.')
+    }
+  }
+
+  async function handleExportChatPdf() {
+    try {
+      showToast('Preparing PDF for this chat...')
+      const { exportChatPdf } = await import('./exportDocs.js')
+      const ok = await exportChatPdf(messages, { title: currentChatExportTitle(), accentColor })
+      showToast(ok ? 'Choose "Save as PDF" in the print dialog.' : 'This chat has no messages to export yet.')
+    } catch (e) {
+      setError('Could not create the PDF for this chat. Try Share instead.')
+    }
+  }
+
+  function handleReplayTour() {
+    setView('main')
+    setTourOpen(true)
+  }
+
+  // First-run guided tour of all 16 tools: opens once profile loading has settled,
+  // splash screen is gone and no lock or nickname prompt is on screen.
+  useEffect(() => {
+    if (tourOpen || tourAutoTriggeredRef.current) return
+    if (!shouldAutoShowTour({
+      hasSession: !!session?.user,
+      seen: hasSeenTour(),
+      profileLoaded,
+      nicknamePromptOpen: showNicknamePrompt,
+      view,
+      splashDone,
+      lockOpen,
+    })) return
+    tourAutoTriggeredRef.current = true
+    setTourOpen(true)
+  }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, lockOpen, session])
+
   // Counts this user's messages from the last hour. Each one is a request to
   // the backend, so this matches the hourly limit closely without needing
   // any new database function.
@@ -479,6 +543,8 @@ function Dashboard({ session }) {
       }
     } catch (e) {
       // ignore — see comment above
+    } finally {
+      setProfileLoaded(true)
     }
   }
 
@@ -1753,6 +1819,7 @@ function Dashboard({ session }) {
         setEnterToSend={setEnterToSend}
         onDeleteAccount={handleDeleteAccount}
         onBack={() => setView('main')}
+        onReplayTour={handleReplayTour}
       />
       </Suspense>
     )
@@ -1774,6 +1841,8 @@ function Dashboard({ session }) {
         onRenameConversation={handleRenameConversation}
         onDeleteConversation={handleDeleteConversation}
         onTogglePin={handleTogglePin}
+        onExportChatMarkdown={handleExportChatMarkdown}
+        onExportChatPdf={handleExportChatPdf}
         theme={theme}
         accentColor={accentColor}
         session={session}
@@ -1806,6 +1875,15 @@ function Dashboard({ session }) {
           accentColor={accentColor}
           onSave={handleSaveNickname}
           onSkip={() => setShowNicknamePrompt(false)}
+        />
+      )}
+
+      {tourOpen && (
+        <TourOverlay
+          open={tourOpen}
+          onClose={() => setTourOpen(false)}
+          theme={theme}
+          accentColor={accentColor}
         />
       )}
 
@@ -2303,7 +2381,7 @@ function App() {
     if (passwordRecovery) {
       screen = <ResetPasswordScreen onDone={() => setPasswordRecovery(false)} />
     } else if (session) {
-      screen = <Dashboard session={session} />
+      screen = <Dashboard session={session} splashDone={splashDone} />
     } else if (showLanding) {
       screen = (
         <LandingScreen

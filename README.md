@@ -13,6 +13,11 @@ RADIUS is an AI-powered assignment assistant that helps students break down, und
 - **Image upload & camera capture** — snap a photo of a handwritten or printed problem and RADIUS reads and solves it
 - **Google OAuth & email/password login** — powered by Supabase Auth
 - **Dark and light themes**
+- **Export replies and whole chats** — single replies export as PDF, Markdown (`.md`), Word or PowerPoint; whole chats export as clean Markdown or printable PDF from the sidebar
+- **Guided tour of all 16 tools** — opens on first run (after splash and nickname prompt) and can be replayed anytime from Settings → Replay tour
+- **Usage analytics (Settings)** — reads your own `request_logs` via Supabase RLS (`7` / `30` day windows) showing status counts, per-tool usage, latency and provider breakdowns; null-provider failures/rate limits/locks are reported separately rather than blamed on models, with a friendly fallback if the table/policy isn't set up
+- **Flashcard spaced repetition** — Study Pack and Revision flashcards support Again / Hard / Good / Easy SM-2 review schedules saved locally in the browser
+- **Cross-chat search snippets** — sidebar search finds message text and shows clean snippets with hidden metadata stripped
 
 ## Tech Stack
 
@@ -76,9 +81,9 @@ Set these in **Vercel → Settings → Environment Variables** (or in a local `.
 | `CRON_SECRET` | Required for daily reminder cron | Server (secret) | Bearer token Vercel Cron must send to `/api/cron-reminders`. Compared with `crypto.timingSafeEqual`. Endpoint refuses to run if unset. |
 | `CONT_SECRET` | Recommended (for very long answers) | Server (secret) | **Dedicated HMAC key only** for signing multi-part ("continuation") answer tokens (15-minute expiry). Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. **Never falls back to `SUPABASE_SERVICE_ROLE_KEY` or `GEMINI_API_KEY`.** If unset, cut-off long answers are still delivered as partial text rather than auto-continued. |
 | `VITE_SENTRY_DSN` | Optional (error monitoring) | Browser (public DSN) | Your own Sentry project DSN (`VITE_` so it's browser-visible; Sentry DSNs are public client keys, not secret). When set, `src/sentry.js` lazily imports `@sentry/react`, initialises with `sendDefaultPii: false` and `tracesSampleRate: 0`, and `ErrorBoundary` reports render crashes via `captureException`. **When unset, `@sentry/react` is never loaded and nothing is sent anywhere.** Never commit someone else's or a sample DSN. CSP `connect-src` already permits `https://*.ingest.sentry.io` and `https://*.ingest.us.sentry.io`. |
-| `VITE_UNLOCK_X_USER_ID` | Optional override | Browser | Numeric X user ID for the "REQUEST FOR UNLOCK CODE" DM button. Defaults live in `src/unlockConfig.js`; if an empty/unset ID is used by code the link opens the X profile (`VITE_UNLOCK_X_HANDLE`). |
-| `VITE_UNLOCK_X_HANDLE` | Optional override | Browser | X handle used for profile links when no `xUserId` is set (default `RadiusMO`). |
-| `VITE_UNLOCK_WHATSAPP_NUMBER` | Optional override | Browser | WhatsApp number (digits only, with country code) for the WhatsApp unlock link. Defaults in `src/unlockConfig.js`. |
+| `VITE_X_USER_ID` | Optional override | Browser | Numeric X user ID for the "REQUEST FOR UNLOCK CODE" DM button (default `1817816481905680385`). If code receives an empty `xUserId`, the link opens the X profile (`X_HANDLE`). `VITE_UNLOCK_X_USER_ID` is accepted as a fallback. |
+| `VITE_X_HANDLE` | Optional override | Browser | X handle used for profile links when `xUserId` is absent (default `RadiusMO`). `VITE_UNLOCK_X_HANDLE` is accepted as a fallback. |
+| `VITE_WHATSAPP_NUMBER` | Optional override | Browser | WhatsApp number (digits only, with country code) for the WhatsApp unlock link (default `2347013892555`). `VITE_UNLOCK_WHATSAPP_NUMBER` is accepted as a fallback. |
 | `DEBUG_ERRORS` | Optional (`'true'`/`'false'`) | Server | When `'true'`, appends provider failure codes/which provider served the reply to error messages/replies. Keep `false` (default) in production. |
 | `HISTORY_CHARS` | Optional | Server | Max characters of full chat history sent to the model (minimum `20000`, default `30000`). Older middle turns are summarised in code. |
 | `GEMINI_MODELS_ORDER` | Optional | Server | Comma-separated Gemini model order (default `gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash-lite` in `generate.js`). |

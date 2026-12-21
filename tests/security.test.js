@@ -4,6 +4,7 @@ import { safeSecretEqual, isCronAuthorized } from '../api/cron-reminders.js'
 import { signContinuation, verifyContinuation } from '../api/_auth.js'
 import { buildUnlockConfig, requestCodeUrlFor, requestCodeWhatsappUrlFor } from '../src/unlockConfig.js'
 import { X_USER_ID, requestCodeUrl, requestCodeWhatsappUrl } from '../src/constants.js'
+import * as constantsModule from '../src/constants.js'
 import * as unlockConfigModule from '../src/unlockConfig.js'
 import vercelConfig from '../vercel.json'
 
@@ -45,11 +46,36 @@ test('unlock links keep their exported signatures and accept env overrides', () 
   assert.ok(requestCodeUrl('a@b.com').startsWith('https://x.com/messages/compose?recipient_id='))
   assert.ok(requestCodeWhatsappUrl('a@b.com').startsWith('https://wa.me/2347013892555?text='))
 
-  const custom = buildUnlockConfig({ VITE_UNLOCK_X_USER_ID: '', VITE_UNLOCK_WHATSAPP_NUMBER: '+234 800 111 2222' })
-  assert.equal(custom.whatsappNumber, '2348001112222')
-  assert.ok(requestCodeWhatsappUrlFor(custom, 'x@y.ng').startsWith('https://wa.me/2348001112222?'))
+  const def = buildUnlockConfig({})
+  assert.equal(constantsModule.X_USER_ID, def.xUserId)
+  assert.equal(constantsModule.X_HANDLE, def.xHandle)
+  assert.equal(constantsModule.WHATSAPP_NUMBER, def.whatsappNumber)
+  assert.equal(def.xUserId, '1817816481905680385')
+  assert.equal(def.xHandle, 'RadiusMO')
+  assert.equal(def.whatsappNumber, '2347013892555')
+
+  const primary = buildUnlockConfig({
+    VITE_X_USER_ID: '999888777',
+    VITE_X_HANDLE: '@NewHandle',
+    VITE_WHATSAPP_NUMBER: '+234 800 999 8888',
+    VITE_UNLOCK_X_USER_ID: '111111',
+    VITE_UNLOCK_X_HANDLE: 'OldHandle',
+    VITE_UNLOCK_WHATSAPP_NUMBER: '2348000000000',
+  })
+  assert.deepEqual(primary, { xUserId: '999888777', xHandle: 'NewHandle', whatsappNumber: '2348009998888' })
+
+  // Legacy VITE_UNLOCK_* names still work as fallbacks when VITE_X_* are blank or absent.
+  const legacy = buildUnlockConfig({
+    VITE_X_HANDLE: '',
+    VITE_UNLOCK_X_USER_ID: '55555',
+    VITE_UNLOCK_X_HANDLE: 'LegacyHandle',
+    VITE_UNLOCK_WHATSAPP_NUMBER: '+234 800 111 2222',
+  })
+  assert.deepEqual(legacy, { xUserId: '55555', xHandle: 'LegacyHandle', whatsappNumber: '2348001112222' })
+
+  assert.ok(requestCodeWhatsappUrlFor(primary, 'x@y.ng').startsWith('https://wa.me/2348009998888?'))
   // With an empty X user ID override it falls back cleanly to the profile URL.
-  const noId = { ...custom, xUserId: '' }
+  const noId = { ...legacy, xUserId: '' }
   assert.equal(requestCodeUrlFor(noId, 'x@y.ng'), `https://x.com/${noId.xHandle}`)
 })
 
