@@ -29,14 +29,14 @@ RADIUS is an AI-powered assignment assistant that helps students break down, und
 
 ## Getting started (local development)
 
-Requirements: **Node.js 20 or newer** and npm (a committed `package-lock.json` is included, so use `npm ci` for clean reproducible installs).
+Requirements: **Node.js 24.x** (matching Vercel and `package.json` `engines`) and npm (a committed `package-lock.json` is included, so use `npm ci` for clean reproducible installs).
 
 ```bash
 npm ci
 npm run dev        # local Vite dev server (Vite proxies nothing by itself; /api runs on Vercel)
 ```
 
-Before pushing or opening a pull request, run all three locally (CI runs the exact same sequence on Node 20):
+Before pushing or opening a pull request, run all three locally (CI runs the exact same sequence on Node.js 24):
 
 ```bash
 npm run check      # verifies no empty source files and no broken/missing imports

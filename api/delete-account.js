@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient as createClient } from './_supabase.js'
 
 // Same JWT-verification pattern as generate.js - anon key only, just to
 // confirm who's calling. This client is NEVER used to actually delete

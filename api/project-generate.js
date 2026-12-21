@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient as createClient } from './_supabase.js'
 
 // Project mode without uploads: the student gives a topic and RADIUS writes
 // study notes for it, stored as a normal "ready" file of the project. Every

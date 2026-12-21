@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'crypto'
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient as createClient } from './_supabase.js'
 import { sendToSubscriptions } from './_push.js'
 
 // Constant-time string comparison so the endpoint cannot leak secret bytes
