@@ -6,7 +6,7 @@
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -1241,6 +1241,51 @@ function networkDiagram(spec, p) {
   return wrap(W, H, body)
 }
 
+// Draw country boundaries from the bundled, simplified Natural Earth dataset,
+// rather than asking the language model to invent geographic outlines.
+function countryMap(spec, p, outlines) {
+  const query = String(spec.country || spec.name || '').trim().toLowerCase()
+  if (!query) throw new Error('Country map needs a country name.')
+  if (!Array.isArray(outlines)) throw new Error('Map data is still loading.')
+  const country = outlines.find((c) => c.name.toLowerCase() === query || c.aliases.some((a) => a.toLowerCase() === query))
+  if (!country) throw new Error(`No outline is available for "${spec.country || spec.name}".`)
+  const all = country.rings.flat()
+  const minLon = Math.min(...all.map((q) => q[0]))
+  const maxLon = Math.max(...all.map((q) => q[0]))
+  const minLat = Math.min(...all.map((q) => q[1]))
+  const maxLat = Math.max(...all.map((q) => q[1]))
+  const W = 380
+  const H = 300
+  const pad = 34
+  const sx = (W - pad * 2) / Math.max(0.1, maxLon - minLon)
+  const sy = (H - 92) / Math.max(0.1, maxLat - minLat)
+  const scale = Math.min(sx, sy)
+  const pxW = (maxLon - minLon) * scale
+  const pxH = (maxLat - minLat) * scale
+  const ox = (W - pxW) / 2
+  const oy = 42 + (H - 92 - pxH) / 2
+  const project = ([lon, lat]) => [ox + (lon - minLon) * scale, oy + (maxLat - lat) * scale]
+  let body = ''
+  body += T(W / 2, 22, String(spec.title || `${country.name} — schematic map`), { size: 14, weight: 700, fill: p.text })
+  for (const ring of country.rings) {
+    if (ring.length < 4) continue
+    const points = ring.map(project).map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ')
+    body += `<polygon points="${points}" fill="${p.accent}" fill-opacity="0.18" stroke="${p.accent}" stroke-width="1.8" stroke-linejoin="round"/>`
+  }
+  const locations = Array.isArray(spec.locations) ? spec.locations.slice(0, 20) : []
+  for (const loc of locations) {
+    const lon = Number(loc?.lon)
+    const lat = Number(loc?.lat)
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) continue
+    const [x, y] = project([lon, lat])
+    const label = String(loc.label || loc.name || '').slice(0, 40)
+    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${p.text}" stroke="${p.bg}" stroke-width="2"/>`
+    if (label) body += T(x + 7, y - 7, label, { size: 11, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
+  }
+  body += T(W / 2, H - 12, 'Schematic map • Natural Earth 1:110m boundaries', { size: 10, fill: p.sub })
+  return wrap(W, H, body)
+}
+
 // ---------------------------------------------------------------------------
 // 11. Shear force and bending moment diagrams. The reactions, the shear force,
 //     the bending moment and the maximum moment are all calculated exactly here,
@@ -2270,7 +2315,7 @@ export function inferType(o) {
   return ''
 }
 
-export function renderDiagram(spec, p) {
+export function renderDiagram(spec, p, context = {}) {
   if (!spec || typeof spec !== 'object') throw new Error('Empty diagram.')
   switch (inferType(spec)) {
     case 'miller_plane':
@@ -2300,6 +2345,9 @@ export function renderDiagram(spec, p) {
     case 'concept_map':
     case 'block_diagram':
       return networkDiagram(spec, p)
+    case 'country_map':
+    case 'map':
+      return countryMap(spec, p, context.countryOutlines)
     case 'sfd':
       return sfd(spec, p)
     case 'stress_strain':
