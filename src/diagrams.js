@@ -6,7 +6,7 @@
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -1176,6 +1176,71 @@ function flow(spec, p) {
   return wrap(W, H, body)
 }
 
+// General labelled node-and-link diagram for concept maps, computer/network
+// architecture, data flow, and study relationships. Coordinates are normalized
+// to 0..100; absent coordinates are laid out automatically in a stable grid.
+function networkDiagram(spec, p) {
+  const raw = Array.isArray(spec.nodes) ? spec.nodes.slice(0, 24) : []
+  if (raw.length < 2) throw new Error('A network or concept map needs at least 2 nodes.')
+  const W = 380
+  const H = 300
+  const margin = 46
+  const nodes = raw.map((n, i) => {
+    const o = typeof n === 'string' ? { label: n } : n || {}
+    const col = i % 4
+    const row = Math.floor(i / 4)
+    const x = Number.isFinite(Number(o.x)) ? clamp(Number(o.x), 0, 100) : 12 + col * 25
+    const y = Number.isFinite(Number(o.y)) ? clamp(Number(o.y), 0, 100) : (raw.length <= 4 ? 50 : 18 + row * 30)
+    return {
+      id: o.id !== undefined ? String(o.id) : String(i + 1),
+      label: String(o.label ?? o.text ?? `Node ${i + 1}`).slice(0, 100),
+      kind: String(o.kind || 'process').toLowerCase(),
+      x: margin + (x / 100) * (W - margin * 2),
+      y: 48 + (y / 100) * (H - 82),
+    }
+  })
+  const find = (ref) => {
+    const byId = nodes.findIndex((n) => n.id === String(ref))
+    if (byId >= 0) return byId
+    const ix = Number(ref)
+    return Number.isInteger(ix) && ix >= 1 && ix <= nodes.length ? ix - 1 : -1
+  }
+  const edges = (Array.isArray(spec.edges) ? spec.edges : []).slice(0, 40)
+    .map((e) => ({ a: find(e?.from), b: find(e?.to), label: String(e?.label || '').slice(0, 24), directed: e?.directed !== false }))
+    .filter((e) => e.a >= 0 && e.b >= 0 && e.a !== e.b)
+  const colors = [p.accent, '#4aa3ff', '#e5645b', '#e8a33d', '#a678f5']
+  const shape = (n) => /database|storage|data/.test(n.kind) ? 'database' : /decision|diamond/.test(n.kind) ? 'diamond' : /start|end|terminal/.test(n.kind) ? 'round' : 'box'
+  let body = ''
+  if (spec.title) body += T(W / 2, 20, String(spec.title).slice(0, 80), { size: 14, weight: 700, fill: p.text })
+  edges.forEach((e) => {
+    const a = nodes[e.a]
+    const b = nodes[e.b]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const d = Math.hypot(dx, dy) || 1
+    const ux = dx / d
+    const uy = dy / d
+    const sx = a.x + ux * 42
+    const sy = a.y + uy * 20
+    const ex = b.x - ux * 44
+    const ey = b.y - uy * 22
+    body += e.directed ? arrow(sx, sy, ex, ey, p.sub, 1.5, 7) : line(sx, sy, ex, ey, p.sub, 1.5)
+    if (e.label) body += T((sx + ex) / 2, (sy + ey) / 2 - 5, e.label, { size: 10.5, fill: p.sub, halo: p.bg })
+  })
+  nodes.forEach((n, i) => {
+    const labelLines = wrapWords(n.label, 16).slice(0, 3)
+    const w = 84
+    const h = Math.max(38, labelLines.length * 14 + 16)
+    const fill = colors[i % colors.length]
+    const k = shape(n)
+    if (k === 'diamond') body += `<polygon points="${n.x},${n.y - h / 2} ${n.x + w / 2},${n.y} ${n.x},${n.y + h / 2} ${n.x - w / 2},${n.y}" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
+    else if (k === 'database') body += `<path d="M${n.x - w / 2} ${n.y - h / 2 + 6}a${w / 2} 6 0 1 0 ${w} 0v${h - 12}a${w / 2} 6 0 1 1 -${w} 0z" fill="${p.bg}" stroke="${fill}" stroke-width="2"/><ellipse cx="${n.x}" cy="${n.y - h / 2 + 6}" rx="${w / 2}" ry="6" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
+    else body += `<rect x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="${k === 'round' ? h / 2 : 8}" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
+    labelLines.forEach((txt, j) => { body += T(n.x, n.y - ((labelLines.length - 1) * 14) / 2 + j * 14 + 4, txt, { size: 10.5, weight: 600, fill: p.text }) })
+  })
+  return wrap(W, H, body)
+}
+
 // ---------------------------------------------------------------------------
 // 11. Shear force and bending moment diagrams. The reactions, the shear force,
 //     the bending moment and the maximum moment are all calculated exactly here,
@@ -2231,6 +2296,10 @@ export function renderDiagram(spec, p) {
       return sketch(spec, p)
     case 'flow':
       return flow(spec, p)
+    case 'network':
+    case 'concept_map':
+    case 'block_diagram':
+      return networkDiagram(spec, p)
     case 'sfd':
       return sfd(spec, p)
     case 'stress_strain':
