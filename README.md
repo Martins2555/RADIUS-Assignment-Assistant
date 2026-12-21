@@ -50,7 +50,8 @@ CI lives in `.github/workflows/ci.yml` (`npm ci` → `npm run check` → `npm te
 
 - `api/generate.js` — Main Vercel serverless function (Gemini primary + Groq/Mistral/Cerebras/OpenRouter fallback chain, Tavily web search, NDJSON streaming)
 - `api/` — Other Vercel functions (`title.js`, `memory.js`, `project-extract.js`, `project-generate.js`, `delete-account.js`, `cron-reminders.js`) and shared `_*.js` helpers
-- `src/App.jsx` — Main application shell (auth state, dashboard/chat, settings routing)
+- `src/App.jsx` — Main application shell (`App` auth/session state and `Dashboard` hooks, handlers and view routing)
+- `src/chatScreen.jsx` — Presentational chat screen pieces (`ChatScreen`, `ChatComposer`, `ProjectOverlays`) rendered by `Dashboard` with the exact original DOM, classes and refs
 - `src/ErrorBoundary.jsx` — Root crash boundary with a friendly "Something went wrong — Reload" screen
 - `src/supabaseClient.js` — Supabase browser client setup
 - `src/index.css` — Global styles
