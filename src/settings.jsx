@@ -11,6 +11,7 @@ import {
 import { btnPrimary, styles } from './styles.js'
 import { urlBase64ToUint8Array } from './helpers.js'
 import { askConfirm, showNotice } from './dialogs.jsx'
+import { useModalDialog } from './a11y.js'
 import { GlassSelect } from './glassSelect.jsx'
 
 // Filled in at build time (see vite.config.js): when this version of RADIUS was built.
@@ -534,14 +535,21 @@ const STATUS_CARD_LABELS = {
   other: 'Other',
 }
 
+// Mirrors MemoryCard: on the main Settings list it is just a compact, tappable
+// card ("See more details ›") that never loads request_logs on its own. Tapping it
+// (or pressing Enter/Space) opens the same kind of focus-trapped modal dialog with
+// the 7 / 30 day buttons and the full breakdown inside.
 export function UsageCard({ c, session }) {
+  const [open, setOpen] = useState(false)
   const [days, setDays] = useState(DEFAULT_USAGE_DAYS)
   const [reloadKey, setReloadKey] = useState(0)
-  const [status, setStatus] = useState('loading')
+  const [status, setStatus] = useState('idle')
   const [summary, setSummary] = useState(null)
   const [truncated, setTruncated] = useState(false)
+  const dialogRef = useModalDialog(open, () => setOpen(false), {})
 
   useEffect(() => {
+    if (!open) return undefined
     let cancelled = false
     async function load() {
       if (!session?.user?.id) {
@@ -580,7 +588,7 @@ export function UsageCard({ c, session }) {
     }
     load()
     return () => { cancelled = true }
-  }, [days, reloadKey, session?.user?.id])
+  }, [open, days, reloadKey, session?.user?.id])
 
   const smallBtn = (active) => ({
     ...styles.chipBtn,
@@ -591,129 +599,184 @@ export function UsageCard({ c, session }) {
     backgroundColor: active ? c.accent : 'transparent',
     backgroundImage: active ? c.accentGrad : 'none',
   })
+  const small = { ...styles.chipBtn, padding: '0.3rem 0.7rem', fontSize: '0.74rem', borderColor: c.border, color: c.text, flexShrink: 0 }
 
   return (
-    <SettingsCard c={c}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.8rem', flexWrap: 'wrap' }}>
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-haspopup="dialog"
+        aria-label="Open usage analytics"
+        onClick={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setOpen(true)
+          }
+        }}
+        style={{ backgroundColor: 'var(--glass)', border: '1px solid var(--glass-border)', borderRadius: '20px', padding: '1.2rem', marginBottom: '1rem', cursor: 'pointer' }}
+      >
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: 0 }}>USAGE ANALYTICS</p>
-        <div style={{ display: 'flex', gap: '0.35rem' }} role="group" aria-label="Usage time window">
-          {USAGE_DAY_OPTIONS.map((d) => (
-            <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} style={smallBtn(days === d)}>
-              {d} days
-            </button>
-          ))}
+        <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+          How your questions, tools and replies have been doing over the last few weeks.
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.7rem', fontSize: '0.85rem', fontWeight: 600, color: c.text }}>
+          <span>See more details</span>
+          <span style={{ color: c.subtext, fontSize: '1.3rem', lineHeight: 1 }}>{'›'}</span>
         </div>
       </div>
 
-      {status === 'loading' && (
-        <p role="status" style={{ margin: 0, fontSize: '0.84rem', color: c.subtext }}>Loading your usage stats...</p>
-      )}
-
-      {status === 'unavailable' && (
-        <div>
-          <p role="status" style={{ margin: '0 0 0.75rem', fontSize: '0.84rem', color: c.subtext, lineHeight: 1.5 }}>
-            Usage logging is not set up on this server yet (the request_logs table or its read policy may not be available). Your chats and study tools still work normally.
-          </p>
-          <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={{ ...smallBtn(false), color: c.text }}>Retry</button>
-        </div>
-      )}
-
-      {status === 'error' && (
-        <div>
-          <p role="alert" style={{ margin: '0 0 0.75rem', fontSize: '0.84rem', color: c.text, lineHeight: 1.5 }}>
-            Could not load your usage stats right now. Check your connection and tap Retry.
-          </p>
-          <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={{ ...smallBtn(false), color: c.text }}>Retry</button>
-        </div>
-      )}
-
-      {status === 'ready' && summary && summary.total === 0 && (
-        <p style={{ margin: 0, fontSize: '0.84rem', color: c.subtext, lineHeight: 1.5 }}>
-          No requests were recorded in the last {days} days yet. Once you send assignment questions, their counts and outcomes will show up here.
-        </p>
-      )}
-
-      {status === 'ready' && summary && summary.total > 0 && (
-        <div>
-          <div style={{ display: 'flex', gap: '0.7rem', marginBottom: '0.8rem' }}>
-            <div style={{ flex: 1, padding: '0.7rem', borderRadius: '12px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
-              <p style={{ margin: 0, fontSize: '0.72rem', color: c.subtext }}>Total requests</p>
-              <p style={{ margin: '0.2rem 0 0', fontSize: '1.4rem', fontWeight: 800, color: c.text }}>{summary.total}</p>
+      {open && (
+        <div
+          onClick={() => setOpen(false)}
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.2rem' }}
+        >
+          <div
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Usage analytics"
+            onClick={(e) => e.stopPropagation()}
+            style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.2rem', maxWidth: '420px', width: '100%', maxHeight: '82vh', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', color: c.text }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexShrink: 0 }}>
+              <p style={{ fontSize: '1.05rem', fontWeight: 'bold', margin: 0 }}>Usage analytics</p>
+              <button type="button" aria-label="Close usage analytics" style={small} onClick={() => setOpen(false)}>{'✕'}</button>
             </div>
-            <div style={{ flex: 1, padding: '0.7rem', borderRadius: '12px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
-              <p style={{ margin: '0', fontSize: '0.72rem', color: c.subtext }}>Fully OK replies</p>
-              <p style={{ margin: '0.2rem 0 0', fontSize: '1.4rem', fontWeight: 800, color: c.accent }}>{summary.successPercent}%</p>
-              <p style={{ margin: 0, fontSize: '0.7rem', color: c.subtext }}>({summary.statusCounts.ok} of {summary.total})</p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap', flexShrink: 0 }}>
+              <div style={{ display: 'flex', gap: '0.35rem' }} role="group" aria-label="Usage time window">
+                {USAGE_DAY_OPTIONS.map((d) => (
+                  <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} style={smallBtn(days === d)}>
+                    {d} days
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={small}>Refresh</button>
             </div>
-          </div>
-
-          <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>OUTCOMES</p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.4rem', marginBottom: '0.9rem' }}>
-            {Object.keys(STATUS_CARD_LABELS).map((k) => (
-              <div key={k} style={{ padding: '0.45rem 0.5rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
-                <p style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: c.text }}>{summary.statusCounts[k]}</p>
-                <p title={STATUS_LABELS[k]} style={{ margin: 0, fontSize: '0.68rem', color: c.subtext, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{STATUS_CARD_LABELS[k]}</p>
-              </div>
-            ))}
-          </div>
-
-          {summary.latency.ok && (
-            <p style={{ margin: '0 0 0.9rem', fontSize: '0.8rem', color: c.text }}>
-              Median OK reply time: <strong>{formatDurationMs(summary.latency.ok.median)}</strong>{' '}
-              <span style={{ color: c.subtext, fontSize: '0.74rem' }}>(over {summary.latency.ok.count} timed OK reply{summary.latency.ok.count === 1 ? '' : 'ies'})</span>
+            <p style={{ color: c.subtext, fontSize: '0.75rem', lineHeight: 1.5, margin: '0.55rem 0 0.85rem', flexShrink: 0 }}>
+              Uses only counts and short labels — never what you typed or the answers themselves.
             </p>
-          )}
 
-          <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>PER TOOL</p>
-          <div style={{ marginBottom: '0.9rem' }}>
-            {summary.tools.map((t) => (
-              <div key={t.key} style={{ marginBottom: '0.45rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: c.text, marginBottom: '0.2rem' }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.label}</span>
-                  <span style={{ color: c.subtext, flexShrink: 0 }}>{t.count} ({t.sharePercent}%)</span>
+            <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', minHeight: 0 }}>
+              {status === 'loading' && (
+                <p role="status" style={{ margin: 0, fontSize: '0.84rem', color: c.subtext }}>Loading your usage stats...</p>
+              )}
+
+              {status === 'unavailable' && (
+                <div>
+                  <p role="status" style={{ margin: 0, fontSize: '0.84rem', color: c.subtext, lineHeight: 1.5 }}>
+                    Usage logging is not set up on this server yet (the request_logs table or its read policy may not be available). Your chats and study tools still work normally.
+                  </p>
                 </div>
-                <div style={{ height: '5px', borderRadius: '3px', backgroundColor: c.bg, overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${Math.min(100, t.sharePercent)}%`, backgroundColor: c.accent, borderRadius: '3px' }} />
-                </div>
-              </div>
-            ))}
-          </div>
+              )}
 
-          {summary.actionKinds.length > 0 && (
-            <p style={{ margin: '0 0 0.9rem', fontSize: '0.78rem', color: c.subtext, lineHeight: 1.6 }}>
-              <strong style={{ color: c.text }}>Quick actions used: </strong>
-              {summary.actionKinds.map((a) => `${ACTION_KIND_LABELS[a.kind] || a.kind}: ${a.count}`).join(' · ')}
-            </p>
-          )}
-
-          <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>BY PROVIDER</p>
-          {summary.providers.rows.length === 0 ? (
-            <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: c.subtext }}>No AI provider was reached in this window.</p>
-          ) : (
-            <div style={{ marginBottom: '0.5rem' }}>
-              {summary.providers.rows.map((p) => (
-                <p key={p.key} style={{ margin: '0 0 0.35rem', fontSize: '0.82rem', color: c.text }}>
-                  {p.label}: <strong>{p.count}</strong>{' '}
-                  <span style={{ color: c.subtext, fontSize: '0.75rem' }}>({p.sharePercent}% of provider-recorded · {p.okPercent}% fully OK)</span>
+              {status === 'error' && (
+                <p role="alert" style={{ margin: 0, fontSize: '0.84rem', color: c.text, lineHeight: 1.5 }}>
+                  Could not load your usage stats right now. Check your connection and tap Retry.
                 </p>
-              ))}
+              )}
+
+              {status !== 'loading' && (status === 'unavailable' || status === 'error') && (
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((k) => k + 1)}
+                  style={{ ...smallBtn(false), marginTop: '0.75rem' }}
+                >
+                  Retry
+                </button>
+              )}
+
+              {status === 'ready' && summary && summary.total === 0 && (
+                <p style={{ margin: 0, fontSize: '0.84rem', color: c.subtext, lineHeight: 1.5 }}>
+                  No requests were recorded in the last {days} days yet. Once you send assignment questions, their counts and outcomes will show up here.
+                </p>
+              )}
+
+              {status === 'ready' && summary && summary.total > 0 && (
+                <div>
+                  <div style={{ display: 'flex', gap: '0.7rem', marginBottom: '0.8rem' }}>
+                    <div style={{ flex: 1, padding: '0.7rem', borderRadius: '12px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
+                      <p style={{ margin: 0, fontSize: '0.72rem', color: c.subtext }}>Total requests</p>
+                      <p style={{ margin: '0.2rem 0 0', fontSize: '1.4rem', fontWeight: 800, color: c.text }}>{summary.total}</p>
+                    </div>
+                    <div style={{ flex: 1, padding: '0.7rem', borderRadius: '12px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
+                      <p style={{ margin: '0', fontSize: '0.72rem', color: c.subtext }}>Fully OK replies</p>
+                      <p style={{ margin: '0.2rem 0 0', fontSize: '1.4rem', fontWeight: 800, color: c.accent }}>{summary.successPercent}%</p>
+                      <p style={{ margin: 0, fontSize: '0.7rem', color: c.subtext }}>({summary.statusCounts.ok} of {summary.total})</p>
+                    </div>
+                  </div>
+
+                  <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>OUTCOMES</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.4rem', marginBottom: '0.9rem' }}>
+                    {Object.keys(STATUS_CARD_LABELS).map((k) => (
+                      <div key={k} style={{ padding: '0.45rem 0.5rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg }}>
+                        <p style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: c.text }}>{summary.statusCounts[k]}</p>
+                        <p title={STATUS_LABELS[k]} style={{ margin: 0, fontSize: '0.68rem', color: c.subtext, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{STATUS_CARD_LABELS[k]}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {summary.latency.ok && (
+                    <p style={{ margin: '0 0 0.9rem', fontSize: '0.8rem', color: c.text }}>
+                      Median OK reply time: <strong>{formatDurationMs(summary.latency.ok.median)}</strong>{' '}
+                      <span style={{ color: c.subtext, fontSize: '0.74rem' }}>(over {summary.latency.ok.count} timed OK {summary.latency.ok.count === 1 ? 'reply' : 'replies'})</span>
+                    </p>
+                  )}
+
+                  <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>PER TOOL</p>
+                  <div style={{ marginBottom: '0.9rem' }}>
+                    {summary.tools.map((t) => (
+                      <div key={t.key} style={{ marginBottom: '0.45rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: c.text, marginBottom: '0.2rem' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.label}</span>
+                          <span style={{ color: c.subtext, flexShrink: 0 }}>{t.count} ({t.sharePercent}%)</span>
+                        </div>
+                        <div style={{ height: '5px', borderRadius: '3px', backgroundColor: c.bg, overflow: 'hidden' }}>
+                          <div style={{ height: '100%', width: `${Math.min(100, t.sharePercent)}%`, backgroundColor: c.accent, borderRadius: '3px' }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {summary.actionKinds.length > 0 && (
+                    <p style={{ margin: '0 0 0.9rem', fontSize: '0.78rem', color: c.subtext, lineHeight: 1.6 }}>
+                      <strong style={{ color: c.text }}>Quick actions used: </strong>
+                      {summary.actionKinds.map((a) => `${ACTION_KIND_LABELS[a.kind] || a.kind}: ${a.count}`).join(' · ')}
+                    </p>
+                  )}
+
+                  <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: c.subtext }}>BY PROVIDER</p>
+                  {summary.providers.rows.length === 0 ? (
+                    <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: c.subtext }}>No AI provider was reached in this window.</p>
+                  ) : (
+                    <div style={{ marginBottom: '0.5rem' }}>
+                      {summary.providers.rows.map((p) => (
+                        <p key={p.key} style={{ margin: '0 0 0.35rem', fontSize: '0.82rem', color: c.text }}>
+                          {p.label}: <strong>{p.count}</strong>{' '}
+                          <span style={{ color: c.subtext, fontSize: '0.75rem' }}>({p.sharePercent}% of provider-recorded · {p.okPercent}% fully OK)</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {summary.providers.unattributedTotal > 0 && (
+                    <p style={{ margin: '0 0 0.5rem', padding: '0.55rem 0.7rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg, fontSize: '0.76rem', color: c.subtext, lineHeight: 1.5 }}>
+                      No provider recorded: <strong style={{ color: c.text }}>{summary.providers.unattributedTotal}</strong> request(s).
+                      Requests that failed before a model ran, hit the hourly rate limit ({summary.statusCounts.rate_limited}), or hit the free daily limit ({summary.statusCounts.locked}) are logged with no provider, so they are never counted against any AI model above.
+                    </p>
+                  )}
+
+                  {truncated && (
+                    <p style={{ margin: 0, fontSize: '0.72rem', color: c.subtext }}>Showing the latest {USAGE_LIMIT} requests in this window.</p>
+                  )}
+                </div>
+              )}
             </div>
-          )}
-          {summary.providers.unattributedTotal > 0 && (
-            <p style={{ margin: '0 0 0.5rem', padding: '0.55rem 0.7rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg, fontSize: '0.76rem', color: c.subtext, lineHeight: 1.5 }}>
-              No provider recorded: <strong style={{ color: c.text }}>{summary.providers.unattributedTotal}</strong> request(s).
-              Requests that failed before a model ran, hit the hourly rate limit ({summary.statusCounts.rate_limited}), or hit the free daily limit ({summary.statusCounts.locked}) are logged with no provider, so they are never counted against any AI model above.
-            </p>
-          )}
-
-          {truncated && (
-            <p style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', color: c.subtext }}>Showing the latest {USAGE_LIMIT} requests in this window.</p>
-          )}
-
-          <button type="button" onClick={() => setReloadKey((k) => k + 1)} style={{ ...smallBtn(false), color: c.text }}>Refresh</button>
+          </div>
         </div>
       )}
-    </SettingsCard>
+    </>
   )
 }
 
