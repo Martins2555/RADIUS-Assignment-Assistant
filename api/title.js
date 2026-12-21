@@ -113,16 +113,14 @@ export default async function handler(req, res) {
     const quick = quickTitle(text)
     if (quick) return res.status(200).json({ title: quick })
     const prompt = userPart(text, { tool: String(body.tool || ''), mode: String(body.mode || ''), subject: String(body.subject || '').slice(0, 60) })
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), 7000)
-    let title = ''
-    try {
-      title = cleanTitle(await viaGemini(prompt, ac.signal).catch(() => ''))
-      if (!titleIsTrustworthy(title, text)) title = cleanTitle(await viaGroq(prompt, ac.signal).catch(() => ''))
-      if (!titleIsTrustworthy(title, text)) title = '' // the app keeps its own quick name
-    } finally {
-      clearTimeout(timer)
+    // Bound each attempt independently so a timeout from Gemini does not also
+    // abort the Groq fallback. Keep the combined worst case within the function's
+    // normal response budget.
+    let title = cleanTitle(await viaGemini(prompt, AbortSignal.timeout(3000)).catch(() => ''))
+    if (!titleIsTrustworthy(title, text)) {
+      title = cleanTitle(await viaGroq(prompt, AbortSignal.timeout(3000)).catch(() => ''))
     }
+    if (!titleIsTrustworthy(title, text)) title = '' // the app keeps its own quick name
     return res.status(200).json({ title })
   } catch (e) {
     return res.status(200).json({ title: '' })

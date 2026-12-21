@@ -275,7 +275,7 @@ function GraphView({ spec, c, print }) {
 }
 
 // Reads and draws one block. partial: also repair a block that was cut off.
-function build(kind, source, pal, partial) {
+function build(kind, source, pal, partial, countryOutlines) {
   if (kind === 'svg') {
     try { return { svg: prepareFreeSvg(source, pal), free: true } } catch (e) { return { err: e.message || 'error' } }
   }
@@ -286,7 +286,7 @@ function build(kind, source, pal, partial) {
       renderGraph(spec, pal) // throws when there is nothing to plot
       return { graph: spec }
     }
-    return { diagram: renderDiagram(spec, pal), spec }
+    return { diagram: renderDiagram(spec, pal, { countryOutlines }), spec }
   } catch (e) {
     return { err: e.message || 'error' }
   }
@@ -297,7 +297,17 @@ function build(kind, source, pal, partial) {
 // the reply is still arriving) a short "Drawing..." card, or nothing at all.
 export function DiagramBlock({ kind, source, c, print }) {
   const pal = useMemo(() => paletteFrom(c), [c.text, c.subtext, c.accent, c.surfaceAlt, c.border])
-  const parsed = useMemo(() => build(kind, source, pal, false), [kind, source, pal])
+  const [countryOutlines, setCountryOutlines] = useState(null)
+  const isCountryMap = useMemo(() => {
+    try { return ['country_map', 'map'].includes(inferType(normalizeSpec(parseLoose(source)))) } catch (e) { return false }
+  }, [source])
+  useEffect(() => {
+    if (!isCountryMap || countryOutlines) return undefined
+    let live = true
+    import('./countryOutlines.js').then((m) => { if (live) setCountryOutlines(m.default) }).catch(() => {})
+    return () => { live = false }
+  }, [isCountryMap, countryOutlines])
+  const parsed = useMemo(() => build(kind, source, pal, false, countryOutlines), [kind, source, pal, countryOutlines])
   const incomplete = !!parsed.err && looksIncomplete(kind, source)
 
   // A block that stays unfinished (old chats, replies that were cut off) is
@@ -309,16 +319,17 @@ export function DiagramBlock({ kind, source, c, print }) {
     const t = setTimeout(() => setSettled(true), 4000)
     return () => clearTimeout(t)
   }, [source, incomplete])
-  const healed = useMemo(() => (settled && parsed.err && kind !== 'svg' ? build(kind, source, pal, true) : null), [settled, parsed, kind, source, pal])
+  const healed = useMemo(() => (settled && parsed.err && kind !== 'svg' ? build(kind, source, pal, true, countryOutlines) : null), [settled, parsed, kind, source, pal, countryOutlines])
   const shown = parsed.err ? (healed && !healed.err ? healed : null) : parsed
 
+  if (isCountryMap && !countryOutlines) return <Note c={c} text="Loading map outline…" />
   if (!shown) {
     if (incomplete && !settled) return <Note c={c} text="Drawing..." />
     return null
   }
   if (shown.graph) return <GraphView spec={shown.graph} c={c} print={print} />
   const out = shown.svg || shown.diagram
-  const exportOut = () => (shown.free ? prepareFreeSvg(source, EXPORT_PAL) : renderDiagram(shown.spec, EXPORT_PAL))
+  const exportOut = () => (shown.free ? prepareFreeSvg(source, EXPORT_PAL) : renderDiagram(shown.spec, EXPORT_PAL, { countryOutlines }))
   return <DiagramView out={out} c={c} name={`radius-${kind === 'svg' ? 'drawing' : 'diagram'}`} print={print} getOut={exportOut} />
 }
 

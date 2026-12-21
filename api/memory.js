@@ -97,15 +97,10 @@ export default async function handler(req, res) {
     const notes = Array.isArray(row?.notes) ? row.notes.filter((n) => typeof n === 'string') : []
 
     const prompt = buildPrompt(notes, text)
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), 8000)
-    let raw = ''
-    try {
-      raw = await viaGemini(prompt, ac.signal).catch(() => '')
-      if (!raw) raw = await viaGroq(prompt, ac.signal).catch(() => '')
-    } finally {
-      clearTimeout(timer)
-    }
+    // Give each provider its own timeout. Sharing one 8-second signal meant a
+    // slow Gemini attempt could abort the signal before Groq got a chance to run.
+    let raw = await viaGemini(prompt, AbortSignal.timeout(3500)).catch(() => '')
+    if (!raw) raw = await viaGroq(prompt, AbortSignal.timeout(3500)).catch(() => '')
     const next = applyChanges(notes, parseChanges(raw))
     if (JSON.stringify(next) === JSON.stringify(notes)) return res.status(200).json({ saved: 0 })
     const { error: saveError } = await db.from('user_memory').upsert({ user_id: user.id, notes: next, updated_at: new Date().toISOString() })

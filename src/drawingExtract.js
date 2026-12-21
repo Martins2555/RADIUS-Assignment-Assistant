@@ -106,7 +106,10 @@ function validate(spec) {
   // A missing index must never be guessed: that would draw the wrong plane.
   if ((t === 'miller_plane' || t === 'miller') && !['h', 'k', 'l'].every((k) => Number.isFinite(o[k]))) throw new Error('missing index')
   if (t === 'graph') renderGraph(o, CHECK_PAL)
-  else renderDiagram(o, CHECK_PAL)
+  else if (t === 'country_map' || t === 'map') {
+    if (typeof (o.country || o.name) !== 'string' || !(o.country || o.name).trim()) throw new Error('country map needs a country name')
+    if (o.locations !== undefined && !Array.isArray(o.locations)) throw new Error('country map locations must be a list')
+  } else renderDiagram(o, CHECK_PAL)
   return o
 }
 

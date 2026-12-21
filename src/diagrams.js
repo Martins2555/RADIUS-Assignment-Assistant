@@ -6,7 +6,7 @@
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -1176,6 +1176,116 @@ function flow(spec, p) {
   return wrap(W, H, body)
 }
 
+// General labelled node-and-link diagram for concept maps, computer/network
+// architecture, data flow, and study relationships. Coordinates are normalized
+// to 0..100; absent coordinates are laid out automatically in a stable grid.
+function networkDiagram(spec, p) {
+  const raw = Array.isArray(spec.nodes) ? spec.nodes.slice(0, 24) : []
+  if (raw.length < 2) throw new Error('A network or concept map needs at least 2 nodes.')
+  const W = 380
+  const H = 300
+  const margin = 46
+  const nodes = raw.map((n, i) => {
+    const o = typeof n === 'string' ? { label: n } : n || {}
+    const col = i % 4
+    const row = Math.floor(i / 4)
+    const x = Number.isFinite(Number(o.x)) ? clamp(Number(o.x), 0, 100) : 12 + col * 25
+    const y = Number.isFinite(Number(o.y)) ? clamp(Number(o.y), 0, 100) : (raw.length <= 4 ? 50 : 18 + row * 30)
+    return {
+      id: o.id !== undefined ? String(o.id) : String(i + 1),
+      label: String(o.label ?? o.text ?? `Node ${i + 1}`).slice(0, 100),
+      kind: String(o.kind || 'process').toLowerCase(),
+      x: margin + (x / 100) * (W - margin * 2),
+      y: 48 + (y / 100) * (H - 82),
+    }
+  })
+  const find = (ref) => {
+    const byId = nodes.findIndex((n) => n.id === String(ref))
+    if (byId >= 0) return byId
+    const ix = Number(ref)
+    return Number.isInteger(ix) && ix >= 1 && ix <= nodes.length ? ix - 1 : -1
+  }
+  const edges = (Array.isArray(spec.edges) ? spec.edges : []).slice(0, 40)
+    .map((e) => ({ a: find(e?.from), b: find(e?.to), label: String(e?.label || '').slice(0, 24), directed: e?.directed !== false }))
+    .filter((e) => e.a >= 0 && e.b >= 0 && e.a !== e.b)
+  const colors = [p.accent, '#4aa3ff', '#e5645b', '#e8a33d', '#a678f5']
+  const shape = (n) => /database|storage|data/.test(n.kind) ? 'database' : /decision|diamond/.test(n.kind) ? 'diamond' : /start|end|terminal/.test(n.kind) ? 'round' : 'box'
+  let body = ''
+  if (spec.title) body += T(W / 2, 20, String(spec.title).slice(0, 80), { size: 14, weight: 700, fill: p.text })
+  edges.forEach((e) => {
+    const a = nodes[e.a]
+    const b = nodes[e.b]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const d = Math.hypot(dx, dy) || 1
+    const ux = dx / d
+    const uy = dy / d
+    const sx = a.x + ux * 42
+    const sy = a.y + uy * 20
+    const ex = b.x - ux * 44
+    const ey = b.y - uy * 22
+    body += e.directed ? arrow(sx, sy, ex, ey, p.sub, 1.5, 7) : line(sx, sy, ex, ey, p.sub, 1.5)
+    if (e.label) body += T((sx + ex) / 2, (sy + ey) / 2 - 5, e.label, { size: 10.5, fill: p.sub, halo: p.bg })
+  })
+  nodes.forEach((n, i) => {
+    const labelLines = wrapWords(n.label, 16).slice(0, 3)
+    const w = 84
+    const h = Math.max(38, labelLines.length * 14 + 16)
+    const fill = colors[i % colors.length]
+    const k = shape(n)
+    if (k === 'diamond') body += `<polygon points="${n.x},${n.y - h / 2} ${n.x + w / 2},${n.y} ${n.x},${n.y + h / 2} ${n.x - w / 2},${n.y}" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
+    else if (k === 'database') body += `<path d="M${n.x - w / 2} ${n.y - h / 2 + 6}a${w / 2} 6 0 1 0 ${w} 0v${h - 12}a${w / 2} 6 0 1 1 -${w} 0z" fill="${p.bg}" stroke="${fill}" stroke-width="2"/><ellipse cx="${n.x}" cy="${n.y - h / 2 + 6}" rx="${w / 2}" ry="6" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
+    else body += `<rect x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="${k === 'round' ? h / 2 : 8}" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
+    labelLines.forEach((txt, j) => { body += T(n.x, n.y - ((labelLines.length - 1) * 14) / 2 + j * 14 + 4, txt, { size: 10.5, weight: 600, fill: p.text }) })
+  })
+  return wrap(W, H, body)
+}
+
+// Draw country boundaries from the bundled, simplified Natural Earth dataset,
+// rather than asking the language model to invent geographic outlines.
+function countryMap(spec, p, outlines) {
+  const query = String(spec.country || spec.name || '').trim().toLowerCase()
+  if (!query) throw new Error('Country map needs a country name.')
+  if (!Array.isArray(outlines)) throw new Error('Map data is still loading.')
+  const country = outlines.find((c) => c.name.toLowerCase() === query || c.aliases.some((a) => a.toLowerCase() === query))
+  if (!country) throw new Error(`No outline is available for "${spec.country || spec.name}".`)
+  const all = country.rings.flat()
+  const minLon = Math.min(...all.map((q) => q[0]))
+  const maxLon = Math.max(...all.map((q) => q[0]))
+  const minLat = Math.min(...all.map((q) => q[1]))
+  const maxLat = Math.max(...all.map((q) => q[1]))
+  const W = 380
+  const H = 300
+  const pad = 34
+  const sx = (W - pad * 2) / Math.max(0.1, maxLon - minLon)
+  const sy = (H - 92) / Math.max(0.1, maxLat - minLat)
+  const scale = Math.min(sx, sy)
+  const pxW = (maxLon - minLon) * scale
+  const pxH = (maxLat - minLat) * scale
+  const ox = (W - pxW) / 2
+  const oy = 42 + (H - 92 - pxH) / 2
+  const project = ([lon, lat]) => [ox + (lon - minLon) * scale, oy + (maxLat - lat) * scale]
+  let body = ''
+  body += T(W / 2, 22, String(spec.title || `${country.name} — schematic map`), { size: 14, weight: 700, fill: p.text })
+  for (const ring of country.rings) {
+    if (ring.length < 4) continue
+    const points = ring.map(project).map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ')
+    body += `<polygon points="${points}" fill="${p.accent}" fill-opacity="0.18" stroke="${p.accent}" stroke-width="1.8" stroke-linejoin="round"/>`
+  }
+  const locations = Array.isArray(spec.locations) ? spec.locations.slice(0, 20) : []
+  for (const loc of locations) {
+    const lon = Number(loc?.lon)
+    const lat = Number(loc?.lat)
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) continue
+    const [x, y] = project([lon, lat])
+    const label = String(loc.label || loc.name || '').slice(0, 40)
+    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${p.text}" stroke="${p.bg}" stroke-width="2"/>`
+    if (label) body += T(x + 7, y - 7, label, { size: 11, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
+  }
+  body += T(W / 2, H - 12, 'Schematic map • Natural Earth 1:110m boundaries', { size: 10, fill: p.sub })
+  return wrap(W, H, body)
+}
+
 // ---------------------------------------------------------------------------
 // 11. Shear force and bending moment diagrams. The reactions, the shear force,
 //     the bending moment and the maximum moment are all calculated exactly here,
@@ -2205,7 +2315,7 @@ export function inferType(o) {
   return ''
 }
 
-export function renderDiagram(spec, p) {
+export function renderDiagram(spec, p, context = {}) {
   if (!spec || typeof spec !== 'object') throw new Error('Empty diagram.')
   switch (inferType(spec)) {
     case 'miller_plane':
@@ -2231,6 +2341,13 @@ export function renderDiagram(spec, p) {
       return sketch(spec, p)
     case 'flow':
       return flow(spec, p)
+    case 'network':
+    case 'concept_map':
+    case 'block_diagram':
+      return networkDiagram(spec, p)
+    case 'country_map':
+    case 'map':
+      return countryMap(spec, p, context.countryOutlines)
     case 'sfd':
       return sfd(spec, p)
     case 'stress_strain':
