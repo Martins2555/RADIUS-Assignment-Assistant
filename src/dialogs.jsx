@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useModalDialog } from './a11y.js'
 
 // RADIUS pop-ups. The browser's own confirm() and alert() boxes show the website address
 // ("radius-assignment-assistant.vercel.app says") and look like a web page, not an app. These
@@ -98,24 +99,18 @@ export function DialogHost() {
     })
   }, [])
 
-  // Escape = cancel. Focus goes to the safe button (Cancel for a delete, the main button otherwise).
+  // Escape closes on the top-most modal, Tab stays trapped, and focus returns to the
+  // element that opened the dialog once the queue is empty (see a11y.js).
+  const dialogRef = useModalDialog(Boolean(current), () => close(false), { focusOnOpen: false })
+
+  // Focus goes to the safe button (Cancel for a delete, the main button otherwise).
   useEffect(() => {
     if (!current) return undefined
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close(false)
-      }
-    }
-    window.addEventListener('keydown', onKey)
     const t = setTimeout(() => {
       const target = current.kind === 'confirm' && current.danger ? cancelRef.current : okRef.current
       if (target) target.focus()
     }, 30)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      clearTimeout(t)
-    }
+    return () => clearTimeout(t)
   }, [current, close])
 
   if (!current) return null
@@ -159,10 +154,12 @@ export function DialogHost() {
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="radius-dialog-title"
-        aria-describedby="radius-dialog-message"
+        aria-describedby={current.message ? 'radius-dialog-message' : undefined}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',

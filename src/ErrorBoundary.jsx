@@ -1,4 +1,5 @@
 import React from 'react'
+import { reportError } from './sentry.js'
 
 // Catches render-time crashes anywhere below it (including lazy-loaded screens)
 // so a student never gets stuck on a blank white screen. Saved chats stay safe in
@@ -15,6 +16,7 @@ export class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error('RADIUS hit an unexpected error:', error, info?.componentStack)
+    reportError(error, { componentStack: info?.componentStack })
     if (typeof this.props.onError === 'function') {
       try { this.props.onError(error, info) } catch (e) { /* reporting must never crash the fallback */ }
     }

@@ -23,6 +23,7 @@ export function MemoryCard({ c, session }) {
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('loading')
   const [open, setOpen] = useState(false)
+  const dialogRef = useModalDialog(open, () => setOpen(false), {})
 
   useEffect(() => {
     supabase.from('user_memory').select('notes, enabled').eq('user_id', session.user.id).maybeSingle()
@@ -64,6 +65,8 @@ export function MemoryCard({ c, session }) {
       <div
         role="button"
         tabIndex={0}
+        aria-haspopup="dialog"
+        aria-label="Open Memory settings"
         onClick={() => status !== 'unavailable' && setOpen(true)}
         onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && status !== 'unavailable') { e.preventDefault(); setOpen(true) } }}
         style={{ backgroundColor: 'var(--glass)', border: '1px solid var(--glass-border)', borderRadius: '20px', padding: '1.2rem', marginBottom: '1rem', cursor: status === 'unavailable' ? 'default' : 'pointer' }}
@@ -89,6 +92,8 @@ export function MemoryCard({ c, session }) {
           style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.2rem' }}
         >
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Memory"
@@ -98,10 +103,10 @@ export function MemoryCard({ c, session }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexShrink: 0 }}>
               <p style={{ fontSize: '1.05rem', fontWeight: 'bold', margin: 0 }}>Memory</p>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <button type="button" style={enabled ? { ...small, borderColor: c.accent, color: c.accent } : small} onClick={() => save(notes, !enabled)}>
+                <button type="button" aria-label={enabled ? 'Turn memory off' : 'Turn memory on'} aria-pressed={enabled} style={enabled ? { ...small, borderColor: c.accent, color: c.accent } : small} onClick={() => save(notes, !enabled)}>
                   {enabled ? 'On' : 'Off'}
                 </button>
-                <button type="button" aria-label="Close" style={small} onClick={() => setOpen(false)}>{'\u2715'}</button>
+                <button type="button" aria-label="Close memory settings" style={small} onClick={() => setOpen(false)}>{'\u2715'}</button>
               </div>
             </div>
             <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0.8rem', flexShrink: 0 }}>
@@ -112,14 +117,14 @@ export function MemoryCard({ c, session }) {
               {notes.map((note, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
                   <span style={{ flex: 1, fontSize: '0.85rem', wordBreak: 'break-word' }}>{note}</span>
-                  <button type="button" aria-label="Delete this memory" style={small} onClick={() => save(notes.filter((_, j) => j !== i), enabled)}>{'\u2715'}</button>
+                  <button type="button" aria-label={`Delete memory: ${note}`} style={small} onClick={() => save(notes.filter((_, j) => j !== i), enabled)}>{'\u2715'}</button>
                 </div>
               ))}
               {notes.length === 0 && <p style={{ color: c.subtext, fontSize: '0.82rem', margin: '0 0 0.6rem' }}>Nothing saved yet.</p>}
             </div>
 
             <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.8rem', flexShrink: 0 }}>
-              <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} placeholder="e.g. I study Mechanical Engineering" maxLength={160}
+              <input aria-label="New memory note" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} placeholder="e.g. I study Mechanical Engineering" maxLength={160}
                 style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.8rem', borderRadius: '12px', border: `1px solid ${c.border}`, background: 'transparent', color: c.text, fontSize: '0.85rem' }} />
               <button type="button" style={small} onClick={add}>Add</button>
             </div>

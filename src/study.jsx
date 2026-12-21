@@ -550,7 +550,7 @@ export function LibraryScreen({ theme, accentColor, projects, onBack, onToast })
   return (
     <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
       <div style={styles.topBar}>
-        <button onClick={open ? () => setOpenId(null) : onBack} style={styles.iconBtn}><BackIcon color={c.text} /></button>
+        <button onClick={open ? () => setOpenId(null) : onBack} style={styles.iconBtn} aria-label={open ? 'Back to Study Library list' : 'Back'}><BackIcon color={c.text} /></button>
         <span className="radius-display" style={{ fontWeight: 700, fontSize: '1.1rem' }}>{open ? KIND_LABELS[open.kind] || 'Saved' : 'Study Library'}</span>
         <div style={{ width: '22px' }} />
       </div>

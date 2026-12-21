@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { test, expect, vi, afterEach } from 'vitest'
-import React from 'react'
+import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { act } from 'react-dom/test-utils'
 import { ErrorBoundary } from '../src/ErrorBoundary.jsx'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true

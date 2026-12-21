@@ -86,7 +86,7 @@ export function AboutScreen({ theme, accentColor, onBack }) {
   return (
     <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
       <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
-        <button onClick={onBack} style={styles.iconBtn}><BackIcon color={c.text} /></button>
+        <button onClick={onBack} style={styles.iconBtn} aria-label="Back from About"><BackIcon color={c.text} /></button>
         <span style={{ fontWeight: 'bold' }}>About</span>
         <div style={{ width: '22px' }} />
       </div>
@@ -124,7 +124,7 @@ export function SettingsScreen({ session, theme, themePreference, setThemePrefer
   return (
     <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
       <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
-        <button onClick={onBack} style={styles.iconBtn}><BackIcon color={c.text} /></button>
+        <button onClick={onBack} style={styles.iconBtn} aria-label="Back from Settings"><BackIcon color={c.text} /></button>
         <span className="radius-display" style={{ fontWeight: 700, fontSize: '1.1rem' }}>Settings</span>
         <div style={{ width: '22px' }} />
       </div>
@@ -187,6 +187,10 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <div
             onClick={() => avatarInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            aria-label="Change profile picture"
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); avatarInputRef.current?.click() } }}
             style={{
               width: '64px',
               height: '64px',
@@ -209,6 +213,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
           </div>
           <div
             onClick={() => avatarInputRef.current?.click()}
+            aria-hidden="true"
             style={{
               position: 'absolute',
               bottom: -2,
@@ -324,7 +329,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         />
 
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '1.3rem 0 0.5rem' }}>DIAGRAMS</p>
-        <div onClick={() => onSavePreference('always_diagrams', profile?.always_diagrams === false)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', gap: '0.8rem' }}>
+        <div onClick={() => onSavePreference('always_diagrams', profile?.always_diagrams === false)} role="switch" tabIndex={0} aria-checked={profile?.always_diagrams !== false} aria-label="Always draw diagrams" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSavePreference('always_diagrams', profile?.always_diagrams === false) } }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', gap: '0.8rem' }}>
           <div>
             <p style={{ margin: 0, fontSize: '0.9rem', color: c.text }}>Always draw diagrams</p>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.76rem', color: c.subtext }}>Draw a diagram for physics and engineering questions, like pulleys, circuits, beams, lenses and forces, even when you do not ask</p>
@@ -586,7 +591,7 @@ function NotificationsCard({ c, session }) {
   }
 
   const switchRow = (label, hint, value, onChange) => (
-    <div onClick={() => onChange(!value)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', marginTop: '0.8rem', gap: '0.8rem' }}>
+    <div onClick={() => onChange(!value)} role="switch" tabIndex={0} aria-checked={!!value} aria-label={label} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChange(!value) } }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', marginTop: '0.8rem', gap: '0.8rem' }}>
       <div>
         <p style={{ margin: 0, fontSize: '0.9rem', color: c.text }}>{label}</p>
         <p style={{ margin: '0.2rem 0 0', fontSize: '0.76rem', color: c.subtext }}>{hint}</p>

@@ -83,6 +83,9 @@ function Dashboard({ session }) {
   const [savingFile, setSavingFile] = useState(null)
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine))
+  const [srAnnouncement, setSrAnnouncement] = useState('')
+  const wasLoadingAnnouncedRef = useRef(false)
   const [error, setError] = useState('')
   const [conversations, setConversations] = useState([])
   const [activeConversationId, setActiveConversationId] = useState(null)
@@ -276,6 +279,32 @@ function Dashboard({ session }) {
     const timer = setInterval(fetchUsage, 60000)
     return () => clearInterval(timer)
   }, [])
+
+  // Deliberate offline indicator (navigator.onLine + browser online/offline events).
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true)
+    const goOffline = () => setIsOnline(false)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', goOnline)
+      window.addEventListener('offline', goOffline)
+      return () => {
+        window.removeEventListener('online', goOnline)
+        window.removeEventListener('offline', goOffline)
+      }
+    }
+  }, [])
+
+  // Screen-reader polite phase announcements: announces start and end of a reply,
+  // NOT every streamed token (streaming tokens would otherwise read nonstop).
+  useEffect(() => {
+    if (loading && !wasLoadingAnnouncedRef.current) {
+      wasLoadingAnnouncedRef.current = true
+      setSrAnnouncement('RADIUS is working on your reply.')
+    } else if (!loading && wasLoadingAnnouncedRef.current) {
+      wasLoadingAnnouncedRef.current = false
+      setSrAnnouncement('Reply finished.')
+    }
+  }, [loading])
 
   function handleCopyText(text) {
     navigator.clipboard?.writeText(stripDiagrams(text || ''))
@@ -1153,6 +1182,13 @@ function Dashboard({ session }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    // Offline guard: runs BEFORE text/files/loading state are touched so nothing typed is lost.
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      setIsOnline(false)
+      setError('You are offline. Your question and attached files have been kept — send them again once you are back online.')
+      showToast('You are offline — reconnect to send')
+      return
+    }
     if (!assignmentText.trim() && attachedFiles.length === 0) return
     if (tool === 'project' && !activeProject) {
       setError('Pick or create a project first, then ask your question.')
@@ -1775,7 +1811,7 @@ function Dashboard({ session }) {
 
       <div ref={topBarRef} className="radius-glass-top">
       <div style={styles.topBar}>
-        <button onClick={() => setSidebarOpen(true)} style={styles.iconBtn}><MenuIcon color={c.text} /></button>
+        <button onClick={() => setSidebarOpen(true)} style={styles.iconBtn} aria-label="Open menu"><MenuIcon color={c.text} /></button>
         {tool === 'chat' ? (
           <div style={styles.modeToggle}>
             <button onClick={() => setMode('calculative')} style={{ ...styles.modeBtn, backgroundColor: mode === 'calculative' ? c.accent : 'transparent', backgroundImage: mode === 'calculative' ? c.accentGrad : 'none', color: mode === 'calculative' ? c.accentText : c.subtext, borderColor: c.border }}>Calculative</button>
@@ -1786,7 +1822,7 @@ function Dashboard({ session }) {
             <span style={{ ...styles.modeBtn, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, borderColor: c.border }}>{tool === 'project' && activeProject ? `Project: ${activeProject.name.length > 16 ? activeProject.name.slice(0, 16) + '...' : activeProject.name}` : (TOOLS.find((t) => t.id === tool) || {}).label}</span>
           </div>
         )}
-        <button onClick={handleNewChat} style={styles.iconBtn}><NewChatIcon color={c.text} /></button>
+        <button onClick={handleNewChat} style={styles.iconBtn} aria-label="New chat"><NewChatIcon color={c.text} /></button>
       </div>
 
       <input
@@ -1799,7 +1835,8 @@ function Dashboard({ session }) {
 
       </div>
 
-      <div style={styles.messagesArea}>
+      <div style={styles.messagesArea} aria-busy={loading}>
+        <div className="radius-sr-only" role="status" aria-live="polite">{srAnnouncement}</div>
         {tool === 'project' && activeProject && messages.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', margin: '0 0 0.8rem', padding: '0.5rem 0.8rem', borderRadius: '14px', border: `1px solid ${c.border}`, backgroundColor: c.surface, flexShrink: 0 }}>
             <span style={{ fontSize: '0.8rem', color: c.subtext, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Studying from {activeProject.name}</span>
@@ -1914,7 +1951,7 @@ function Dashboard({ session }) {
             {statusNote || 'Thinking...'}
           </div>
         )}
-        {error && <p style={{ color: 'var(--warn, #fbbf24)', padding: '0.4rem 0', textAlign: 'center' }}>{error}</p>}
+        {error && <p role="alert" style={{ color: 'var(--warn, #fbbf24)', padding: '0.4rem 0', textAlign: 'center' }}>{error}</p>}
         {retryPayload && !loading && (
           <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: '0.6rem' }}>
             <button type="button" onClick={handleRetry} style={{ ...styles.chipBtn, borderColor: c.accent, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, fontWeight: 'bold' }}>
@@ -1928,6 +1965,11 @@ function Dashboard({ session }) {
 
       <div ref={bottomBarRef} className="radius-glass-bottom">
         <div className="radius-glass-bottom-bg" />
+      {!isOnline && (
+        <div role="status" style={{ margin: '0 1rem 0.5rem 1rem', padding: '0.5rem 0.8rem', borderRadius: '12px', border: '1px solid rgba(251,191,36,0.45)', backgroundColor: 'rgba(251,191,36,0.12)', color: c.text, fontSize: '0.8rem', lineHeight: 1.4, textAlign: 'center', flexShrink: 0 }}>
+          You are offline — you can keep typing here. Your question and files will be kept and can be sent once you reconnect.
+        </div>
+      )}
       <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
         {TOOLS.map((t) => (
           <button
@@ -2002,6 +2044,7 @@ function Dashboard({ session }) {
               <button
                 onClick={() => handleRemoveFile(index)}
                 type="button"
+                aria-label={`Remove ${file.name || 'attachment'}`}
                 style={{ position: 'absolute', top: '-6px', right: '-6px', width: '20px', height: '20px', borderRadius: '50%', border: 'none', backgroundColor: '#ef4444', color: '#fff', fontSize: '0.7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
               >
                 ✕
@@ -2068,7 +2111,7 @@ function Dashboard({ session }) {
       )}
 
       {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: '5.5rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', border: '1px solid var(--glass-border)', color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>
+        <div role="status" aria-live="polite" style={{ position: 'fixed', left: '50%', bottom: '5.5rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', border: '1px solid var(--glass-border)', color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>
           {toast}
         </div>
       )}
@@ -2081,7 +2124,7 @@ function Dashboard({ session }) {
           {attachMenuOpen && (
             <div onClick={() => setAttachMenuOpen(false)} style={styles.attachMenuOverlay} />
           )}
-          <button type="button" onClick={() => setAttachMenuOpen((v) => !v)} style={styles.attachBtn}>
+          <button type="button" onClick={() => setAttachMenuOpen((v) => !v)} style={styles.attachBtn} aria-label="Attach a photo or file" aria-expanded={attachMenuOpen}>
             <PlusIcon color={c.text} />
           </button>
           {attachMenuOpen && (

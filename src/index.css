@@ -414,7 +414,33 @@ button { transition: opacity 0.15s ease; }
 button:not(:disabled):active { opacity: 0.8; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.01ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Keyboard focus indicator (inline outline:'none' on inputs is overridden on keyboard focus only) */
+:focus-visible {
+  outline: 2px solid var(--accent, #34d27b) !important;
+  outline-offset: 2px;
+}
+
+/* Visually hidden text for screen readers (e.g. polite status announcements) */
+.radius-sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
 
 /* Slides mode: swipeable slide deck */

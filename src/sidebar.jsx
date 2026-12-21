@@ -14,6 +14,7 @@ function ConversationRow({ conv, isActive, c, onSelect, onLongPress, isRenaming,
     return (
       <input
         autoFocus
+        aria-label="Rename chat"
         value={renameValue}
         onChange={(e) => onRenameChange(e.target.value)}
         onBlur={onRenameCommit}
@@ -159,7 +160,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
             <Logo small />
             <span style={{ fontWeight: 'bold', color: c.text }}>RADIUS</span>
           </div>
-          <button onClick={onClose} style={styles.iconBtn}><BackIcon color={c.text} /></button>
+          <button onClick={onClose} style={styles.iconBtn} aria-label="Close sidebar"><BackIcon color={c.text} /></button>
         </div>
 
         <div style={{ padding: '0 0.6rem 0.6rem', borderBottom: `1px solid ${c.border}`, marginBottom: '0.6rem' }}>
@@ -190,6 +191,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
           </span>
           <input
             type="text"
+            aria-label="Search chats"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search chats"
