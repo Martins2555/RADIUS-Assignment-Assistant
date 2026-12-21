@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import outlines from '../src/countryOutlines.js'
 import { renderDiagram, DIAGRAM_TYPES } from '../src/diagrams.js'
+import { wantsDrawing, finalizeDrawings } from '../src/drawingExtract.js'
 import { runProviderFallback, coolGemini, isGeminiCooling, orderTextAttempts } from '../api/_providerRouting.js'
 
 // The generation module creates a Supabase client during import; tests never make
@@ -58,6 +59,14 @@ test('circuit request keeps its circuit recipe without sending unrelated diagram
   assert.match(prompt, /4\. Circuit:/)
   assert.doesNotMatch(prompt, /13\. Shear force/)
   assert.match(renderDiagram({ type: 'circuit', ...examples.circuit }, palette).svg, /<svg /)
+})
+
+test('a plain-language show-map request counts as an explicit drawing request without Always Draw', () => {
+  const question = 'Show a map of Singapore and mark the airport.'
+  assert.equal(wantsDrawing(question, '', 'chat'), true)
+  const final = finalizeDrawings('I cannot display images, but Changi is on the east side.', { question, tool: 'chat' })
+  assert.equal(final.wanted, true)
+  assert.equal(final.drawn, 0)
 })
 
 test('unknown country map blocks are removed while surrounding answer text survives', () => {

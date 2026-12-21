@@ -317,7 +317,7 @@ export function canonicalizeDrawings(text, opts = {}) {
 // ---------------------------------------------------------------------------
 // Safety net: drawings that can be worked out exactly from the words
 // ---------------------------------------------------------------------------
-const ASK = /\b(draw|sketch|diagram|plot|graph|illustrate|visuali[sz]e|depict|represent)\b|unit cell/i
+const ASK = /\b(draw|sketch|diagram|plot|graph|illustrate|visuali[sz]e|depict|represent)\b|\bshow(?:\s+(?:me|us))?\s+(?:a\s+)?(?:map|diagram|graph|plot|sketch|figure|drawing|picture)\b|\b(?:map|outline) of\b|unit cell/i
 const REPLY_SAYS = /^\W*diagram\b|\bdiagram\b\s*[-:\u2013\u2014]|(?:here(?:'s| is)|see|below is|shown (?:in|below))\s+(?:the|a)\s+(?:\w+\s+){0,4}(?:diagram|graph|plot|sketch|figure|drawing)/im
 
 export function wantsDrawing(question, reply, tool) {
