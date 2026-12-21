@@ -1,18 +1,44 @@
-// RADIUS service worker. Deliberately small: it only keeps a copy of the app
-// page so RADIUS opens (with a friendly message) when the phone is offline.
-// API calls, uploads and everything else always go straight to the network, so
-// new deployments show up immediately and nothing stale is ever served online.
-const CACHE = 'radius-shell-v1'
+// RADIUS service worker.
+//   * Precaches a self-contained offline page plus the app shell entry and app icons.
+//   * Cleans up old radius-shell-* caches on activate.
+//   * Network-first for navigations (updates cached '/' online), then /offline.html,
+//     then the cached '/' shell when offline.
+//   * NEVER caches POST (or any non-GET) requests or /api/* routes — chats and uploads
+//     must always go straight to the network when online.
+const CACHE = 'radius-shell-v2'
+const PRECACHE_URLS = [
+  '/',
+  '/offline.html',
+  '/manifest.webmanifest',
+  '/logo.webp',
+  '/logo.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
+]
 
-self.addEventListener('install', () => {
-  self.skipWaiting()
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(CACHE)
+        await Promise.all(PRECACHE_URLS.map((url) => cache.add(url).catch(() => null)))
+      } catch (e) { /* cache unavailable — still allow install to complete */ }
+      await self.skipWaiting()
+    })()
+  )
 })
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys()
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+      await Promise.all(
+        keys
+          .filter((k) => k.startsWith('radius-shell-') && k !== CACHE)
+          .map((k) => caches.delete(k))
+      )
       await self.clients.claim()
     })()
   )
@@ -20,28 +46,64 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request
-  if (req.method !== 'GET' || req.mode !== 'navigate') return
-  event.respondWith(
-    (async () => {
-      try {
-        const fresh = await fetch(req)
-        if (fresh.ok) {
+  // Never intercept or cache POST/other non-GET traffic.
+  if (!req || req.method !== 'GET') return
+
+  let url
+  try { url = new URL(req.url) } catch (e) { return }
+  if (url.origin !== self.location.origin) return
+
+  // Never cache API responses (streaming answers, titles, memory, uploads, etc.).
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      (async () => {
+        try {
+          const fresh = await fetch(req)
+          if (fresh && fresh.ok) {
+            const type = String(fresh.headers.get('content-type') || '')
+            if (type.includes('text/html')) {
+              const cache = await caches.open(CACHE)
+              await cache.put('/', fresh.clone())
+            }
+          }
+          return fresh
+        } catch (e) {
+          // Offline: prefer the self-contained offline page, then the cached shell.
           const cache = await caches.open(CACHE)
-          cache.put('/', fresh.clone())
+          const offlinePage = (await cache.match('/offline.html')) || (await caches.match('/offline.html'))
+          if (offlinePage) return offlinePage
+          const cachedShell = (await cache.match('/')) || (await caches.match('/'))
+          if (cachedShell) return cachedShell
+          return new Response('<!doctype html><html><body style="font-family:sans-serif;background:#06070a;color:#f3f4f6;padding:32px">RADIUS is offline. Please reconnect to the internet and try again.</body></html>', {
+            status: 503,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          })
+        }
+      })()
+    )
+    return
+  }
+
+  // Static build assets & precached icons/manifest: cache-first fallback for offline
+  // reopening of a cached shell. Everything else goes straight to network.
+  if (url.pathname.startsWith('/assets/') || PRECACHE_URLS.includes(url.pathname)) {
+    event.respondWith(
+      (async () => {
+        const cached = await caches.match(req)
+        if (cached) return cached
+        const fresh = await fetch(req)
+        if (fresh && fresh.ok) {
+          try {
+            const cache = await caches.open(CACHE)
+            await cache.put(req, fresh.clone())
+          } catch (e) { /* ignore */ }
         }
         return fresh
-      } catch (e) {
-        const cached = await caches.match('/')
-        return (
-          cached ||
-          new Response('RADIUS is offline. Reconnect to the internet and try again.', {
-            status: 503,
-            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-          })
-        )
-      }
-    })()
-  )
+      })()
+    )
+  }
 })
 
 // ---- Push notifications -----------------------------------------------------

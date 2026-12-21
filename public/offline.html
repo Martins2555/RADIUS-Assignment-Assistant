@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#06070a" />
+    <title>Offline — RADIUS</title>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        min-height: 100vh;
+        background: #06070a;
+        background-image: radial-gradient(circle at 50% 20%, rgba(52, 210, 123, 0.14), transparent 60%);
+        color: #f3f4f6;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        text-align: center;
+        background: rgba(20, 24, 28, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 26px;
+        padding: 2.2rem 1.6rem 1.8rem;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      }
+      .mark {
+        width: 76px;
+        height: 76px;
+        margin: 0 auto 1.1rem;
+        border-radius: 22px;
+        background: rgba(52, 210, 123, 0.12);
+        border: 1px solid rgba(52, 210, 123, 0.3);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 { margin: 0 0 0.6rem; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.01em; }
+      p { margin: 0 auto 0.8rem; max-width: 330px; color: #a1a1aa; font-size: 0.95rem; line-height: 1.6; }
+      .actions { display: flex; gap: 0.6rem; justify-content: center; margin-top: 1.4rem; flex-wrap: wrap; }
+      button, a.button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        padding: 0 1.35rem;
+        border-radius: 13px;
+        font-size: 0.95rem;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        text-decoration: none;
+        border: 1px solid transparent;
+      }
+      .primary {
+        background: linear-gradient(135deg, #34d27b, #1fb862);
+        color: #052412;
+      }
+      .secondary {
+        background: transparent;
+        border-color: rgba(255, 255, 255, 0.16);
+        color: #e5e7eb;
+      }
+      button:focus-visible, a:focus-visible { outline: 2px solid #34d27b; outline-offset: 3px; }
+      #status { font-size: 0.82rem; margin-top: 1.1rem; margin-bottom: 0; color: #9ca3af; }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <div class="mark" aria-hidden="true">
+        <svg width="42" height="42" viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="19" stroke="#34d27b" stroke-width="3" stroke-dasharray="72 48" stroke-linecap="round" />
+          <path d="M30 18L26.2 26.2 18 30l3.8-8.2L30 18z" fill="#34d27b" />
+        </svg>
+      </div>
+      <h1>You are offline</h1>
+      <p>RADIUS needs an internet connection to reach the AI and load your chats. Reconnect to Wi-Fi or mobile data and we will pick right back up.</p>
+      <div class="actions">
+        <button type="button" id="retry" class="primary">Try again</button>
+        <a class="button-link secondary" href="/">Back to RADIUS</a>
+      </div>
+      <p id="status" role="status" aria-live="polite">Waiting for a connection…</p>
+    </main>
+    <script>
+      (function () {
+        var status = document.getElementById('status')
+        var retry = document.getElementById('retry')
+        var reloading = false
+        function reloadOnce() {
+          if (reloading) return
+          reloading = true
+          window.location.reload()
+        }
+        if (retry) retry.addEventListener('click', function () { window.location.reload() })
+        window.addEventListener('online', function () {
+          if (status) status.textContent = 'You are back online — reloading RADIUS…'
+          setTimeout(reloadOnce, 500)
+        })
+        window.addEventListener('offline', function () {
+          if (status) status.textContent = 'Still offline. We will reload automatically once you reconnect.'
+        })
+      })()
+    </script>
+  </body>
+</html>

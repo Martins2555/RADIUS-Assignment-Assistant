@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import outlines from '../src/countryOutlines.js'
 import { renderDiagram, DIAGRAM_TYPES } from '../src/diagrams.js'

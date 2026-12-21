@@ -389,3 +389,154 @@ export function titleFrom(text) {
   const first = h ? h[1] : t.replace(/[#*`$>\-]/g, ' ').trim().split(/\n/)[0]
   return plain(first).slice(0, 40) || 'RADIUS'
 }
+
+// ---------------------------------------------------------------- whole-chat export
+// Pure helpers are at the top of this section so they can be unit-tested without a
+// DOM or print dialog. exportChatMarkdown saves a .md blob; exportChatPdf renders
+// ReactMarkdown + KaTeX + diagrams in a hidden iframe and opens the print sheet
+// (same technique as handleExportPdf in App.jsx).
+
+const DIAGRAM_BLOCK_RE = /```(?:diagram|graph)[^\n]*\n[\s\S]*?(?:```|$)/g
+
+export function cleanExportText(content) {
+  return String(content || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<study_data>[\s\S]*$/, '')
+    .replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]\s*/i, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function cleanChatTitle(title, fallback = 'RADIUS chat') {
+  const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+  return t || fallback
+}
+
+// Turns raw message rows ({ role, content }) or pre-cleaned ({ role, text }) into
+// clean export turns, skipping <!--STOPPED--> markers and blank messages.
+// keepDiagrams = true keeps ```diagram / ```graph blocks for PDF drawing.
+export function selectExportMessages(messages, { keepDiagrams = false } = {}) {
+  const list = Array.isArray(messages) ? messages : []
+  const out = []
+  for (const m of list) {
+    if (!m || typeof m !== 'object') continue
+    const raw = String(typeof m.text === 'string' ? m.text : m.content ?? '')
+    if (raw.trim() === '<!--STOPPED-->') continue
+    let text = cleanExportText(raw)
+    if (!keepDiagrams) text = text.replace(DIAGRAM_BLOCK_RE, '[Diagram]').replace(/\n{3,}/g, '\n\n').trim()
+    if (!text) continue
+    out.push({ role: m.role === 'user' ? 'user' : 'assistant', text })
+  }
+  return out
+}
+
+// Deterministic Markdown string for the whole conversation.
+export function buildChatMarkdown(messages, { title = 'RADIUS chat' } = {}) {
+  const turns = selectExportMessages(messages)
+  if (!turns.length) return ''
+  const blocks = [`# ${cleanChatTitle(title)}`]
+  for (const turn of turns) {
+    blocks.push(`## ${turn.role === 'user' ? 'You' : 'RADIUS'}\n\n${turn.text}`)
+  }
+  return blocks.join('\n\n---\n\n') + '\n'
+}
+
+// Pure HTML document wrapper for chat PDF printing (bodyMarkup comes from ReactMarkdown).
+export function buildChatPdfHtml(bodyMarkup, { title = 'RADIUS chat', pageCss = '' } = {}) {
+  const safeTitle = cleanChatTitle(title)
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(safeTitle)}</title>${pageCss}<style>html,body{background:#fff !important;color:#111827 !important;font-family:Inter,Arial,sans-serif;line-height:1.6;margin:0}body{padding:24px}@page{margin:18mm 16mm 20mm}h1,h2,h3,h4{break-after:avoid;margin:0.9em 0 0.35em}h1.radius-export-title{font-size:22px;margin-top:0;padding-bottom:8px;border-bottom:2px solid #16a34a;color:#111827 !important}section.radius-export-msg{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:#fff;border:1px solid #e5e7eb;page-break-inside:auto}.radius-export-label{font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#15803d;margin-bottom:4px}.radius-markdown p{margin:0 0 0.5rem 0}.radius-markdown pre{white-space:pre-wrap;word-break:break-word;background:#f6f8fa;padding:8px;border-radius:6px}.radius-markdown code{font-size:12px}table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eee}.katex-display{overflow-x:auto}p.radius-export-foot{margin-top:2em;font-size:12px;color:#666;border-top:1px solid #ddd;padding-top:8px}</style></head><body>${bodyMarkup}<p class="radius-export-foot">Exported from RADIUS</p></body></html>`
+}
+
+export function exportChatMarkdown(messages, { title = 'RADIUS chat' } = {}) {
+  const md = buildChatMarkdown(messages, { title })
+  if (!md) return null
+  const filename = `${fileSafe(cleanChatTitle(title))}.md`
+  saveBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), filename)
+  return { filename, markdown: md }
+}
+
+export async function exportChatPdf(messages, { title = 'RADIUS chat', accentColor = 'green' } = {}) {
+  const turns = selectExportMessages(messages, { keepDiagrams: true })
+  if (!turns.length) return false
+
+  const [{ createElement }, { renderToStaticMarkup }, rmMod, gfmMod, mathMod, katexMod, diagramMod, themeMod] = await Promise.all([
+    import('react'),
+    import('react-dom/server'),
+    import('react-markdown'),
+    import('remark-gfm'),
+    import('remark-math'),
+    import('rehype-katex'),
+    import('./DiagramBlock.jsx'),
+    import('./theme.js'),
+  ])
+  const ReactMarkdown = rmMod.default
+  const remarkGfm = gfmMod.default
+  const remarkMath = mathMod.default
+  const rehypeKatex = katexMod.default
+  const { diagramComponents } = diagramMod
+  const { getPalette } = themeMod
+
+  const comps = diagramComponents(getPalette('light', accentColor), true)
+  const renderedSections = turns.map((m, i) =>
+    createElement(
+      'section',
+      { key: i, className: m.role === 'user' ? 'radius-export-msg user' : 'radius-export-msg assistant' },
+      createElement('div', { className: 'radius-export-label' }, m.role === 'user' ? 'You' : 'RADIUS'),
+      createElement(
+        'div',
+        { className: 'radius-markdown' },
+        createElement(ReactMarkdown, {
+          remarkPlugins: [[remarkGfm, { singleTilde: false }], remarkMath],
+          rehypePlugins: [[rehypeKatex, { errorColor: '#b45309' }]],
+          components: comps,
+        }, m.text)
+      )
+    )
+  )
+  const bodyMarkup = renderToStaticMarkup(
+    createElement('div', { className: 'radius-export-body' },
+      createElement('h1', { className: 'radius-export-title' }, cleanChatTitle(title)),
+      renderedSections
+    )
+  )
+  const pageCss = Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).map((n) => n.outerHTML).join('\n')
+  const fullHtml = buildChatPdfHtml(bodyMarkup, { title, pageCss })
+
+  return new Promise((resolve) => {
+    let iframe = null
+    try {
+      iframe = document.createElement('iframe')
+      iframe.setAttribute('data-radius-export', 'pdf')
+      iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'
+      document.body.appendChild(iframe)
+      const doc = iframe.contentDocument || iframe.contentWindow?.document
+      if (!doc) { iframe.remove(); resolve(false); return }
+      doc.open()
+      doc.write(fullHtml)
+      doc.close()
+      setTimeout(() => {
+        try {
+          iframe.contentWindow.focus()
+          iframe.contentWindow.print()
+          setTimeout(() => { try { iframe.remove() } catch (e) { /* ignore */ } }, 3000)
+          resolve(true)
+        } catch (err) {
+          try { iframe.remove() } catch (e) { /* ignore */ }
+          resolve(false)
+        }
+      }, 800)
+    } catch (e) {
+      try { iframe?.remove() } catch (err) { /* ignore */ }
+      resolve(false)
+    }
+  })
+}
