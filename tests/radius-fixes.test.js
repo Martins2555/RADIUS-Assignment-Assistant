@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import outlines from '../src/countryOutlines.js'
+import { renderDiagram, DIAGRAM_TYPES } from '../src/diagrams.js'
+import { runProviderFallback, coolGemini, isGeminiCooling, orderTextAttempts } from '../api/_providerRouting.js'
+
+// The generation module creates a Supabase client during import; tests never make
+// requests, but provide harmless local config so its pure prompt helpers load.
+process.env.VITE_SUPABASE_URL ||= 'https://example.supabase.co'
+process.env.VITE_SUPABASE_ANON_KEY ||= 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.test'
+const { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry } = await import('../api/generate.js')
+
+const palette = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#fff', grid: '#d1d5db' }
+const examples = {
+  miller_plane: { h: 1, k: 1, l: 1 },
+  fbd: { object: 'block', forces: [{ label: 'W', angle: 270, mag: 10 }] },
+  beam: { length: 6, supports: [{ kind: 'pin', at: 0 }, { kind: 'roller', at: 6 }], loads: [{ kind: 'point', at: 3, label: '10 kN' }] },
+  circuit: { source: { kind: 'battery', label: '12 V' }, parts: [{ kind: 'resistor', label: 'R1' }, { parallel: [{ kind: 'resistor', label: 'R2' }, { kind: 'resistor', label: 'R3' }] }] },
+  lens: { f: 10, u: 25, unit: 'cm' },
+  wave: { kind: 'transverse' },
+  projectile: { v0: 20, angle: 45, g: 9.8 },
+  mirror: { kind: 'concave', f: 10, u: 25, h: 3 },
+  sketch: { items: [{ k: 'poly', pts: [[100, 40], [220, 40], [180, 180], [100, 40]], fill: 'accent' }] },
+  flow: { nodes: [{ text: 'Start', kind: 'start' }, { text: 'Finish', kind: 'end' }] },
+  network: { nodes: [{ label: 'CPU', x: 30, y: 50 }, { label: 'RAM', kind: 'storage', x: 70, y: 50 }], edges: [{ from: 1, to: 2, label: 'data' }] },
+  country_map: { country: 'Singapore', locations: [] },
+  sfd: { length: 6, supports: [{ kind: 'pin', at: 0 }, { kind: 'roller', at: 6 }], loads: [{ kind: 'point', at: 3, value: 10 }] },
+  stress_strain: { kind: 'ductile' },
+  mohr: { sx: 80, sy: 20, txy: 30 },
+  pv: { cycle: 'otto' },
+  sn: { material: 'steel' },
+  pulley: { kind: 'atwood', m1: 2, m2: 3 },
+}
+
+test('renders every registered diagram type, including pulley and 50m small-country maps', () => {
+  assert.deepEqual(new Set(Object.keys(examples)), new Set(DIAGRAM_TYPES))
+  for (const type of DIAGRAM_TYPES) {
+    const mapData = type === 'country_map' ? { countryOutlines: outlines } : undefined
+    const out = renderDiagram({ type, ...examples[type] }, palette, mapData)
+    assert.match(out.svg, /^<svg /, `${type} should render an SVG`)
+  }
+  for (const country of ['Singapore', 'Mauritius', 'Malta', 'Bahrain', 'Maldives', 'Cape Verde']) {
+    assert.ok(outlines.some((c) => c.name === country), `${country} outline should exist`)
+    assert.ok(renderDiagram({ type: 'country_map', country, locations: [] }, palette, { countryOutlines: outlines }).svg.includes('Natural Earth'))
+  }
+})
+
+test('series, parallel, plane, and support wording alone does not request diagrams', () => {
+  for (const question of ['Find the sum of the series', 'Explain parallel lines', 'Find the equation of the plane', 'What does support mean?']) {
+    assert.equal(needsDiagramRules({ question, history: [], tool: 'chat', mode: 'calculative', hasAttachments: false, alwaysDraw: true }), false, question)
+  }
+})
+
+test('circuit request keeps its circuit recipe without sending unrelated diagram recipes', () => {
+  const question = 'Draw a circuit with two resistors in parallel.'
+  assert.equal(needsDiagramRules({ question, history: [], tool: 'chat', mode: 'calculative', hasAttachments: false, alwaysDraw: false }), true)
+  const prompt = diagramRulesFor(question)
+  assert.match(prompt, /4\. Circuit:/)
+  assert.doesNotMatch(prompt, /13\. Shear force/)
+  assert.match(renderDiagram({ type: 'circuit', ...examples.circuit }, palette).svg, /<svg /)
+})
+
+test('unknown country map blocks are removed while surrounding answer text survives', () => {
+  const text = 'The answer is 42.\n\n```diagram\n{"type":"country_map","country":"Atlantis"}\n```\n\nThat is the result.'
+  const cleaned = removeUnknownCountryMapBlocks(text)
+  assert.match(cleaned, /The answer is 42/)
+  assert.match(cleaned, /That is the result/)
+  assert.doesNotMatch(cleaned, /country_map/)
+  assert.equal(isKnownCountry('Cabo Verde'), true)
+  assert.equal(isKnownCountry('Atlantis'), false)
+})
+
+test('simulated Gemini 503 cools the provider and Groq supplies the text answer', async () => {
+  let calls = []
+  const result = await runProviderFallback([
+    { label: 'gemini:flash', run: async () => { calls.push('gemini'); return { ok: false, status: 503, detail: 'busy' } } },
+    { label: 'groq:fast', run: async () => { calls.push('groq'); return { ok: true, text: 'Groq answer' } } },
+  ], { onGeminiCooldown: coolGemini })
+  assert.equal(result.ok, true)
+  assert.equal(result.text, 'Groq answer')
+  assert.deepEqual(calls, ['gemini', 'groq'])
+  assert.equal(isGeminiCooling(), true)
+  const route = orderTextAttempts([{ label: 'gemini:flash' }, { label: 'groq:fast' }], true)
+  assert.deepEqual(route.map((x) => x.label), ['groq:fast', 'gemini:flash'])
+})

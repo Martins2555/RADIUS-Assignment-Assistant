@@ -4,7 +4,7 @@
 // KEEP THIS FILE UP TO DATE: every time a feature, mode, button or Settings
 // option is added, changed or removed, edit this guide in the same update.
 // ---------------------------------------------------------------------------
-export const GUIDE_VERSION = '19 Dec 2026 (v3: Word and PowerPoint export, slide viewer, VS Code code colours)'
+export const GUIDE_VERSION = '21 Dec 2026 (v4: Country maps, network diagrams, diagram setting)'
 
 export const RADIUS_GUIDE = `RADIUS APP GUIDE (this is everything you know about yourself as an app; the student can see all of it on their screen)
 
@@ -37,7 +37,9 @@ THE MODES (tap a chip above the message box; the row scrolls sideways; each mode
 - Code: paste code or describe a task (MATLAB, Python, C, Java, Excel, SQL and more). RADIUS finds every bug or writes complete, checked code with comments and tells you how to run it. Code appears in colours like Visual Studio Code, and every code block has its own Copy button (one block per language).
 
 DIAGRAMS
-For science and engineering questions RADIUS draws clean, accurate diagrams itself, such as beams and shear force diagrams, free-body diagrams, circuits, lenses, Miller-index planes in unit cells, stress-strain curves, Mohr's circle, P-V cycles, S-N curves, spherical mirrors and pulley systems (Atwood machine, mass on a table or incline with a hanging mass, block and tackle). Diagrams can be panned, zoomed and saved as images.
+For science and engineering questions RADIUS draws diagrams such as beams and shear-force diagrams, free-body diagrams, circuits, lenses, Miller-index planes in unit cells, stress-strain curves, Mohr's circle, P-V cycles, S-N curves, spherical mirrors, pulley systems, computer/network block diagrams and study concept maps. It can also draw country maps from simplified Natural Earth boundaries and mark requested places; maps are schematic, not street-level maps. Diagrams can be downloaded as images.
+
+In Settings > Diagrams, “Always draw diagrams” is on by default. When it is on, RADIUS adds a useful diagram to relevant physics and engineering questions even if you do not ask. Turn it off in that section if you prefer diagrams only when you request them.
 
 UNDER EVERY ANSWER
 - Reply (quote this message), Copy, Share, Download (tap it to choose Save as PDF, Save as Word, or Save as PowerPoint for slide decks), Save to Study Library, thumbs up, thumbs down.
@@ -57,6 +59,7 @@ SETTINGS
 - Appearance: Dark, Light or System. Chat color: pick an accent color.
 - Answer length: Concise, Balanced or Detailed. Default subject.
 - Messaging: Enter key sends message (on or off).
+- Diagrams: “Always draw diagrams” is on by default. It adds diagrams to relevant physics and engineering questions automatically. Turn it off here to draw only when you explicitly ask.
 - Notifications: turn on to be told when an answer is ready, even if you switched to another app. There is a Send a test button.
 - INSTALL APP: install RADIUS on your phone or computer from the browser, like a normal app.
 - RADIUS Plus: coming soon.

@@ -12,6 +12,8 @@ import { attachEarlierFiles, fitHistory, isOwnFile, needsEarlierFiles, trimForBa
 import { detectWordRule, fixWordCount, wordRuleLine } from './_wordCount.js'
 import { cleanSearchQuery, looksFactual } from './_factCheck.js'
 import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
+import COUNTRY_OUTLINES from '../src/countryOutlines.js'
+import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -66,7 +68,23 @@ Reference lines: \"lines\":[...]. A least squares line through part of a series:
 Two scales: when two quantities differ a lot in size (for example temperature and pressure on one time axis), give the series that needs its own scale \"axis\":\"right\" and add \"y2label\" (optionally \"y2min\", \"y2max\"). Legend, labels and {y} use each series' real numbers. Do not fit lines to, or intersect lines with, a right-axis series.
 Equations: \"curves\":[{\"expr\":\"x^2 - 4*x + 3\",\"label\":\"y = x^2 - 4x + 3\",\"dashed\":true}]. In \"expr\" use only x, numbers, + - * / ^, brackets, the functions sin cos tan asin acos atan sinh cosh tanh sqrt abs ln log exp, and the constants pi and e (angles in radians). Write each equation solved for y. For a circle or other curve that cannot be solved for y, use a parametric curve: {\"param\":{\"x\":\"3*cos(t)\",\"y\":\"3*sin(t)\",\"t\":[0,6.2832]},\"label\":\"x^2 + y^2 = 9\"}. Always set xmin and xmax (and ymin and ymax when you know sensible values) so the interesting part of the graph is visible. Use \"dashed\":true on a second or comparison curve. Also available: \"vlines\":[{\"x\":2,\"label\":\"x = 2\"}], \"hlines\":[{\"y\":1,\"label\":\"y = 1\"}], \"points\":[{\"x\":1,\"y\":2,\"label\":\"A\"}]. Intercepts and turning points of equations are marked automatically, so do not add them as points. SHADING: to shade an area add \"shade\":[{\"curve\":1,\"from\":0,\"to\":5,\"label\":\"Area = 10\"}]. \"curve\" is the number of the curve in \"curves\" (1 is the first). This shades the region between that curve and the x-axis from x = from to x = to (leave out \"from\" and \"to\" to shade the whole width; add \"y\":2 to shade down to the line y = 2 instead of the x-axis). To shade between two curves add \"other\":2. Put the area value you worked out in \"label\". Whenever the student says shade, area under, area between or area bounded by, you MUST include \"shade\" (up to 3 regions) and you may add \"shaded area\" to \"expect\". For an area between limits a and b also add \"vlines\" at x = a and x = b, and set xmin a little below a and xmax a little above b so the whole region is clearly visible. If everything shown lies in the first quadrant (for example the area under y = 4x/5 from 0 to 5), also set xmin and ymin to 0.`
 
-const ALWAYS_DRAW_RULE = `ALWAYS DRAW (the student turned this setting on): for every physics or engineering question that has a drawing type listed here, include the drawing even when the student did not ask for one. That covers crystal planes and unit cells, forces and free body diagrams, beams with SFD and BMD, circuits, lenses, spherical mirrors, waves, projectile motion, pulley systems (Atwood machine, a mass on a table or an incline joined to a hanging mass, block and tackle), stress-strain curves, Mohr's circle, P-V cycles, S-N curves and graphs of functions. The drawing is part of a complete answer, so never leave it out. This only applies to those technical questions. For anything else (definitions, essays, theory with nothing to draw, other subjects, ordinary chat) draw nothing unless the student asks.`
+const countryKey = (value) => String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const COUNTRY_NAMES = new Set(COUNTRY_OUTLINES.flatMap((c) => [c.name, ...(Array.isArray(c.aliases) ? c.aliases : [])].map(countryKey)))
+const isKnownCountry = (value) => COUNTRY_NAMES.has(countryKey(value))
+
+// Drop only unsupported country-map blocks; keep the answer text intact.
+function removeUnknownCountryMapBlocks(text) {
+  return String(text || '').replace(/```diagram[^\n]*\n([\s\S]*?)\n```/g, (block, body) => {
+    try {
+      const spec = parseLoose(body)
+      const type = String(spec?.type || '').toLowerCase()
+      if ((type === 'country_map' || type === 'map') && !isKnownCountry(spec.country || spec.name)) return ''
+    } catch (e) { /* canonical drawing validation handles malformed blocks */ }
+    return block
+  }).replace(/\n{3,}/g, '\n\n')
+}
+
+const ALWAYS_DRAW_RULE = `ALWAYS DRAW is enabled: include the relevant diagram from the selected recipes for technical physics, science, or engineering questions even when the student did not explicitly request it. Keep the written explanation complete and consistent with the diagram. Do not add diagrams to unrelated definitions, essays, ordinary chat, or topics with no useful visual.`
 
 const DIAGRAM_RULES = `DIAGRAMS AND GRAPHS: The app draws accurate diagrams and graphs from a JSON spec. When the student asks to show, draw, sketch, illustrate, plot or represent something, or when a diagram would clearly help (crystal planes and unit cells, forces, beams, circuits, lenses, waves, computer architecture, concept maps, country maps, graphs of functions), put exactly ONE fenced code block in your reply. Use the language "diagram" for diagrams and "graph" for graphs. The block must be written with the fence lines on their own lines: a line containing only \`\`\`diagram (or \`\`\`graph), then the JSON, then a line containing only \`\`\`. Always label the code fence exactly diagram (or graph), never beam, circuit, lens or any other name. Never show the JSON without the fence, never put it in single backticks, and never write the word diagram or graph in front of it on the same line. The drawing must use exactly the same numbers as your answer. Never draw ASCII or text art, never use box-drawing characters, and never output image links. Write the working and explanation as normal text; the drawing does not replace it. Put the block after the explanation unless the student only asked for a drawing. Introduce it in a few words ("Here is the diagram:") and never mention JSON, specs, or code to the student. The JSON must be valid: double quotes, no comments, no trailing commas, and written on ONE single line (do not pretty-print or indent it). Leave a blank line before and after the block. Do not put any other text inside the block.
 
@@ -93,6 +111,50 @@ DIAGRAM block (language "diagram"), pick the "type" that fits:
 
 ${GRAPH_SPEC_HELP}`
 
+
+// Keep the common format/safety directions, but send only the relevant diagram
+// recipes for this question. The general sketch/SVG instructions remain a safe
+// fallback for an explicitly requested but unfamiliar drawing.
+const diagramSplitAt = DIAGRAM_RULES.indexOf('\n\nDIAGRAM block')
+const DIAGRAM_COMMON = DIAGRAM_RULES.slice(0, diagramSplitAt)
+const diagramCatalog = DIAGRAM_RULES.slice(diagramSplitAt + 2)
+const graphTail = '\n\n' + GRAPH_SPEC_HELP
+const catalogEnd = diagramCatalog.lastIndexOf(graphTail)
+const diagramCatalogOnly = catalogEnd >= 0 ? diagramCatalog.slice(0, catalogEnd) : diagramCatalog
+const firstRecipe = diagramCatalogOnly.indexOf('\n1. ')
+const DIAGRAM_CATALOG_HEAD = firstRecipe >= 0 ? diagramCatalogOnly.slice(0, firstRecipe).trim() : ''
+const DIAGRAM_RECIPES = (firstRecipe >= 0 ? diagramCatalogOnly.slice(firstRecipe + 1) : '')
+  .split(/\n(?=\d+\. )/)
+  .filter((s) => /^\d+\. /.test(s))
+const recipeIds = (ids) => DIAGRAM_RECIPES.filter((s) => ids.includes(Number(/^([0-9]+)/.exec(s)?.[1])))
+
+function diagramRulesFor(question) {
+  const q = String(question || '')
+  const groups = []
+  const add = (ids) => groups.push(...recipeIds(ids))
+  if (/\b(graph|plot|function|equation|curve|data points?)\b/i.test(q)) groups.push(GRAPH_SPEC_HELP)
+  if (/\b(circuit|resistor|capacitor|inductor|voltage|current|ohm|battery)\b/i.test(q)) add([4])
+  if (/\b(lens|mirror|optics|focal|ray diagram)\b/i.test(q)) add([5, 8])
+  if (/\b(wave|wavelength|amplitude|crest|trough|standing wave)\b/i.test(q)) add([6])
+  if (/\b(projectile|trajectory|launch angle)\b/i.test(q)) add([7])
+  if (/\b(miller|crystal|lattice|unit cell)\b/i.test(q)) add([1])
+  if (/\b(free.?body|fbd|force diagram|forces on|inclined plane)\b/i.test(q)) add([2])
+  if (/\b(beam|cantilever|truss|shear force|bending moment|support reaction|udl)\b/i.test(q)) add([3, 11])
+  if (/\b(stress.?strain|yield point|ultimate tensile|elastic limit)\b/i.test(q)) add([14])
+  if (/\b(mohr|principal stress|maximum shear)\b/i.test(q)) add([15])
+  if (/\b(otto|diesel|carnot|brayton|p.?v cycle)\b/i.test(q)) add([16])
+  if (/\b(fatigue|s.?n curve|endurance limit)\b/i.test(q)) add([17])
+  if (/\b(pulley|atwood|block and tackle|tension system)\b/i.test(q)) add([18])
+  if (/\b(flowchart|flow chart|algorithm diagram)\b/i.test(q)) add([10])
+  if (/\b(country map|map of|map showing|outline map)\b/i.test(q)) add([12])
+  if (/\b(computer architecture|computer network|network topology|cpu|microprocessor|microcontroller|concept map|mind map|entity relationship|database schema)\b/i.test(q)) add([11])
+  // If the question requested a drawing but no specific recipe matched, use
+  // the generic sketch and safe-SVG fallback—not the entire catalogue.
+  if (!groups.length) add([9, 19])
+  const unique = [...new Set(groups)]
+  return `${DIAGRAM_COMMON}\n\n${DIAGRAM_CATALOG_HEAD}\n${unique.join('\n')}`
+}
+
 // ---------------------------------------------------------------------------
 // Speed: send less text to the model.
 // 1) The diagram and graph rules are long (several thousand characters). They are
@@ -102,8 +164,7 @@ ${GRAPH_SPEC_HELP}`
 // Words that clearly ask for a picture (used in every mode).
 const DIAGRAM_ASK = /\b(draw|drawing|sketch|diagram|plot|graph|illustrat\w*|visuali[sz]e|depict|schematic|figure|label(?:led)?)\b|mind\s+map|concept\s+map|country\s+map|map of|unit cell|show me/i
 // Engineering and physics topics where a drawing usually helps (used for calculative questions).
-const STRONG_TOPIC = /\b(pulleys?|atwood|block\s+and\s+tackle|free[\s-]?body|fbd|inclined?\s+plane|incline|cantilever|simply\s+supported|udl|shear\s+force|bending\s+moment|circuit|resistors?|capacitors?|lens|concave|convex|mirror|focal\s+length|projectile|trajectory|miller|unit\s+cell|stress[\s-]?strain|mohr|otto\s+cycle|diesel\s+cycle|carnot|brayton|fatigue|s-n\s+curve)\b/i
-const DIAGRAM_TOPIC = /\b(miller|crystal|lattice|plane|computer architecture|computer network|network topology|cpu|cell structure|cell diagram|molecular structure|chemical structure|food web|ecosystem|water cycle|geologic|rock cycle|microprocessor|microcontroller|database schema|entity relationship|concept map|mind map|country map|world map|map of|beam|cantilever|support|reaction|udl|truss|shear|bending|moment|free[\s-]?body|fbd|forces?|incline|inclined|pulley|pulleys|atwood|tackle|tension|concave|convex|friction|circuit|resistors?|capacitors?|inductors?|battery|series|parallel|lens|focal|mirror|rays?|optics|projectile|trajectory|flow\s*chart|waves?|wavelength|amplitude|crest|trough|transverse|longitudinal|oscillat\w*|sinusoid\w*|standing wave|nodes?|antinodes?|stress[\s-]?strain|elastic\w*|yield\w*|ductile|brittle|hooke\w*|tensile|mohr|principal\s+stress\w*|otto|diesel|carnot|brayton|fatigue|endurance)\b/i
+const DIAGRAM_TOPIC = /\b(miller|crystal|lattice|unit cell|computer architecture|computer network|network topology|cpu|cell structure|cell diagram|molecular structure|chemical structure|food web|ecosystem|water cycle|geologic|rock cycle|microprocessor|microcontroller|database schema|entity relationship|concept map|mind map|country map|world map|map of|beam|cantilever|truss|support reactions?|udl|shear force|bending moment|free[\s-]?body|fbd|forces?|inclined? plane|incline|pulley|atwood|block and tackle|tension|concave|convex|friction|circuit|resistors?|capacitors?|inductors?|battery|series circuit|parallel circuit|lens|focal|mirror|rays?|optics|projectile|trajectory|flow\s*chart|waves?|wavelength|amplitude|crest|trough|transverse|longitudinal|oscillat\w*|sinusoid\w*|standing wave|antinodes?|stress[\s-]?strain|elastic\w*|yield\w*|ductile|brittle|hooke\w*|tensile|mohr|principal stress\w*|otto|diesel|carnot|brayton|fatigue|endurance)\b/i
 
 function needsDiagramRules({ question, history, tool, mode, hasAttachments, alwaysDraw }) {
   if (tool === 'graph') return false // Graph mode carries its own copy of the graph rules
@@ -132,7 +193,7 @@ async function aiDrawingSpec({ question, reply }) {
     const key = process.env.GEMINI_API_KEY
     if (!key) return null
     const model = 'gemini-3.7-flash'
-    const prompt = `${DIAGRAM_RULES}\n\nIGNORE the instructions above about code fences and about writing text. Your whole reply must be ONE raw JSON object: the spec of the single best drawing for the student's request. Use one of the types listed (never the "svg" kind). Use exactly the numbers from the answer already given.\n\nSTUDENT'S REQUEST:\n${String(question || '').slice(0, 2000)}\n\nANSWER ALREADY GIVEN:\n${String(reply || '').slice(0, 6000)}`
+    const prompt = `${diagramRulesFor(question)}\n\nIGNORE the instructions above about code fences and about writing text. Your whole reply must be ONE raw JSON object: the spec of the single best drawing for the student's request. Use one of the types listed (never the "svg" kind). Use exactly the numbers from the answer already given.\n\nSTUDENT'S REQUEST:\n${String(question || '').slice(0, 2000)}\n\nANSWER ALREADY GIVEN:\n${String(reply || '').slice(0, 6000)}`
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
       {
@@ -516,6 +577,7 @@ const MAX_FILES_PER_MESSAGE = 15
 const silentModels = globalThis.__radiusSilentModels || (globalThis.__radiusSilentModels = new Map())
 const SILENT_MEMORY_MS = 10 * 60 * 1000
 const recentlySilent = (m) => Date.now() - (silentModels.get(m) || 0) < SILENT_MEMORY_MS
+
 // Gemini accepts about 20 MB of inline data per request (base64 adds a third), so this is the most
 // raw file data one message can carry.
 const MAX_FILE_BYTES_TOTAL = 14 * 1024 * 1024
@@ -882,7 +944,7 @@ export default async function handler(req, res) {
   // Diagram rules go wherever a drawing could help. Graph mode already carries its own copy of the graph rules.
   const diagramProbe = [rawAssignmentText || '', lastUserTurn ? lastUserTurn.content : ''].join(' ')
   const diagramOn = needsDiagramRules({ question: diagramProbe, history, tool: effTool, mode, hasAttachments: imageList.length > 0, alwaysDraw })
-  const diagramBlock = diagramOn ? (alwaysDraw ? `${DIAGRAM_RULES}\n\n${ALWAYS_DRAW_RULE}` : DIAGRAM_RULES) : ''
+  const diagramBlock = diagramOn ? `${diagramRulesFor(diagramProbe)}${alwaysDraw ? `\n\n${ALWAYS_DRAW_RULE}` : ''}` : ''
 
   // ---- What RADIUS remembers about this student (see api/memory.js) ----
   let memoryBlock = ''
@@ -1535,6 +1597,23 @@ Today's date is ${todayText}. ${styleLine}`
     }
   }
 
+  // During a recent Gemini overload, start text-only requests with Groq and
+  // the other text backups. Gemini remains last-resort, and attachments always
+  // keep Gemini first because several backup models cannot read them.
+  const geminiCoolingAtStart = !hasFiles && isGeminiCooling()
+  if (geminiCoolingAtStart) attempts.splice(0, attempts.length, ...orderTextAttempts(attempts, true))
+  const firstGeminiAttempt = attempts.find((a) => a.label.startsWith('gemini:'))
+  let geminiCooldownTriggered = false
+  let geminiLastChanceQueued = false
+  const queueGeminiLastChance = () => {
+    coolGemini()
+    geminiCooldownTriggered = true
+    if (firstGeminiAttempt && !geminiLastChanceQueued) {
+      attempts.push({ ...firstGeminiAttempt, label: `${firstGeminiAttempt.label}:last-resort`, retryOnBusy: false, lastResort: true })
+      geminiLastChanceQueued = true
+    }
+  }
+
   try {
     let text = null
     let moreNeeded = false
@@ -1545,8 +1624,15 @@ Today's date is ${todayText}. ${styleLine}`
     let skippedGemini = false
     for (const attempt of attempts) {
       if (DEADLINE - Date.now() < 5000) { trail.push('out of time'); break }
-      // Two models in a row that never said a word means Gemini is slow right now: go straight to the backups.
-      if (attempt.label.startsWith('gemini:') && geminiSilent >= 2) {
+      const isGeminiAttempt = attempt.label.startsWith('gemini:')
+      // After one throttled or timed-out Gemini attempt, go straight to backups;
+      // retain one Gemini last-resort attempt only after those backups fail.
+      if (isGeminiAttempt && geminiCooldownTriggered && !attempt.lastResort) {
+        if (!skippedGemini) { trail.push('gemini cooling; backups first'); skippedGemini = true }
+        continue
+      }
+      // Two models in a row that never said a word means Gemini is slow right now.
+      if (isGeminiAttempt && geminiSilent >= 2 && !attempt.lastResort) {
         if (!skippedGemini) { trail.push('gemini skipped'); skippedGemini = true }
         continue
       }
@@ -1569,7 +1655,10 @@ Today's date is ${todayText}. ${styleLine}`
           const ranFor = ((Date.now() - attemptStartAt) / 1000).toFixed(1)
           const silent = e?.name === 'AbortError' || /abort/i.test(e?.message || '')
           if (attempt.label.startsWith('gemini:')) geminiSilent = silent ? geminiSilent + 1 : 0
-          if (silent && attempt.label.startsWith('gemini:')) silentModels.set(attempt.label.slice(7), Date.now())
+          if (silent && attempt.label.startsWith('gemini:')) {
+            silentModels.set(attempt.label.slice(7), Date.now())
+            if (!attempt.lastResort && geminiNeedsCooldown(null, e)) queueGeminiLastChance()
+          }
           trail.push(`${attempt.label.replace('gemini:gemini-', 'g')}=${silent ? 'silent' : 'error'} ${ranFor}s`)
           break
         }
@@ -1583,12 +1672,13 @@ Today's date is ${todayText}. ${styleLine}`
         trail.push(`${attempt.label.replace('gemini:gemini-', 'g')}=${result.status}${result.status === 502 && result.detail ? ' ' + String(result.detail).slice(0, 30) : ''}`)
         if (result.status === 429) sawRateLimit = true
         if (result.status === 503) sawOverload = true
+        if (attempt.label.startsWith('gemini:') && !attempt.lastResort && geminiNeedsCooldown(result)) queueGeminiLastChance()
         if (result.status === 400 && hardThink && attempt.label.startsWith('gemini:')) {
           const m = attempt.label.slice('gemini:'.length)
           if (!thinkFallback.has(m)) { thinkFallback.add(m); if (i < maxTries - 1) continue }
         }
         const busy = result.status === 429 || result.status === 503
-        if (busy && i < maxTries - 1) {
+        if (busy && i < maxTries - 1 && !attempt.label.startsWith('gemini:')) {
           await new Promise((resolve) => setTimeout(resolve, 500))
           continue
         }
@@ -1664,10 +1754,10 @@ Today's date is ${todayText}. ${styleLine}`
     try {
       const drawQuestion = guardQuestion
       const fin = finalizeDrawings(text, { question: drawQuestion, tool: effTool })
-      text = fin.text
-      // Asked for a drawing and still none (a beam, a circuit...): one quick, focused retry.
-      const missedTopic = alwaysDraw && fin.drawn === 0 && STRONG_TOPIC.test(drawQuestion) && /\d/.test(drawQuestion) && ['chat', 'project', 'pastq', 'notes', 'tutor', 'verify'].includes(effTool)
-      if ((fin.wanted || missedTopic) && DEADLINE - Date.now() > 14000) {
+      text = removeUnknownCountryMapBlocks(fin.text)
+      // Only explicit drawing requests get the extra drawing-model retry.
+      // "Always draw" is already represented in the first-answer instructions.
+      if (fin.wanted && DEADLINE - Date.now() > 14000) {
         const spec = await aiDrawingSpec({ question: drawQuestion, reply: text })
         if (spec) text = text.trimEnd() + drawingBlock(spec)
       }
@@ -1939,3 +2029,5 @@ Today's date is ${todayText}. ${styleLine}`
     return fail(500, "Something went wrong on RADIUS's end. Please try again.")
   }
 }
+
+export { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry }
