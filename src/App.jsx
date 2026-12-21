@@ -186,6 +186,19 @@ function Dashboard({ session }) {
     loadProjects()
   }, [])
 
+  // PWA manifest shortcuts: open straight into New Chat, Study Pack or Past Qs.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const toolParam = params.get('tool')
+      const isShortcutTool = TOOLS.some((t) => t.id === toolParam)
+      if (!isShortcutTool && params.get('new') !== '1') return
+      handleNewChat()
+      setTool(isShortcutTool ? toolParam : 'chat')
+      window.history.replaceState({}, '', window.location.pathname)
+    } catch (e) { /* ignore */ }
+  }, [])
+
   // Files of the open project, refreshed while any of them is still being read.
   useEffect(() => {
     if (!activeProject) { setProjectFiles([]); return }

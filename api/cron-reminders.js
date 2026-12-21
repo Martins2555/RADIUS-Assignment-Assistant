@@ -1,5 +1,21 @@
+import { timingSafeEqual } from 'crypto'
 import { createClient } from '@supabase/supabase-js'
 import { sendToSubscriptions } from './_push.js'
+
+// Constant-time string comparison so the endpoint cannot leak secret bytes
+// through how fast a wrong bearer token fails.
+export function safeSecretEqual(given, expected) {
+  const a = Buffer.from(String(given ?? ''), 'utf8')
+  const b = Buffer.from(String(expected ?? ''), 'utf8')
+  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b)
+}
+
+export function isCronAuthorized(authorizationHeader, secret) {
+  if (!secret) return false
+  const header = String(authorizationHeader || '')
+  if (!header.startsWith('Bearer ')) return false
+  return safeSecretEqual(header.slice(7), secret)
+}
 
 // Runs once a day (see vercel.json). Sends a streak reminder to students who
 // used RADIUS yesterday but not yet today, and who switched reminders on.
@@ -11,7 +27,7 @@ export default async function handler(req, res) {
   if (!secret) {
     return res.status(500).json({ error: 'CRON_SECRET is not set in Vercel' })
   }
-  if (req.headers.authorization !== `Bearer ${secret}`) {
+  if (!isCronAuthorized(req.headers.authorization, secret)) {
     return res.status(401).json({ error: 'Unauthorized' })
   }
   if (!process.env.VITE_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {

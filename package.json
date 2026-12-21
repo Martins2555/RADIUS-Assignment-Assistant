@@ -3,16 +3,23 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
+  "packageManager": "npm@10.9.8",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "prebuild": "node check-files.mjs",
     "build": "vite build",
     "check": "node check-files.mjs",
-    "test": "node --test tests/*.test.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "preview": "vite preview"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
+    "@vercel/analytics": "^2.0.1",
+    "@vercel/speed-insights": "^2.1.1",
     "docx": "^9.5.0",
     "highlight.js": "^11.10.0",
     "katex": "^0.16.11",
@@ -30,6 +37,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.1"
+    "jsdom": "^25.0.1",
+    "vite": "^5.4.1",
+    "vitest": "^2.1.9"
   }
 }

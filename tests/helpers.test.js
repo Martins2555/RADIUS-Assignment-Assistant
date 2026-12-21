@@ -1,0 +1,70 @@
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import { smartTitle, splitStudy, buildHistory, extractFilesFromContent } from '../src/helpers.js'
+
+test('smartTitle cleans chatty leads and adds a short prefix for tool chats', () => {
+  assert.equal(smartTitle('Please solve question 1: Find the derivative of x^2'), 'The derivative of x^2')
+  assert.equal(smartTitle('y = x^2', { tool: 'graph' }), 'Graph: Y = x^2')
+  assert.equal(smartTitle(''), '')
+  assert.ok(smartTitle('Explain photosynthesis').length <= 46)
+})
+
+test('splitStudy separates visible text from KIND, STUDY and SRC hidden markers', () => {
+  const deck = { flashcards: [{ q: 'What is 2+2?', a: '4' }], quiz: [] }
+  const sources = [{ t: 'Example source', u: 'https://example.com/source' }]
+  const content =
+    '<!--KIND:explain-->\nHere is the explanation.\n' +
+    `<!--STUDY:${encodeURIComponent(JSON.stringify(deck))}-->` +
+    `\n<!--SRC:${encodeURIComponent(JSON.stringify(sources))}-->`
+  const out = splitStudy(content)
+  assert.equal(out.kind, 'explain')
+  assert.deepEqual(out.deck, deck)
+  assert.deepEqual(out.sources, sources)
+  assert.ok(out.text.includes('Here is the explanation.'))
+  assert.ok(!out.text.includes('<!--'))
+
+  // Broken encoded JSON does not crash the reader.
+  assert.equal(splitStudy('Text <!--STUDY:%E0%A4%A-->').deck, null)
+  assert.deepEqual(splitStudy('Plain reply').deck, null)
+  assert.equal(splitStudy('Plain reply').text, 'Plain reply')
+})
+
+test('buildHistory strips hidden markers and merges consecutive turns from the same side', () => {
+  const deck = { quiz: [{ q: 'A?', options: ['1'], answer: 0 }] }
+  const msgs = [
+    { role: 'assistant', content: 'First greeting' }, // leading assistant is kept by buildHistory (model wrapper handles turn order)
+    { role: 'user', content: 'Hello' },
+    { role: 'user', content: 'Please help with physics' },
+    { role: 'assistant', content: `<!--KIND:solution-->\nSolution steps\n<!--STUDY:${encodeURIComponent(JSON.stringify(deck))}-->` },
+  ]
+  const h = buildHistory(msgs)
+  assert.deepEqual(h.map((t) => t.role), ['assistant', 'user', 'assistant'])
+  assert.equal(h[1].content, 'Hello\n\nPlease help with physics')
+  assert.ok(!h[2].content.includes('<!--'))
+  assert.ok(!h[2].content.includes('STUDY:'))
+  assert.ok(h[2].content.includes('Solution steps'))
+
+  // Messages that become empty after cleaning are skipped, and empty input is safe.
+  assert.deepEqual(buildHistory([{ role: 'user', content: '' }, null].filter(Boolean)), [])
+  assert.deepEqual(buildHistory(null), [])
+})
+
+test('extractFilesFromContent pulls only storage-backed attachments and caps at 15', () => {
+  const base = 'https://abc.supabase.co/storage/v1/object/sign/assignment-images/u'
+  const content = [
+    `![assignment image](${base}/photo.jpeg?token=abc)`,
+    `[📄 notes.pdf](${base}/notes.pdf?token=def)`,
+    '[external](https://example.com/file.pdf)',
+    `![noext](${base}/blob-no-extension?token=ghi)`,
+    '![other](https://cdn.example.com/image.png)',
+  ].join('\n')
+  assert.deepEqual(extractFilesFromContent(content), [
+    { url: `${base}/photo.jpeg?token=abc`, mimeType: 'image/jpeg' },
+    { url: `${base}/notes.pdf?token=def`, mimeType: 'application/pdf' },
+    { url: `${base}/blob-no-extension?token=ghi`, mimeType: 'image/jpeg' },
+  ])
+
+  const many = Array.from({ length: 20 }, (_, i) => `![img](${base}/img${i}.png?token=x)`).join(' ')
+  assert.equal(extractFilesFromContent(many).length, 15)
+  assert.deepEqual(extractFilesFromContent(''), [])
+})
