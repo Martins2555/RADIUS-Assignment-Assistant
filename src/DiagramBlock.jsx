@@ -313,6 +313,8 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
   const [mapRegions, setMapRegions] = useState([])
   const [detailStatus, setDetailStatus] = useState('')
   const boxRef = useRef(null)
+  const viewRef = useRef(view)
+  viewRef.current = view
   const pointers = useRef(new Map())
   const pinchDistance = useRef(0)
   const requested = useRef(new Set())
