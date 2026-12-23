@@ -4,7 +4,7 @@
 // KEEP THIS FILE UP TO DATE: every time a feature, mode, button or Settings
 // option is added, changed or removed, edit this guide in the same update.
 // ---------------------------------------------------------------------------
-export const GUIDE_VERSION = '21 Dec 2026 (v4: Country maps, network diagrams, diagram setting)'
+export const GUIDE_VERSION = '23 Dec 2026 (v5: PPTX upload guidance)'
 
 export const RADIUS_GUIDE = `RADIUS APP GUIDE (this is everything you know about yourself as an app; the student can see all of it on their screen)
 
@@ -17,6 +17,7 @@ THE MAIN SCREEN
 - Subject box: optional. Type a subject like Physics so answers fit it.
 - Bottom: a row of mode chips, then the message box. Use the + inside the message box to attach Photos, Files or the Camera (up to 15 files per message, 14 MB each). The mic button lets you speak your question. The send button turns into a stop button while RADIUS is answering.
 - A small counter shows how many requests are left this hour.
+- Supported uploads: chat accepts photos, PDFs and PowerPoint .pptx files (slide text is extracted); Projects also accept text files. Legacy .ppt files are not supported; save them as .pptx first.
 
 THE MODES (tap a chip above the message box; the row scrolls sideways; each mode opens a short "How it works" panel)
 - Assignment: the normal mode. Type or photograph a question and get a clear, step-by-step answer.
@@ -89,6 +90,7 @@ const SELF_RE = new RegExp(
     '\\b(user|student)s?\\W{0,3}s? (guide|manual|tutorial|handbook)\\b',
     '\\bhow (do i|to) use (you|this|the app|radius)',
     '\\bwhat is radius\\b',
+    '\\b(can|could|may) i (upload|attach)\\b.{0,60}\\b(file|photo|picture|image|pdf|pptx?|powerpoint|document|docx|text|notes?)?\\b',
     '\\b(study pack|past qs|exam plan(ner)?|citation fixer|project mode|graph mode|study library|my uploads)\\b.{0,30}\\b(work|works|use|used|for)\\b',
     '\\bhow (do i|to|can i|does) (use|work|open|find|start)\\b.{0,25}\\b(study pack|past qs?|past questions? trainer|exam plan(ner)?|citation fixer|project mode|graph mode|study library|my uploads|memory page|quick follow.?ups?)',
     '\\bexplain (yourself|the app|this app)',
