@@ -65,6 +65,13 @@ button:disabled { cursor: default; }
 /* 16px stops iPhones zooming into a field when it is tapped */
 input, textarea, select { font-size: 16px; }
 input:focus, textarea:focus, select:focus { outline: none; }
+.bottom-input, .bottom-input:focus, .bottom-input:focus-visible {
+  outline: 0 !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  -webkit-appearance: none;
+  appearance: none;
+}
 input::placeholder, textarea::placeholder { opacity: 0.55; }
 
 img { max-width: 100%; }

@@ -44,6 +44,10 @@ test('renders every registered diagram type, including pulley and 50m small-coun
     assert.ok(outlines.some((c) => c.name === country), `${country} outline should exist`)
     assert.ok(renderDiagram({ type: 'country_map', country, locations: [] }, palette, { countryOutlines: outlines }).svg.includes('Natural Earth'))
   }
+  const africa = renderDiagram({ type: 'country_map', country: 'Africa', highlight: ['Nigeria', 'Gabon'] }, palette, { countryOutlines: outlines }).svg
+  assert.match(africa, /Africa/)
+  assert.match(africa, /Nigeria/)
+  assert.match(africa, /Gabon/)
 })
 
 test('series, parallel, plane, and support wording alone does not request diagrams', () => {
@@ -70,11 +74,13 @@ test('a plain-language show-map request counts as an explicit drawing request wi
 })
 
 test('unknown country map blocks are removed while surrounding answer text survives', () => {
-  const text = 'The answer is 42.\n\n```diagram\n{"type":"country_map","country":"Atlantis"}\n```\n\nThat is the result.'
+  const text = 'The answer is 42.\n\n```diagram\n{"type":"country_map","country":"Africa","highlight":["Nigeria","Gabon"]}\n```\n\n```diagram\n{"type":"country_map","country":"Atlantis"}\n```\n\nThat is the result.'
   const cleaned = removeUnknownCountryMapBlocks(text)
   assert.match(cleaned, /The answer is 42/)
   assert.match(cleaned, /That is the result/)
-  assert.doesNotMatch(cleaned, /country_map/)
+  assert.match(cleaned, /"country":"Africa"/)
+  assert.doesNotMatch(cleaned, /Atlantis/)
+  assert.equal(isKnownCountry('Africa'), true)
   assert.equal(isKnownCountry('Cabo Verde'), true)
   assert.equal(isKnownCountry('Atlantis'), false)
 })

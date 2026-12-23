@@ -2118,6 +2118,7 @@ function Dashboard({ session }) {
           )}
         </div>
         <textarea
+          className="bottom-input"
           ref={textAreaRef}
           rows={1}
           placeholder={listening ? 'Listening...' : TOOL_PLACEHOLDERS[tool]}
