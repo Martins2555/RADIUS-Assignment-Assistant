@@ -1,7 +1,8 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import outlines from '../src/countryOutlines.js'
-import { renderDiagram, DIAGRAM_TYPES } from '../src/diagrams.js'
+import { renderDiagram, DIAGRAM_TYPES, getCountryMapViewport } from '../src/diagrams.js'
+import { loadRegionCollection } from 'react-svg-worldmap-regions'
 import { wantsDrawing, finalizeDrawings } from '../src/drawingExtract.js'
 import { runProviderFallback, coolGemini, isGeminiCooling, orderTextAttempts } from '../api/_providerRouting.js'
 
@@ -48,6 +49,22 @@ test('renders every registered diagram type, including pulley and 50m small-coun
   assert.match(africa, /Africa/)
   assert.match(africa, /Nigeria/)
   assert.match(africa, /Gabon/)
+})
+
+test('map Explore zoom keeps lon/lat geometry and adds lazy Natural Earth admin-1 boundaries', async () => {
+  const spec = { type: 'country_map', country: 'Nigeria' }
+  const full = getCountryMapViewport(spec, outlines)
+  const zoom = getCountryMapViewport(spec, outlines, { scale: 8, cx: full.cx, cy: full.cy })
+  assert.ok((zoom.east - zoom.west) < (full.east - full.west) / 7.9)
+  const regions = await loadRegionCollection('NG', { tier: 'all', level: 1 })
+  assert.ok(regions?.regions?.length >= 30, 'Nigeria state boundaries should be available')
+  const svg = renderDiagram(spec, palette, {
+    countryOutlines: outlines,
+    mapView: { scale: 9, cx: full.cx, cy: full.cy },
+    mapRegions: regions.regions.map((r) => ({ ...r, countryCode: 'NG', countryName: 'Nigeria', countryNumeric: '566' })),
+  }).svg
+  assert.match(svg, /Abia/)
+  assert.match(svg, /clipPath/)
 })
 
 test('series, parallel, plane, and support wording alone does not request diagrams', () => {

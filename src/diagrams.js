@@ -1244,69 +1244,121 @@ function networkDiagram(spec, p) {
 
 // Draw country boundaries from the bundled, simplified Natural Earth dataset,
 // rather than asking the language model to invent geographic outlines.
-function countryMap(spec, p, outlines) {
+function mapCountryCentroid(country) {
+  const ring = country.rings.reduce((best, item) => item.length > best.length ? item : best, [])
+  const pts = ring.slice(0, -1)
+  return pts.length ? [pts.reduce((sum, q) => sum + q[0], 0) / pts.length, pts.reduce((sum, q) => sum + q[1], 0) / pts.length] : [NaN, NaN]
+}
+
+function mapBase(spec, outlines) {
   const query = String(spec.country || spec.name || '').trim()
   if (!query) throw new Error('Map needs a country or region name.')
   if (!Array.isArray(outlines)) throw new Error('Map data is still loading.')
   const region = findMapRegion(query)
   const country = outlines.find((c) => countryMatches(c, query))
   if (!region && !country) throw new Error(`No outline is available for "${query}".`)
-
-  const centroid = (c) => {
-    const ring = c.rings.reduce((best, item) => item.length > best.length ? item : best, [])
-    const pts = ring.slice(0, -1)
-    return pts.length ? [pts.reduce((s, q) => s + q[0], 0) / pts.length, pts.reduce((s, q) => s + q[1], 0) / pts.length] : [NaN, NaN]
-  }
-  const inBounds = (c) => {
-    const [lon, lat] = centroid(c)
-    const [west, east, south, north] = region.bounds
-    return lon >= west && lon <= east && lat >= south && lat <= north
-  }
-  const countries = region ? outlines.filter(inBounds) : [country]
+  const countries = region
+    ? outlines.filter((c) => {
+        const [lon, lat] = mapCountryCentroid(c)
+        const [west, east, south, north] = region.bounds
+        return lon >= west && lon <= east && lat >= south && lat <= north
+      })
+    : [country]
   if (!countries.length) throw new Error(`No outlines are available for ${region.name}.`)
   const highlights = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
   const highlighted = new Set(highlights.map((name) => outlines.find((c) => countryMatches(c, name))).filter(Boolean))
-  const all = countries.flatMap((c) => c.rings.flat())
-  const minLon = region ? region.bounds[0] : Math.min(...all.map((q) => q[0]))
-  const maxLon = region ? region.bounds[1] : Math.max(...all.map((q) => q[0]))
-  const minLat = region ? region.bounds[2] : Math.min(...all.map((q) => q[1]))
-  const maxLat = region ? region.bounds[3] : Math.max(...all.map((q) => q[1]))
+  const all = region ? [] : country.rings.flat()
+  let west = region ? region.bounds[0] : Math.min(...all.map((q) => q[0]))
+  let east = region ? region.bounds[1] : Math.max(...all.map((q) => q[0]))
+  let south = region ? region.bounds[2] : Math.min(...all.map((q) => q[1]))
+  let north = region ? region.bounds[3] : Math.max(...all.map((q) => q[1]))
+  // Expand the shorter dimension so zooming keeps the same map projection and
+  // does not stretch the geography when the SVG is fitted to its viewBox.
+  const aspect = 336 / 208
+  const width = Math.max(0.1, east - west)
+  const height = Math.max(0.1, north - south)
+  const cx = (west + east) / 2
+  const cy = (south + north) / 2
+  if (width / height > aspect) { const fittedH = width / aspect; south = cy - fittedH / 2; north = cy + fittedH / 2 }
+  else { const fittedW = height * aspect; west = cx - fittedW / 2; east = cx + fittedW / 2 }
+  return { query, region, country, countries, highlighted, west, east, south, north, cx, cy }
+}
+
+export function getCountryMapViewport(spec, outlines, view = null) {
+  const base = mapBase(spec, outlines)
+  const scale = Math.min(64, Math.max(1, Number(view?.scale) || 1))
+  const cx = Number.isFinite(view?.cx) ? view.cx : base.cx
+  const cy = Number.isFinite(view?.cy) ? view.cy : base.cy
+  const halfW = (base.east - base.west) / (2 * scale)
+  const halfH = (base.north - base.south) / (2 * scale)
+  return { west: cx - halfW, east: cx + halfW, south: cy - halfH, north: cy + halfH, cx, cy, scale }
+}
+
+let mapClipSequence = 0
+function countryMap(spec, p, outlines, context = {}) {
+  const base = mapBase(spec, outlines)
+  const view = getCountryMapViewport(spec, outlines, context.mapView)
+  const { region, country, countries, highlighted } = base
   const W = 380
   const H = 300
-  const pad = 22
-  const sx = (W - pad * 2) / Math.max(0.1, maxLon - minLon)
-  const sy = (H - 92) / Math.max(0.1, maxLat - minLat)
-  const scale = Math.min(sx, sy)
-  const pxW = (maxLon - minLon) * scale
-  const pxH = (maxLat - minLat) * scale
-  const ox = (W - pxW) / 2
-  const oy = 42 + (H - 92 - pxH) / 2
-  const project = ([lon, lat]) => [ox + (lon - minLon) * scale, oy + (maxLat - lat) * scale]
+  const left = 22
+  const top = 42
+  const plotW = 336
+  const plotH = 208
+  const project = ([lon, lat]) => [left + (lon - view.west) / (view.east - view.west) * plotW, top + (view.north - lat) / (view.north - view.south) * plotH]
   const highlightTitle = [...highlighted].map((c) => c.name).join(', ')
   const title = spec.title || (region ? `${region.name}${highlighted.size ? ` — ${highlightTitle} highlighted` : ' — schematic map'}` : `${country.name} — schematic map`)
-  let body = T(W / 2, 22, String(title), { size: 14, weight: 700, fill: p.text })
+  const clipId = `radius-map-clip-${++mapClipSequence}`
+  let shapes = ''
   for (const c of countries) for (const ring of c.rings) {
     if (ring.length < 4) continue
     const selected = !region || highlighted.has(c)
     const points = ring.map(project).map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ')
-    body += `<polygon points="${points}" fill="${selected ? p.accent : p.sub}" fill-opacity="${selected ? '0.24' : '0.08'}" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.95' : '0.55'}" stroke-width="${selected ? '1.35' : '0.55'}" stroke-linejoin="round"/>`
+    shapes += `<polygon points="${points}" fill="${selected ? p.accent : p.sub}" fill-opacity="${selected ? '0.24' : '0.08'}" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.95' : '0.55'}" stroke-width="${selected ? '1.35' : '0.55'}" stroke-linejoin="round"/>`
   }
-  for (const c of highlighted) {
-    if (!countries.includes(c)) continue
-    const [x, y] = project(centroid(c))
-    body += T(x, y, c.name, { size: 9, weight: 700, fill: p.text, halo: p.bg })
+  const details = context.mapView?.scale >= 2.5 && Array.isArray(context.mapRegions) ? context.mapRegions : []
+  for (const detail of details) {
+    const countryCode = String(detail.countryCode || '').toUpperCase()
+    const selected = region
+      ? [...highlighted].some((c) => String(c.id) === String(detail.countryNumeric) || countryMatches(c, detail.countryName))
+      : countryMatches(country, detail.countryName)
+    const geom = detail.geometry
+    const polygons = geom?.type === 'Polygon' ? [geom.coordinates] : (geom?.type === 'MultiPolygon' ? geom.coordinates : [])
+    for (const polygon of polygons) {
+      const ring = polygon?.[0]
+      if (!Array.isArray(ring) || ring.length < 3) continue
+      const points = ring.map(project).map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ')
+      shapes += `<polygon points="${points}" fill="none" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.9' : '0.72'}" stroke-width="${selected ? '0.72' : '0.48'}" stroke-linejoin="round"/>`
+    }
+    if (context.mapView?.scale >= 9 && selected) {
+      const pts = polygons.flatMap((poly) => poly?.[0] || [])
+      if (pts.length) {
+        const lon = pts.reduce((sum, q) => sum + q[0], 0) / pts.length
+        const lat = pts.reduce((sum, q) => sum + q[1], 0) / pts.length
+        const [x, y] = project([lon, lat])
+        shapes += T(x, y, detail.name, { size: 7, fill: p.text, halo: p.bg })
+      }
+    }
   }
   const locations = Array.isArray(spec.locations) ? spec.locations.slice(0, 20) : []
   for (const loc of locations) {
     const lon = Number(loc?.lon)
     const lat = Number(loc?.lat)
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) continue
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < view.west || lon > view.east || lat < view.south || lat > view.north) continue
     const [x, y] = project([lon, lat])
     const label = String(loc.label || loc.name || '').slice(0, 40)
-    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${p.text}" stroke="${p.bg}" stroke-width="2"/>`
-    if (label) body += T(x + 7, y - 7, label, { size: 11, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
+    shapes += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${p.text}" stroke="${p.bg}" stroke-width="2"/>`
+    if (label) shapes += T(x + 7, y - 7, label, { size: 11, weight: 700, anchor: 'start', fill: p.text, halo: p.bg })
   }
-  body += T(W / 2, H - 12, `Schematic map • Natural Earth 1:110m boundaries${region ? ' • national borders simplified' : ''}`, { size: 10, fill: p.sub })
+  for (const c of highlighted) {
+    if (!countries.includes(c)) continue
+    const [x, y] = project(mapCountryCentroid(c))
+    shapes += T(x, y, c.name, { size: 9, weight: 700, fill: p.text, halo: p.bg })
+  }
+  let body = T(W / 2, 22, String(title), { size: 14, weight: 700, fill: p.text })
+  body += `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs><g clip-path="url(#${clipId})">${shapes}</g>`
+  const attribution = details.length ? 'Natural Earth 1:10m state/province + 1:50m country boundaries' : 'Natural Earth country boundaries'
+  body += T(W / 2, H - 12, `Schematic map • ${attribution}${region ? ' • simplified at low zoom' : ''}`, { size: 9, fill: p.sub })
   return wrap(W, H, body)
 }
 
@@ -2371,7 +2423,7 @@ export function renderDiagram(spec, p, context = {}) {
       return networkDiagram(spec, p)
     case 'country_map':
     case 'map':
-      return countryMap(spec, p, context.countryOutlines)
+      return countryMap(spec, p, context.countryOutlines, context)
     case 'sfd':
       return sfd(spec, p)
     case 'stress_strain':

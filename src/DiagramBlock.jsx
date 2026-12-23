@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES } from './diagrams.js'
+import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport } from './diagrams.js'
+import { mapNameKey, countryMatches, findMapRegion } from './mapRegions.js'
 import { renderGraph } from './graphs.js'
 import { parseLoose } from './jsonLoose.js'
 import { canonicalizeDrawings, normalizeSpec } from './drawingExtract.js'
@@ -295,6 +296,183 @@ function build(kind, source, pal, partial, countryOutlines) {
 // One drawing from a fenced block. kind: 'diagram' | 'graph' | 'svg' | 'json'
 // The student never sees an error here: a drawing is either shown, or (while
 // the reply is still arriving) a short "Drawing..." card, or nothing at all.
+let admin1IndexPromise
+const loadAdmin1Index = () => {
+  if (!admin1IndexPromise) admin1IndexPromise = fetch(`${import.meta.env.BASE_URL}admin1/index.json`).then((r) => {
+    if (!r.ok) throw new Error('Admin-1 index unavailable')
+    return r.json()
+  })
+  return admin1IndexPromise
+}
+const admin1DataCache = new Map()
+
+function CountryMapView({ spec, c, print, countryOutlines }) {
+  const pal = useMemo(() => paletteFrom(c), [c.text, c.subtext, c.accent, c.surfaceAlt, c.border])
+  const [explore, setExplore] = useState(false)
+  const [view, setView] = useState(null)
+  const [mapRegions, setMapRegions] = useState([])
+  const [detailStatus, setDetailStatus] = useState('')
+  const boxRef = useRef(null)
+  const pointers = useRef(new Map())
+  const pinchDistance = useRef(0)
+  const requested = useRef(new Set())
+
+  const out = useMemo(() => {
+    try { return { ok: renderDiagram(spec, pal, { countryOutlines, mapView: view, mapRegions }) } }
+    catch (e) { return { err: e.message || 'Map could not be drawn.' } }
+  }, [spec, pal, countryOutlines, view, mapRegions])
+  const viewport = useMemo(() => {
+    try { return getCountryMapViewport(spec, countryOutlines, view) } catch (e) { return null }
+  }, [spec, countryOutlines, view])
+
+  // Load Natural Earth admin-1 state/province geometry only after the user
+  // enters Explore and zooms in. Each country/LOD is a separate lazy chunk.
+  useEffect(() => {
+    const scale = view?.scale || 1
+    if (!explore || scale < 2.5 || !viewport || !Array.isArray(countryOutlines)) return
+    const region = findMapRegion(spec.country || spec.name)
+    const selectedNames = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
+    const selected = new Set(selectedNames.map(mapNameKey))
+    const target = countryOutlines.find((country) => countryMatches(country, spec.country || spec.name))
+    const visible = countryOutlines.filter((country) => {
+      const ring = country.rings.reduce((best, r) => r.length > best.length ? r : best, [])
+      const pts = ring.slice(0, -1)
+      if (!pts.length) return false
+      const lon = pts.reduce((sum, p) => sum + p[0], 0) / pts.length
+      const lat = pts.reduce((sum, p) => sum + p[1], 0) / pts.length
+      if (region) return lon >= viewport.west && lon <= viewport.east && lat >= viewport.south && lat <= viewport.north
+      return country === target || [...selected].some((name) => countryMatches(country, name))
+    }).sort((a, b) => {
+      const selectedA = [a.name, ...(a.aliases || [])].some((n) => selected.has(mapNameKey(n)))
+      const selectedB = [b.name, ...(b.aliases || [])].some((n) => selected.has(mapNameKey(n)))
+      return Number(selectedB) - Number(selectedA)
+    }).slice(0, 8)
+    const load = async () => {
+      const byName = await loadAdmin1Index()
+      const jobs = visible.map((country) => {
+        const names = [country.name, ...(country.aliases || [])]
+        const match = Object.entries(byName).find(([, info]) => names.some((name) => mapNameKey(name) === mapNameKey(info.name)))
+        if (!match) return null
+        const [code, info] = match
+        const key = code
+        if (requested.current.has(key)) return null
+        requested.current.add(key)
+        let request = admin1DataCache.get(code)
+        if (!request) {
+          request = fetch(`${import.meta.env.BASE_URL}admin1/${code}.json`).then((r) => {
+            if (!r.ok) throw new Error(`Admin-1 data unavailable for ${code}`)
+            return r.json()
+          })
+          admin1DataCache.set(code, request)
+        }
+        return request.then((collection) => ({ collection, country, info })).catch(() => null)
+      }).filter(Boolean)
+      if (!jobs.length) return
+      setDetailStatus('Loading state and province boundaries…')
+      const result = (await Promise.all(jobs)).filter((x) => x?.collection?.features?.length)
+      if (!result.length) {
+        setDetailStatus('Detailed state/province boundaries are not available for this view.')
+        return
+      }
+      setMapRegions((prev) => {
+        const keyed = new Map(prev.map((r) => [`${r.countryCode}:${r.id}`, r]))
+        result.forEach(({ collection, country, info }) => collection.features.forEach((feature, index) => {
+          const id = feature.properties?.i || `${info.name}-${index}`
+          keyed.set(`${info.name}:${id}`, {
+            id,
+            name: feature.properties?.n || feature.properties?.name || id,
+            countryCode: info.name,
+            countryName: info.name,
+            countryNumeric: country.id,
+            geometry: feature.geometry,
+          })
+        }))
+        return [...keyed.values()]
+      })
+      setDetailStatus(`Loaded detailed boundaries for ${result.map((x) => x.info.name).join(', ')}.`)
+    }
+    load().catch(() => setDetailStatus('Could not load detailed boundaries. Try zooming again.'))
+  }, [explore, view?.scale, view?.cx, view?.cy, viewport, countryOutlines, spec])
+
+  const zoomAt = (factor, fx = 0.5, fy = 0.5) => {
+    const current = viewRef.current
+    const old = getCountryMapViewport(spec, countryOutlines, current)
+    const oldScale = old.scale
+    const nextScale = Math.max(1, Math.min(64, oldScale / factor))
+    const anchorLon = old.west + fx * (old.east - old.west)
+    const anchorLat = old.north - fy * (old.north - old.south)
+    const base = getCountryMapViewport(spec, countryOutlines, { scale: nextScale, cx: old.cx, cy: old.cy })
+    const width = base.east - base.west
+    const height = base.north - base.south
+    setView({ scale: nextScale, cx: anchorLon - (fx - 0.5) * width, cy: anchorLat + (fy - 0.5) * height })
+  }
+
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el || !explore) return undefined
+    const onWheel = (e) => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      zoomAt(Math.exp(e.deltaY * 0.0015), (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [explore, spec, countryOutlines])
+
+  const onPointerDown = (e) => {
+    if (!explore) return
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch (err) { /* ignore */ }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()]
+      pinchDistance.current = Math.hypot(a.x - b.x, a.y - b.y)
+    }
+  }
+  const onPointerMove = (e) => {
+    if (!explore || !pointers.current.has(e.pointerId) || !viewport || !boxRef.current) return
+    const prev = pointers.current.get(e.pointerId)
+    const rect = boxRef.current.getBoundingClientRect()
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()]
+      const distance = Math.hypot(a.x - b.x, a.y - b.y)
+      if (pinchDistance.current > 0 && distance > 0) {
+        const midX = (a.x + b.x) / 2
+        const midY = (a.y + b.y) / 2
+        zoomAt(pinchDistance.current / distance, (midX - rect.left) / rect.width, (midY - rect.top) / rect.height)
+      }
+      pinchDistance.current = distance
+      return
+    }
+    const dx = (e.clientX - prev.x) / rect.width * (viewport.east - viewport.west)
+    const dy = (e.clientY - prev.y) / rect.height * (viewport.north - viewport.south)
+    setView({ scale: viewport.scale, cx: viewport.cx - dx, cy: viewport.cy + dy })
+  }
+  const onPointerUp = (e) => { pointers.current.delete(e.pointerId); pinchDistance.current = 0 }
+  const getOut = () => renderDiagram(spec, EXPORT_PAL, { countryOutlines, mapView: view, mapRegions })
+  if (out.err) return <Note c={c} text={out.err} />
+  return (
+    <Frame c={c}>
+      <div
+        ref={boxRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        style={{ padding: '0.6rem 0.4rem 0', touchAction: explore ? 'none' : 'auto', cursor: explore ? 'grab' : 'default', userSelect: 'none' }}
+        dangerouslySetInnerHTML={{ __html: out.ok.svg }}
+      />
+      {!print && <Bar c={c} status={explore ? (detailStatus || 'Drag or pinch to zoom; use +/− for precise control') : ''}>
+        <SmallBtn c={c} active={explore} onClick={() => setExplore((v) => !v)}>{explore ? 'Done' : 'Explore'}</SmallBtn>
+        {explore && <SmallBtn c={c} label="Zoom in" onClick={() => zoomAt(0.65)}>+</SmallBtn>}
+        {explore && <SmallBtn c={c} label="Zoom out" onClick={() => zoomAt(1 / 0.65)}>{'−'}</SmallBtn>}
+        {explore && view && <SmallBtn c={c} onClick={() => { setView(null); setDetailStatus('') }}>Reset</SmallBtn>}
+        <DownloadControl c={c} name="radius-map" getOut={getOut} />
+      </Bar>}
+    </Frame>
+  )
+}
+
 export function DiagramBlock({ kind, source, c, print }) {
   const pal = useMemo(() => paletteFrom(c), [c.text, c.subtext, c.accent, c.surfaceAlt, c.border])
   const [countryOutlines, setCountryOutlines] = useState(null)
@@ -328,6 +506,9 @@ export function DiagramBlock({ kind, source, c, print }) {
     return null
   }
   if (shown.graph) return <GraphView spec={shown.graph} c={c} print={print} />
+  if (shown.spec && ['country_map', 'map'].includes(inferType(shown.spec))) {
+    return <CountryMapView spec={shown.spec} c={c} print={print} countryOutlines={countryOutlines} />
+  }
   const out = shown.svg || shown.diagram
   const exportOut = () => (shown.free ? prepareFreeSvg(source, EXPORT_PAL) : renderDiagram(shown.spec, EXPORT_PAL, { countryOutlines }))
   return <DiagramView out={out} c={c} name={`radius-${kind === 'svg' ? 'drawing' : 'diagram'}`} print={print} getOut={exportOut} />

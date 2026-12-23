@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "prebuild": "node check-files.mjs",
+    "prebuild": "node check-files.mjs && node scripts/build-admin1-data.mjs",
     "build": "vite build",
     "check": "node check-files.mjs",
     "test": "vitest run",
@@ -29,10 +29,12 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.0.1",
+    "react-svg-worldmap-regions": "^1.0.0",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.0",
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
+    "topojson-client": "^3.1.0",
     "unified": "^11.0.5",
     "web-push": "^3.6.7"
   },
