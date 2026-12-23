@@ -486,7 +486,7 @@ export function ProjectHome({ c, projects, activeProject, files, uploading, gene
         ref={inputRef}
         type="file"
         multiple
-        accept="application/pdf,image/*,text/plain,.txt,.md"
+        accept="application/pdf,image/*,text/plain,.txt,.md,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
         style={{ display: 'none' }}
         onChange={(e) => { onUpload(e.target.files); e.target.value = '' }}
       />
@@ -497,7 +497,7 @@ export function ProjectHome({ c, projects, activeProject, files, uploading, gene
             {uploading ? 'Uploading...' : 'Add files'}
           </button>
         </div>
-        <p style={{ margin: '0.35rem 0 0', fontSize: '0.76rem', color: c.subtext }}>Optional. PDFs, photos of notes, or text files. Up to 12 MB each.</p>
+        <p style={{ margin: '0.35rem 0 0', fontSize: '0.76rem', color: c.subtext }}>Optional. PDFs, photos, text files or PowerPoint (.pptx) slides. Up to 12 MB each.</p>
         {projectError && <p style={{ color: 'var(--warn, #fbbf24)', fontSize: '0.8rem', marginTop: '0.5rem' }}>{projectError}</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.7rem' }}>
           {files.length === 0 && <p style={{ margin: 0, fontSize: '0.82rem', color: c.subtext }}>Nothing here yet. Add your notes, or generate notes from a topic below.</p>}

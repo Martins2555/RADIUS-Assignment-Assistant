@@ -102,6 +102,20 @@ export default async function handler(req, res) {
     const buffer = Buffer.from(await fileRes.arrayBuffer())
     if (buffer.length > MAX_FILE_BYTES) return await fail('This file is too large to read (limit 12 MB).')
 
+    // PowerPoint is converted to clean markdown text in the browser before it
+    // reaches project storage, so text files can be indexed directly without
+    // spending a vision-model call on them.
+    if (row.mime_type === 'text/plain' || row.mime_type === 'text/markdown') {
+      const text = buffer.toString('utf8').trim().slice(0, MAX_TEXT_CHARS)
+      if (!text) return await fail('Nothing readable was found in this file.')
+      const { error: updateError } = await db
+        .from('project_files')
+        .update({ extracted_text: text, char_count: text.length, status: 'ready', error: null })
+        .eq('id', fileId)
+      if (updateError) return await fail('Could not save the extracted text.')
+      return res.status(200).json({ ok: true, chars: text.length, partial: false })
+    }
+
     const parts = [
       { text: EXTRACT_PROMPT },
       { inline_data: { mime_type: row.mime_type || 'application/pdf', data: buffer.toString('base64') } },

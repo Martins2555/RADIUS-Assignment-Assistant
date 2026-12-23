@@ -25,7 +25,7 @@ THE MODES (tap a chip above the message box; the row scrolls sideways; each mode
 - Graph: type an equation (like y = x^2 - 4x + 3), several equations, or data points. RADIUS plots a clean graph with intercepts and turning points, and can shade areas. Tap Explore to drag and zoom, or Save image.
 - Citation: paste a link, title or DOI and name a style (APA, Harvard, IEEE, MLA or Chicago). You get the reference and the in-text citation. Missing details are marked in brackets, never invented.
 - Exam Plan: list your exams, dates, topics and hours per day. You get a day-by-day plan table. Tell RADIUS if you miss a day and it rebuilds the plan.
-- Project: create a named project, then either add your own notes, PDFs and photos, or have no files at all and tap Generate notes: type a topic (and optionally what to cover) and RADIUS writes study notes for the project. Then study from them: ask questions, Summarize project, Quiz on everything, Likely exam questions. Answers name the source file. You can keep several projects and mix your own files with generated notes.
+- Project: create a named project, then add notes, PDFs, photos, text files or PowerPoint presentations (slide text is extracted), or have no files at all and tap Generate notes: type a topic (and optionally what to cover) and RADIUS writes study notes for the project. Then study from them: ask questions, Summarize project, Quiz on everything, Likely exam questions. Answers name the source file. You can keep several projects and mix your own files with generated notes.
 - Tutor: learn a hard topic like a one-on-one lesson. RADIUS explains simply, gives an example, asks one check question, adapts to your answer and tells you where you are struggling.
 - Revision: type a topic or give notes and get a short summary, key formulas, likely exam questions, tap-to-flip flashcards and a scored quiz.
 - Verify: paste or photograph your finished solution. RADIUS checks every step (OK or Error), corrects mistakes, re-checks with a different method and flags anything questionable before you submit.
@@ -51,7 +51,7 @@ PAGES AND MENUS (menu button, top left)
 - Home, Assistant, Study Library, About.
 - Chat history: PINNED and RECENT chats. Long-press a chat to pin, rename or delete it. RADIUS names chats automatically.
 - Study Library: the quizzes, summaries, hints, solutions and explanations you saved.
-- My Uploads: images you saved so you can attach them again without going back to the gallery.
+- My Uploads: files you saved (including images, PDFs and PowerPoint presentations) so you can attach them again without choosing the file again.
 - Memory: short notes RADIUS keeps about you so you do not repeat yourself. You can view and remove them.
 
 SETTINGS
