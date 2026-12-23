@@ -2,7 +2,7 @@
 //
 // The app calls this beside the main reply, and only when a message looks like it is about the
 // student. It does not use up hourly requests. If anything fails, nothing is changed.
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient as createClient } from './_supabase.js'
 import { getUserFromToken } from './_auth.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)

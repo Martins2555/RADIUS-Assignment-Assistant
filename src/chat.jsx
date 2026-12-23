@@ -45,7 +45,7 @@ function SourceChips({ sources, c }) {
   )
 }
 
-function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onReply, onSaveLibrary }) {
+function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
@@ -226,9 +226,10 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
             {exportOpen && (
               <>
                 <div onClick={() => setExportOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-                <div style={{ position: 'absolute', left: 0, bottom: '2rem', zIndex: 41, minWidth: '190px', padding: '0.3rem', borderRadius: '14px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', boxShadow: '0 8px 28px rgba(0,0,0,0.35)' }}>
+                <div role="menu" aria-label="Download reply" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setExportOpen(false) } }} style={{ position: 'absolute', left: 0, bottom: '2rem', zIndex: 41, minWidth: '190px', padding: '0.3rem', borderRadius: '14px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', boxShadow: '0 8px 28px rgba(0,0,0,0.35)' }}>
                   {[
                     { key: 'pdf', label: 'Save as PDF', show: true, run: () => { setExportOpen(false); onExportPdf(displayText) } },
+                    { key: 'md', label: 'Save as Markdown (.md)', show: !!onExportMarkdown, run: async () => { if (exporting) return; setExporting('md'); try { await onExportMarkdown(displayText); setExporting(''); setExportOpen(false) } catch (e) { setExporting('failed') } } },
                     { key: 'word', label: exporting === 'word' ? 'Preparing Word file...' : 'Save as Word (.docx)', show: !!onExportWord, run: async () => { if (exporting) return; setExporting('word'); try { await onExportWord(displayText); setExporting(''); setExportOpen(false) } catch (e) { setExporting('failed') } } },
                     { key: 'pptx', label: exporting === 'pptx' ? 'Preparing PowerPoint...' : 'Save as PowerPoint (.pptx)', show: !!slidesParsed && !!onExportPptx, run: async () => { if (exporting) return; setExporting('pptx'); try { await onExportPptx(slidesParsed.slides, displayText); setExporting(''); setExportOpen(false) } catch (e) { setExporting('failed') } } },
                   ].filter((o) => o.show).map((o) => (

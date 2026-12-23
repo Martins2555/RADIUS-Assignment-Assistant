@@ -1,10 +1,9 @@
-import { createClient } from '@supabase/supabase-js'
-import { createHmac, timingSafeEqual } from 'crypto'
+import { createServerClient as createClient } from './_supabase.js'
 import { sendPushToUser } from './_push.js'
 import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract.js'
 import { parseLoose } from '../src/jsonLoose.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
-import { getUserFromToken } from './_auth.js'
+import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
 import { transcribeQuestion } from './_transcribe.js'
 import { buildVisionMessages } from './_vision.js'
@@ -732,21 +731,15 @@ export default async function handler(req, res) {
 
   // Continuation proof: the server signs every partial answer it hands out, so a student cannot
   // fake one to get free replies. Valid for 15 minutes, for the same login only.
-  const CONT_SECRET = process.env.CONT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.GEMINI_API_KEY || ''
-  const signCont = (userId, part, ts, partial) => createHmac('sha256', CONT_SECRET).update(`${userId}|${part}|${ts}|${partial}`).digest('hex')
+  // Uses the dedicated CONT_SECRET only (never falls back to service-role or Gemini keys).
+  const CONT_SECRET = process.env.CONT_SECRET || ''
+  const signCont = (userId, part, ts, partial) => signContinuation(CONT_SECRET, userId, part, ts, partial)
   let verifiedCont = null
   if (isContinuation) {
     const part = Number(contBody.contPart)
     const ts = Number(contBody.contTs)
     const sig = String(contBody.contSig || '')
-    let good = false
-    try {
-      if (CONT_SECRET && Number.isInteger(part) && part >= 1 && part <= 4 && Number.isFinite(ts) && Date.now() - ts < 15 * 60 * 1000 && Date.now() - ts > -60000) {
-        const want = Buffer.from(signCont(authedUser.id, part, ts, contBody.continueFrom))
-        const got = Buffer.from(sig)
-        good = want.length === got.length && timingSafeEqual(want, got)
-      }
-    } catch (e) { good = false }
+    const good = verifyContinuation(CONT_SECRET, { userId: authedUser.id, part, ts, partial: contBody.continueFrom, sig })
     if (!good) return res.status(400).json({ error: 'This continuation is not valid. Please tap Retry.' })
     verifiedCont = { partial: contBody.continueFrom, part }
   }
@@ -1690,7 +1683,7 @@ Today's date is ${todayText}. ${styleLine}`
       if (budgetHit && carry.length >= 200) { moreNeeded = true; break }
     }
 
-    if (text === null && moreNeeded && wantStream && !clientGone && contPart < 4) {
+    if (CONT_SECRET && text === null && moreNeeded && wantStream && !clientGone && contPart < 4) {
       const part = contPart + 1
       const ts = Date.now()
       trail.push(`continue:${part}`)

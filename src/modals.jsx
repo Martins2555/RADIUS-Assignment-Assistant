@@ -2,6 +2,7 @@ import { getPalette } from './theme.js'
 import { useState } from 'react'
 import { supabase } from './supabaseClient'
 import { X_USER_ID, requestCodeUrl, requestCodeWhatsappUrl } from './constants.js'
+import { useModalDialog } from './a11y.js'
 
 export function LockModal({ theme, accentColor, access, email, onClose, onRedeemed }) {
   const c = getPalette(theme, accentColor)
@@ -9,6 +10,7 @@ export function LockModal({ theme, accentColor, access, email, onClose, onRedeem
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [ok, setOk] = useState(false)
+  const dialogRef = useModalDialog(true, onClose, {})
 
   async function redeem() {
     if (!code.trim() || busy) return
@@ -36,8 +38,15 @@ export function LockModal({ theme, accentColor, access, email, onClose, onRedeem
 
   return (
     <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', zIndex: 95, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.2rem' }}>
-      <div style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.4rem', maxWidth: '360px', width: '100%' }}>
-        <p style={{ fontSize: '1.05rem', fontWeight: 'bold', color: c.text, margin: '0 0 0.4rem' }}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="radius-lock-title"
+        style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.4rem', maxWidth: '360px', width: '100%' }}
+      >
+        <p id="radius-lock-title" style={{ fontSize: '1.05rem', fontWeight: 'bold', color: c.text, margin: '0 0 0.4rem' }}>
           {ok ? 'You are unlocked' : limitReached ? 'Free messages used up' : 'Unlock RADIUS'}
         </p>
         {!ok && (
@@ -50,6 +59,7 @@ export function LockModal({ theme, accentColor, access, email, onClose, onRedeem
         {!ok && (
           <input
             autoFocus
+            aria-label="Unlock code"
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
             onKeyDown={(e) => { if (e.key === 'Enter') redeem() }}
@@ -60,7 +70,7 @@ export function LockModal({ theme, accentColor, access, email, onClose, onRedeem
             style={{ width: '100%', boxSizing: 'border-box', padding: '0.7rem 0.9rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg, color: c.text, fontSize: '0.95rem', letterSpacing: '0.05em', marginBottom: '0.8rem', outline: 'none' }}
           />
         )}
-        {msg && <p style={{ fontSize: '0.82rem', color: ok ? '#22c55e' : 'var(--warn, #fbbf24)', margin: '0 0 0.8rem' }}>{msg}</p>}
+        {msg && <p role="status" aria-live="polite" style={{ fontSize: '0.82rem', color: ok ? '#22c55e' : 'var(--warn, #fbbf24)', margin: '0 0 0.8rem' }}>{msg}</p>}
         {!ok && (
           <button
             onClick={redeem}
@@ -109,6 +119,7 @@ export function LockModal({ theme, accentColor, access, email, onClose, onRedeem
 export function NicknamePrompt({ theme, accentColor, onSave, onSkip }) {
   const c = getPalette(theme, accentColor)
   const [value, setValue] = useState('')
+  const dialogRef = useModalDialog(true, onSkip, {})
 
   return (
     <div
@@ -123,13 +134,21 @@ export function NicknamePrompt({ theme, accentColor, onSave, onSkip }) {
         padding: '1.2rem',
       }}
     >
-      <div style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.4rem', maxWidth: '340px', width: '100%' }}>
-        <p style={{ fontSize: '1.05rem', fontWeight: 'bold', color: c.text, margin: '0 0 0.4rem' }}>What should I call you?</p>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="radius-nickname-title"
+        style={{ backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur-heavy)', backdropFilter: 'var(--blur-heavy)', border: '1px solid var(--glass-border)', borderRadius: '22px', padding: '1.4rem', maxWidth: '340px', width: '100%' }}
+      >
+        <p id="radius-nickname-title" style={{ fontSize: '1.05rem', fontWeight: 'bold', color: c.text, margin: '0 0 0.4rem' }}>What should I call you?</p>
         <p style={{ fontSize: '0.85rem', color: c.subtext, margin: '0 0 1rem' }}>
           RADIUS will use this to address you, instead of your email.
         </p>
         <input
           autoFocus
+          aria-label="Nickname"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="e.g. Martins"

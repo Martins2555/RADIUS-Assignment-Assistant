@@ -3,7 +3,7 @@
 // It runs beside the main reply (the app does not wait for it) and it does not use up any of
 // the student's hourly requests. If anything goes wrong it answers with an empty title and the
 // app simply keeps the quick name it already made on the device, so a chat is never left unnamed.
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient as createClient } from './_supabase.js'
 import { getUserFromToken } from './_auth.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)

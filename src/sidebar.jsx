@@ -1,24 +1,28 @@
 import { BackIcon, NewChatIcon, PencilIcon, PinIcon, SearchIcon, TrashIcon } from './icons.jsx'
 import { getPalette } from './theme.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { noSelectStyle, useLongPress } from './gestures.js'
+import { ilikePattern, snippetsByConversation } from './search.js'
 import { styles } from './styles.js'
 import { Logo } from './visuals.jsx'
 import { askConfirm } from './dialogs.jsx'
 
-function ConversationRow({ conv, isActive, c, onSelect, onLongPress, isRenaming, renameValue, onRenameChange, onRenameCommit }) {
+function ConversationRow({ conv, isActive, c, onSelect, onLongPress, onOpenMenu, menuOpen, snippet, isRenaming, renameValue, onRenameChange, onRenameCommit }) {
   const longPress = useLongPress((x, y) => onLongPress(x, y, conv))
+  const label = conv.title || 'New chat'
 
   if (isRenaming) {
     return (
       <input
         autoFocus
+        aria-label="Rename chat"
         value={renameValue}
         onChange={(e) => onRenameChange(e.target.value)}
         onBlur={onRenameCommit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); onRenameCommit() }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onRenameCommit() }
         }}
         style={{
           width: '100%',
@@ -41,7 +45,8 @@ function ConversationRow({ conv, isActive, c, onSelect, onLongPress, isRenaming,
       {...longPress}
       onClick={onSelect}
       style={{
-        padding: '0.7rem 0.8rem',
+        position: 'relative',
+        padding: snippet ? '0.7rem 2.4rem 0.7rem 0.8rem' : '0.7rem 2.4rem 0.7rem 0.8rem',
         borderRadius: '8px',
         cursor: 'pointer',
         backgroundColor: isActive ? c.bg : 'transparent',
@@ -58,24 +63,72 @@ function ConversationRow({ conv, isActive, c, onSelect, onLongPress, isRenaming,
       }}
     >
       {conv.is_pinned && <PinIcon color={c.accent} filled />}
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{conv.title || 'New chat'}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</div>
+        {snippet && (
+          <div style={{ marginTop: '0.15rem', fontSize: '0.75rem', color: c.subtext, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {snippet}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        aria-label={`Chat menu for ${label}`}
+        title={`Options for ${label}`}
+        aria-haspopup="menu"
+        aria-expanded={!!menuOpen}
+        onMouseDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          const rect = e.currentTarget.getBoundingClientRect()
+          onOpenMenu(rect.left || rect.right, rect.bottom || 0, conv, e.currentTarget)
+        }}
+        style={{
+          position: 'absolute',
+          right: '0.3rem',
+          top: snippet ? '0.42rem' : '50%',
+          transform: snippet ? 'none' : 'translateY(-50%)',
+          width: '28px',
+          height: '28px',
+          borderRadius: '8px',
+          border: 'none',
+          background: 'transparent',
+          color: c.subtext,
+          fontSize: '1.15rem',
+          fontWeight: 700,
+          lineHeight: 1,
+          cursor: 'pointer',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontFamily: 'inherit',
+        }}
+      >
+        ⋯
+      </button>
     </div>
   )
 }
 
-export function Sidebar({ open, onClose, conversations, activeConversationId, onSelectConversation, onNewChat, onOpenSettings, onGoHome, onOpenAbout, onOpenLibrary, onRenameConversation, onDeleteConversation, onTogglePin, theme, accentColor, session }) {
+export function Sidebar({ open, onClose, conversations, activeConversationId, onSelectConversation, onNewChat, onOpenSettings, onGoHome, onOpenAbout, onOpenLibrary, onRenameConversation, onDeleteConversation, onTogglePin, onExportChatMarkdown, onExportChatPdf, theme, accentColor, session }) {
   const c = getPalette(theme, accentColor)
   const [rowMenu, setRowMenu] = useState(null)
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [contentMatchIds, setContentMatchIds] = useState(null)
+  const [contentSnippets, setContentSnippets] = useState({})
   const [searching, setSearching] = useState(false)
+  const menuRef = useRef(null)
+  const menuTriggerRef = useRef(null)
+  const lastMenuOpenRef = useRef(false)
 
   useEffect(() => {
     const q = searchQuery.trim()
     if (q.length < 2) {
       setContentMatchIds(null)
+      setContentSnippets({})
       setSearching(false)
       return
     }
@@ -83,16 +136,19 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
     let cancelled = false
     const timer = setTimeout(async () => {
       try {
-        const escaped = q.replace(/[%_\\]/g, (m) => '\\' + m)
+        const pattern = ilikePattern(q)
         const { data, error } = await supabase
           .from('messages')
-          .select('conversation_id')
-          .ilike('content', `%${escaped}%`)
+          .select('conversation_id, content, created_at')
+          .ilike('content', pattern)
+          .order('created_at', { ascending: false })
           .limit(200)
         if (cancelled) return
-        setContentMatchIds(error ? null : new Set((data || []).map((r) => r.conversation_id)))
+        const rows = error ? [] : (data || [])
+        setContentMatchIds(error ? null : new Set(rows.map((r) => r.conversation_id)))
+        setContentSnippets(error ? {} : snippetsByConversation(rows, q))
       } catch (e) {
-        if (!cancelled) setContentMatchIds(null)
+        if (!cancelled) { setContentMatchIds(null); setContentSnippets({}) }
       }
       if (!cancelled) setSearching(false)
     }, 350)
@@ -101,6 +157,34 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
       clearTimeout(timer)
     }
   }, [searchQuery])
+
+  useEffect(() => {
+    if (!rowMenu) {
+      lastMenuOpenRef.current = false
+      return undefined
+    }
+    lastMenuOpenRef.current = true
+    const timer = setTimeout(() => {
+      const first = menuRef.current?.querySelector('[role="menuitem"]')
+      try { first?.focus() } catch (e) { /* ignore */ }
+    }, 20)
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setRowMenu(null)
+        const trigger = menuTriggerRef.current
+        if (trigger && typeof trigger.focus === 'function') {
+          try { trigger.focus() } catch (err) { /* ignore */ }
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [rowMenu])
 
   if (!open) return null
 
@@ -124,6 +208,10 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
     setRowMenu(null)
     onTogglePin(conv.id, !conv.is_pinned)
   }
+  const openMenuAt = (x, y, conv, trigger = null) => {
+    menuTriggerRef.current = trigger
+    setRowMenu({ x, y, conv })
+  }
 
   const menuTop = rowMenu && typeof window !== 'undefined' ? Math.min(rowMenu.y, window.innerHeight - 150) : rowMenu?.y
   const menuLeft = rowMenu && typeof window !== 'undefined' ? Math.min(rowMenu.x, window.innerWidth - 170) : rowMenu?.x
@@ -142,7 +230,10 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
       isActive={conv.id === activeConversationId}
       c={c}
       onSelect={() => onSelectConversation(conv)}
-      onLongPress={(x, y, conv) => setRowMenu({ x, y, conv })}
+      onLongPress={(x, y, conv) => openMenuAt(x, y, conv)}
+      onOpenMenu={openMenuAt}
+      menuOpen={rowMenu?.conv?.id === conv.id}
+      snippet={q ? contentSnippets[conv.id] : undefined}
       isRenaming={renamingId === conv.id}
       renameValue={renameValue}
       onRenameChange={setRenameValue}
@@ -159,7 +250,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
             <Logo small />
             <span style={{ fontWeight: 'bold', color: c.text }}>RADIUS</span>
           </div>
-          <button onClick={onClose} style={styles.iconBtn}><BackIcon color={c.text} /></button>
+          <button onClick={onClose} style={styles.iconBtn} aria-label="Close sidebar"><BackIcon color={c.text} /></button>
         </div>
 
         <div style={{ padding: '0 0.6rem 0.6rem', borderBottom: `1px solid ${c.border}`, marginBottom: '0.6rem' }}>
@@ -171,7 +262,10 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
           ].map((item) => (
             <div
               key={item.key}
+              role="button"
+              tabIndex={0}
               onClick={item.onClick}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.onClick() } }}
               style={{ padding: '0.55rem 0.6rem', borderRadius: '8px', color: c.text, fontSize: '0.9rem', cursor: 'pointer' }}
             >
               {item.label}
@@ -184,12 +278,36 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
           New chat
         </button>
 
+        {(onExportChatMarkdown || onExportChatPdf) && (
+          <div style={{ display: 'flex', gap: '0.45rem', padding: '0.45rem 1rem 0.65rem', flexWrap: 'wrap' }} aria-label="Export current chat">
+            {onExportChatMarkdown && (
+              <button
+                type="button"
+                onClick={() => { onExportChatMarkdown(); onClose() }}
+                style={{ ...styles.chipBtn, flex: 1, fontSize: '0.76rem', padding: '0.45rem 0.6rem', borderColor: c.border, color: c.text }}
+              >
+                Export .md
+              </button>
+            )}
+            {onExportChatPdf && (
+              <button
+                type="button"
+                onClick={() => { onExportChatPdf(); onClose() }}
+                style={{ ...styles.chipBtn, flex: 1, fontSize: '0.76rem', padding: '0.45rem 0.6rem', borderColor: c.border, color: c.text }}
+              >
+                Export PDF
+              </button>
+            )}
+          </div>
+        )}
+
         <div style={{ position: 'relative', margin: '0.7rem 1rem 0' }}>
           <span style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', display: 'flex', pointerEvents: 'none' }}>
             <SearchIcon color={c.subtext} />
           </span>
           <input
             type="text"
+            aria-label="Search chats"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search chats"
@@ -237,7 +355,11 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
         </div>
 
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Open settings (${session.user.email})`}
           onClick={onOpenSettings}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenSettings() } }}
           style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '1rem', borderTop: `1px solid ${c.border}`, cursor: 'pointer' }}
         >
           <div
@@ -266,9 +388,15 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
       {rowMenu && (
         <>
           <div onClick={() => setRowMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 65, backgroundColor: 'rgba(0,0,0,0.4)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)' }} />
-          <div style={{ ...styles.attachMenu, position: 'fixed', top: menuTop, left: menuLeft, bottom: 'auto', right: 'auto', zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}>
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={`Options for ${rowMenu.conv.title || 'New chat'}`}
+            style={{ ...styles.attachMenu, position: 'fixed', top: menuTop, left: menuLeft, bottom: 'auto', right: 'auto', zIndex: 70, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)' }}
+          >
             <button
               type="button"
+              role="menuitem"
               style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
               onClick={() => togglePin(rowMenu.conv)}
             >
@@ -276,6 +404,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
             </button>
             <button
               type="button"
+              role="menuitem"
               style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
               onClick={() => startRename(rowMenu.conv)}
             >
@@ -283,6 +412,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
             </button>
             <button
               type="button"
+              role="menuitem"
               style={{ ...styles.attachMenuItem, color: '#ef4444', background: 'none', border: 'none', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
               onClick={() => confirmDelete(rowMenu.conv)}
             >

@@ -1,24 +1,9 @@
 // ---- Access lock (free message limits + unlock codes) ----
-// The "REQUEST FOR UNLOCK CODE" button opens your X profile (@RadiusMO) until you set
-// X_USER_ID below. Once you have your numeric X user ID, paste it in as a
-// string, e.g. '1234567890123456789'. The button then opens a ready DM with
-// the message and the student's email already filled in.
-const X_HANDLE = 'RadiusMO'
-
-export const X_USER_ID = '1817816481905680385'
-
-export function requestCodeUrl(email) {
-  if (!X_USER_ID) return `https://x.com/${X_HANDLE}`
-  const msg = `Hi, I'd like an unlock code for RADIUS. My account email is ${email || '(your email)'}. How do I pay?`
-  return `https://x.com/messages/compose?recipient_id=${X_USER_ID}&text=${encodeURIComponent(msg)}`
-}
-
-const WHATSAPP_NUMBER = '2347013892555'
-
-export function requestCodeWhatsappUrl(email) {
-  const msg = `Hi, I'd like an unlock code for RADIUS. My account email is ${email || '(your email)'}. How do I pay?`
-  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`
-}
+// Unlock-code contact details live in unlockConfig.js (overridable with
+// VITE_X_USER_ID / VITE_X_HANDLE / VITE_WHATSAPP_NUMBER, with VITE_UNLOCK_* fallbacks).
+// Defaults: X_USER_ID '1817816481905680385', X_HANDLE 'RadiusMO', WHATSAPP_NUMBER '2347013892555'.
+// They are re-exported here unchanged so existing imports keep working.
+export { X_USER_ID, X_HANDLE, WHATSAPP_NUMBER, requestCodeUrl, requestCodeWhatsappUrl } from './unlockConfig.js'
 
 // Must match the limit enforced in api/generate.js (check_rate_limit call).
 export const HOURLY_LIMIT = 20

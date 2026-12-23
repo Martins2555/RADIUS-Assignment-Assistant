@@ -7,7 +7,31 @@
 //    call, which runs with the student's own token, answered successfully)
 //    AND the token says "authenticated" and has not expired. Result: via 'token'.
 //
+import { createHmac, timingSafeEqual } from 'crypto'
+
 // Returns { user, error, via }. user is null when the login cannot be trusted.
+
+// Signatures for finishing a long reply in a follow-up ("continuation") request.
+// Always signed with the dedicated CONT_SECRET only — never with the Supabase
+// service-role key or the Gemini key. When secret is empty, signing is disabled.
+export function signContinuation(secret, userId, part, ts, partial) {
+  if (!secret) return ''
+  return createHmac('sha256', secret).update(`${userId}|${part}|${ts}|${partial}`).digest('hex')
+}
+
+export function verifyContinuation(secret, { userId, part, ts, partial, sig } = {}, now = Date.now()) {
+  if (!secret) return false
+  const tsMs = Number(ts)
+  if (!Number.isInteger(part) || part < 1 || part > 4 || !Number.isFinite(tsMs)) return false
+  if (!(now - tsMs < 15 * 60 * 1000 && now - tsMs > -60000)) return false
+  try {
+    const want = Buffer.from(signContinuation(secret, userId, part, ts, partial))
+    const got = Buffer.from(String(sig || ''))
+    return want.length === got.length && timingSafeEqual(want, got)
+  } catch (e) {
+    return false
+  }
+}
 
 function decodePayload(token) {
   try {

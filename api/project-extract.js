@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient as createClient } from './_supabase.js'
 
 // Reads one uploaded Project file (PDF or image) with Gemini and stores the
 // extracted study text on its project_files row. RADIUS later uses that text

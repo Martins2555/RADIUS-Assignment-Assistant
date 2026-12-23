@@ -7,20 +7,17 @@ import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { diagramComponents, stripDiagrams } from './DiagramBlock.jsx'
 import { getPalette } from './theme.js'
-import { MicIcon, MenuIcon, NewChatIcon, PlusIcon, PhotosIcon, FileAttachIcon, CameraIcon, SendIcon, StopIcon, ReplyIcon } from './icons.jsx'
 import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows, smartTitle } from './helpers.js'
-import { ActionBar, LibraryScreen, ProjectHome, QuizOverlay, TempCards } from './study.jsx'
+import { LibraryScreen } from './study.jsx'
 import { styles } from './styles.js'
-import { Sidebar } from './sidebar.jsx'
-import { LongPressMenu, MessageBubble } from './chat.jsx'
-import { LockModal, NicknamePrompt } from './modals.jsx'
 import { DialogHost, askConfirm } from './dialogs.jsx'
-import { HOURLY_LIMIT, TOOLS, TOOL_INFO, TOOL_PLACEHOLDERS } from './constants.js'
-import { Cube3D } from './visuals.jsx'
-import { RecentUploads, UploadsPicker, saveUpload, uploadToAttachment } from './uploads.jsx'
+import { TOOLS } from './constants.js'
+import { saveUpload, uploadToAttachment } from './uploads.jsx'
 import { learnFromMessage } from './memory.jsx'
-import { GyroHero, LaunchSplash, SignInOverlay } from './motion.jsx'
+import { LaunchSplash, SignInOverlay } from './motion.jsx'
 import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.jsx'
+import { ChatScreen } from './chatScreen.jsx'
+import { hasSeenTour, shouldAutoShowTour } from './onboarding.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -28,7 +25,7 @@ const AboutScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: 
 
 const SPLASH_MS = 2600
 
-function Dashboard({ session }) {
+function Dashboard({ session, splashDone = true }) {
   const [view, setView] = useState('main')
   const [themePreference, setThemePreference] = useState(() => localStorage.getItem('radius-theme') || 'dark')
   // Tracks the OS-level color scheme live, so switching device theme while
@@ -83,6 +80,9 @@ function Dashboard({ session }) {
   const [savingFile, setSavingFile] = useState(null)
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine))
+  const [srAnnouncement, setSrAnnouncement] = useState('')
+  const wasLoadingAnnouncedRef = useRef(false)
   const [error, setError] = useState('')
   const [conversations, setConversations] = useState([])
   const [activeConversationId, setActiveConversationId] = useState(null)
@@ -90,7 +90,10 @@ function Dashboard({ session }) {
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const [longPressMenu, setLongPressMenu] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [showNicknamePrompt, setShowNicknamePrompt] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
+  const tourAutoTriggeredRef = useRef(false)
   const [enterToSend, setEnterToSend] = useState(() => localStorage.getItem('radius-enter-to-send') === 'true')
   const [streaming, setStreaming] = useState(false)
   const [retryPayload, setRetryPayload] = useState(null)
@@ -137,6 +140,7 @@ function Dashboard({ session }) {
     onCopy: (...a) => handlersRef.current.copy(...a),
     onShare: (...a) => handlersRef.current.share(...a),
     onExportPdf: (...a) => handlersRef.current.pdf(...a),
+    onExportMarkdown: (...a) => handlersRef.current.md(...a),
     onExportWord: (...a) => handlersRef.current.word(...a),
     onExportPptx: (...a) => handlersRef.current.pptx(...a),
     onFeedback: (...a) => handlersRef.current.feedback(...a),
@@ -148,6 +152,7 @@ function Dashboard({ session }) {
     copy: handleCopyText,
     share: handleShareText,
     pdf: handleExportPdf,
+    md: handleExportMarkdownMessage,
     word: handleExportWord,
     pptx: handleExportPptx,
     feedback: handleSetFeedback,
@@ -184,6 +189,19 @@ function Dashboard({ session }) {
     loadConversations()
     loadProfile()
     loadProjects()
+  }, [])
+
+  // PWA manifest shortcuts: open straight into New Chat, Study Pack or Past Qs.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const toolParam = params.get('tool')
+      const isShortcutTool = TOOLS.some((t) => t.id === toolParam)
+      if (!isShortcutTool && params.get('new') !== '1') return
+      handleNewChat()
+      setTool(isShortcutTool ? toolParam : 'chat')
+      window.history.replaceState({}, '', window.location.pathname)
+    } catch (e) { /* ignore */ }
   }, [])
 
   // Files of the open project, refreshed while any of them is still being read.
@@ -264,6 +282,32 @@ function Dashboard({ session }) {
     return () => clearInterval(timer)
   }, [])
 
+  // Deliberate offline indicator (navigator.onLine + browser online/offline events).
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true)
+    const goOffline = () => setIsOnline(false)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', goOnline)
+      window.addEventListener('offline', goOffline)
+      return () => {
+        window.removeEventListener('online', goOnline)
+        window.removeEventListener('offline', goOffline)
+      }
+    }
+  }, [])
+
+  // Screen-reader polite phase announcements: announces start and end of a reply,
+  // NOT every streamed token (streaming tokens would otherwise read nonstop).
+  useEffect(() => {
+    if (loading && !wasLoadingAnnouncedRef.current) {
+      wasLoadingAnnouncedRef.current = true
+      setSrAnnouncement('RADIUS is working on your reply.')
+    } else if (!loading && wasLoadingAnnouncedRef.current) {
+      wasLoadingAnnouncedRef.current = false
+      setSrAnnouncement('Reply finished.')
+    }
+  }, [loading])
+
   function handleCopyText(text) {
     navigator.clipboard?.writeText(stripDiagrams(text || ''))
   }
@@ -315,6 +359,63 @@ function Dashboard({ session }) {
       setError('Could not create the PDF. Try Share instead.')
     }
   }
+
+  async function handleExportMarkdownMessage(text) {
+    try {
+      const { exportChatMarkdown, titleFrom } = await import('./exportDocs.js')
+      const res = exportChatMarkdown([{ role: 'assistant', content: text }], { title: titleFrom(text) })
+      if (res) showToast('Reply saved as Markdown (.md)')
+      else showToast('Nothing to export yet.')
+    } catch (e) {
+      showToast('Could not save the Markdown file. Please try again.')
+    }
+  }
+
+  const currentChatExportTitle = () =>
+    conversations.find((cv) => cv.id === activeConversationId)?.title || lastQuestionText() || 'RADIUS chat'
+
+  async function handleExportChatMarkdown() {
+    try {
+      const { exportChatMarkdown } = await import('./exportDocs.js')
+      const res = exportChatMarkdown(messages, { title: currentChatExportTitle() })
+      showToast(res ? 'Chat saved as Markdown (.md)' : 'This chat has no messages to export yet.')
+    } catch (e) {
+      showToast('Could not export this chat as Markdown. Please try again.')
+    }
+  }
+
+  async function handleExportChatPdf() {
+    try {
+      showToast('Preparing PDF for this chat...')
+      const { exportChatPdf } = await import('./exportDocs.js')
+      const ok = await exportChatPdf(messages, { title: currentChatExportTitle(), accentColor })
+      showToast(ok ? 'Choose "Save as PDF" in the print dialog.' : 'This chat has no messages to export yet.')
+    } catch (e) {
+      setError('Could not create the PDF for this chat. Try Share instead.')
+    }
+  }
+
+  function handleReplayTour() {
+    setView('main')
+    setTourOpen(true)
+  }
+
+  // First-run guided tour of all 16 tools: opens once profile loading has settled,
+  // splash screen is gone and no lock or nickname prompt is on screen.
+  useEffect(() => {
+    if (tourOpen || tourAutoTriggeredRef.current) return
+    if (!shouldAutoShowTour({
+      hasSession: !!session?.user,
+      seen: hasSeenTour(),
+      profileLoaded,
+      nicknamePromptOpen: showNicknamePrompt,
+      view,
+      splashDone,
+      lockOpen,
+    })) return
+    tourAutoTriggeredRef.current = true
+    setTourOpen(true)
+  }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, lockOpen, session])
 
   // Counts this user's messages from the last hour. Each one is a request to
   // the backend, so this matches the hourly limit closely without needing
@@ -437,6 +538,8 @@ function Dashboard({ session }) {
       }
     } catch (e) {
       // ignore — see comment above
+    } finally {
+      setProfileLoaded(true)
     }
   }
 
@@ -1140,6 +1243,13 @@ function Dashboard({ session }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    // Offline guard: runs BEFORE text/files/loading state are touched so nothing typed is lost.
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      setIsOnline(false)
+      setError('You are offline. Your question and attached files have been kept — send them again once you are back online.')
+      showToast('You are offline — reconnect to send')
+      return
+    }
     if (!assignmentText.trim() && attachedFiles.length === 0) return
     if (tool === 'project' && !activeProject) {
       setError('Pick or create a project first, then ask your question.')
@@ -1704,6 +1814,7 @@ function Dashboard({ session }) {
         setEnterToSend={setEnterToSend}
         onDeleteAccount={handleDeleteAccount}
         onBack={() => setView('main')}
+        onReplayTour={handleReplayTour}
       />
       </Suspense>
     )
@@ -1711,468 +1822,127 @@ function Dashboard({ session }) {
 
   return (
     <div className="radius-app-shell" style={{ ...styles.dashboardContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
-      <Sidebar
-        open={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        conversations={conversations}
+      <ChatScreen
+        SpeechRecognitionCtor={SpeechRecognitionCtor}
+        abortControllerRef={abortControllerRef}
+        accentColor={accentColor}
+        access={access}
+        accessBlocked={accessBlocked}
+        actionPanel={actionPanel}
         activeConversationId={activeConversationId}
-        onSelectConversation={openConversation}
-        onNewChat={handleNewChat}
-        onOpenSettings={() => { setSidebarOpen(false); setView('settings') }}
-        onGoHome={() => { setSidebarOpen(false); setView('main') }}
-        onOpenAbout={() => { setSidebarOpen(false); setView('about') }}
-        onOpenLibrary={() => { setSidebarOpen(false); setView('library') }}
-        onRenameConversation={handleRenameConversation}
-        onDeleteConversation={handleDeleteConversation}
-        onTogglePin={handleTogglePin}
-        theme={theme}
-        accentColor={accentColor}
-        session={session}
-      />
-
-      <LongPressMenu
-        menu={longPressMenu}
-        onClose={() => setLongPressMenu(null)}
-        theme={theme}
-        accentColor={accentColor}
-        onCopy={handleCopyText}
-        onEdit={handleEditMessage}
-        onReply={startReply}
-      />
-
-      {lockOpen && (
-        <LockModal
-          theme={theme}
-          accentColor={accentColor}
-          access={access}
-          email={session?.user?.email || ''}
-          onClose={() => setLockOpen(false)}
-          onRedeemed={() => fetchAccess()}
-        />
-      )}
-
-      {showNicknamePrompt && (
-        <NicknamePrompt
-          theme={theme}
-          accentColor={accentColor}
-          onSave={handleSaveNickname}
-          onSkip={() => setShowNicknamePrompt(false)}
-        />
-      )}
-
-      <div ref={topBarRef} className="radius-glass-top">
-      <div style={styles.topBar}>
-        <button onClick={() => setSidebarOpen(true)} style={styles.iconBtn}><MenuIcon color={c.text} /></button>
-        {tool === 'chat' ? (
-          <div style={styles.modeToggle}>
-            <button onClick={() => setMode('calculative')} style={{ ...styles.modeBtn, backgroundColor: mode === 'calculative' ? c.accent : 'transparent', backgroundImage: mode === 'calculative' ? c.accentGrad : 'none', color: mode === 'calculative' ? c.accentText : c.subtext, borderColor: c.border }}>Calculative</button>
-            <button onClick={() => setMode('non-calculative')} style={{ ...styles.modeBtn, backgroundColor: mode === 'non-calculative' ? c.accent : 'transparent', backgroundImage: mode === 'non-calculative' ? c.accentGrad : 'none', color: mode === 'non-calculative' ? c.accentText : c.subtext, borderColor: c.border }}>Non-Calculative</button>
-          </div>
-        ) : (
-          <div style={styles.modeToggle}>
-            <span style={{ ...styles.modeBtn, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, borderColor: c.border }}>{tool === 'project' && activeProject ? `Project: ${activeProject.name.length > 16 ? activeProject.name.slice(0, 16) + '...' : activeProject.name}` : (TOOLS.find((t) => t.id === tool) || {}).label}</span>
-          </div>
-        )}
-        <button onClick={handleNewChat} style={styles.iconBtn}><NewChatIcon color={c.text} /></button>
-      </div>
-
-      <input
-        type="text"
-        placeholder="Subject (optional, e.g. Physics)"
-        value={subject}
-        onChange={(e) => setSubject(e.target.value)}
-        style={{ ...styles.subjectInput, marginTop: '0.3rem', flexShrink: 0, backgroundColor: 'var(--fill)', borderColor: 'var(--glass-border)', color: c.text }}
-      />
-
-      </div>
-
-      <div style={styles.messagesArea}>
-        {tool === 'project' && activeProject && messages.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', margin: '0 0 0.8rem', padding: '0.5rem 0.8rem', borderRadius: '14px', border: `1px solid ${c.border}`, backgroundColor: c.surface, flexShrink: 0 }}>
-            <span style={{ fontSize: '0.8rem', color: c.subtext, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Studying from {activeProject.name}</span>
-            <button type="button" onClick={() => setProjectManagerOpen(true)} style={{ ...styles.chipBtn, padding: '0.3rem 0.7rem', fontSize: '0.74rem', borderColor: c.border, color: c.text, flexShrink: 0 }}>Manage files</button>
-          </div>
-        )}
-        {messages.length === 0 && !loading && (
-          <div key={`${activeConversationId || 'new'}-${tool}`} className="radius-entrance" style={{ textAlign: 'center', margin: 'auto', padding: '0 1.2rem', maxWidth: '420px' }}>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.6rem' }}>
-              <GyroHero size={tool === 'chat' ? 170 : 120} />
-            </div>
-            {tool === 'project' ? (
-              <ProjectHome
-                c={c}
-                projects={projects}
-                activeProject={activeProject}
-                files={projectFiles}
-                uploading={projectUploading}
-                generating={projectGenerating}
-                onGenerate={handleGenerateProjectNotes}
-                projectError={projectError}
-                onCreate={handleCreateProject}
-                onSelect={handleSelectProject}
-                onLeave={() => handleSelectProject(null)}
-                onDeleteProject={handleDeleteProject}
-                onUpload={handleUploadProjectFiles}
-                onRetryFile={handleRetryProjectFile}
-                onDeleteFile={handleDeleteProjectFile}
-                onSummary={() => handleSummary(true)}
-                onQuiz={() => handleQuiz(true)}
-                onLikely={handleLikelyQuestions}
-              />
-            ) : tool === 'chat' || !TOOL_INFO[tool] ? (
-              <>
-                <p className="radius-display" style={{ fontSize: '1.5rem', fontWeight: 700 }}>Welcome, {displayName}</p>
-                <p style={{ color: c.subtext, marginTop: '0.4rem' }}>What assignment are we tackling today?</p>
-              </>
-            ) : (
-              <>
-                <p className="radius-display" style={{ fontSize: '1.5rem', fontWeight: 700 }}>{TOOL_INFO[tool].title}</p>
-                <p style={{ color: c.subtext, marginTop: '0.4rem' }}>{TOOL_INFO[tool].summary}</p>
-                <div style={{ textAlign: 'left', marginTop: '1.2rem', padding: '0.9rem 1rem', borderRadius: '14px', border: `1px solid ${c.border}`, backgroundColor: c.surface }}>
-                  <p style={{ fontWeight: 'bold', fontSize: '0.85rem', marginBottom: '0.5rem' }}>How it works</p>
-                  {TOOL_INFO[tool].steps.map((step, i) => (
-                    <p key={i} style={{ fontSize: '0.85rem', color: c.subtext, marginTop: '0.35rem' }}>{i + 1}. {step}</p>
-                  ))}
-                </div>
-                <p style={{ color: c.subtext, fontSize: '0.8rem', marginTop: '0.9rem' }}>{TOOL_INFO[tool].tip}</p>
-              </>
-            )}
-          </div>
-        )}
-
-        {messages.map((m, i) => (
-          <div key={m.id} className="radius-entrance">
-            <MessageBubble
-              id={m.id}
-              role={m.role}
-              content={m.content}
-              theme={theme}
-              accentColor={accentColor}
-              feedback={m.feedback}
-              defaultOpen={!!m.fresh}
-              {...bubbleHandlers}
-            />
-            {!loading && i === messages.length - 1 && m.role === 'assistant' && m.responseType === 'assignment' && ['chat', 'project', 'notes', 'pastq'].includes(tool) && (
-              <ActionBar
-                c={c}
-                canRegen={!lastKind}
-                panel={actionPanel}
-                setPanel={setActionPanel}
-                busy={tempBusy}
-                hintLevel={hintLevel}
-                explainOpts={explainOpts}
-                setExplainOpts={setExplainOpts}
-                parts={actionPanel === 'explain' ? explainParts() : []}
-                quizOpts={quizOpts}
-                setQuizOpts={setQuizOpts}
-                onRegen={handleRegen}
-                onExplain={handleExplain}
-                onHint={handleHint}
-                onQuiz={() => handleQuiz(false)}
-                onSummary={() => handleSummary(false)}
-                onSolution={handleSolution}
-              />
-            )}
-          </div>
-        ))}
-
-        <TempCards
-          cards={tempCards}
-          c={c}
-          hintLevel={hintLevel}
-          busy={tempBusy}
-          onDismiss={(id) => setTempCards((prev) => prev.filter((card) => card.id !== id))}
-          onSave={handleSaveTemp}
-          onMoreHint={handleHint}
-          onSolution={handleSolution}
-          onCopy={(t) => { handleCopyText(t); showToast('Copied') }}
-          onPdf={handleExportPdf}
-          onFlashcards={() => handleQuiz(tool === 'project' && messages.length === 0, { type: 'short', count: 8 })}
-        />
-        {tempBusy && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: c.subtext, padding: '0.4rem 0' }}>
-            <Cube3D size={18} />
-            Working on it...
-          </div>
-        )}
-        {loading && !streaming && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: c.subtext, padding: '0.4rem 0' }}>
-            <Cube3D size={18} />
-            {statusNote || 'Thinking...'}
-          </div>
-        )}
-        {error && <p style={{ color: 'var(--warn, #fbbf24)', padding: '0.4rem 0', textAlign: 'center' }}>{error}</p>}
-        {retryPayload && !loading && (
-          <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: '0.6rem' }}>
-            <button type="button" onClick={handleRetry} style={{ ...styles.chipBtn, borderColor: c.accent, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, fontWeight: 'bold' }}>
-              Retry
-            </button>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </div>
-
-      <div ref={bottomBarRef} className="radius-glass-bottom">
-        <div className="radius-glass-bottom-bg" />
-      <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
-        {TOOLS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => { abortControllerRef.current?.abort(); handleNewChat(); setTool(t.id) }}
-            style={{ ...styles.modeBtn, flexShrink: 0, whiteSpace: 'nowrap', backgroundColor: tool === t.id ? c.accent : 'transparent', backgroundImage: tool === t.id ? c.accentGrad : 'none', color: tool === t.id ? c.accentText : c.subtext, borderColor: c.border }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {access && access.mode !== 'unlocked' && access.mode !== 'unauthenticated' && (
-        <p style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: accessBlocked() ? '#f59e0b' : c.subtext }}>
-          {access.mode === 'trial'
-            ? `Free access ends in ${Math.max(1, Math.ceil((new Date(access.trial_ends_at) - Date.now()) / 3600000))}h`
-            : access.mode === 'grace'
-              ? `${access.grace_left} free message${access.grace_left === 1 ? '' : 's'} left`
-              : `${access.daily_left} of 2 free messages left today`}
-          {!accessBlocked() && (
-            <>
-              {' · '}
-              <span onClick={() => setLockOpen(true)} style={{ cursor: 'pointer', textDecoration: 'underline', fontWeight: 'bold' }}>
-                Enter code
-              </span>
-            </>
-          )}
-        </p>
-      )}
-      {accessBlocked() && (
-        <div style={{ margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
-          <button
-            type="button"
-            onClick={() => setLockOpen(true)}
-            style={{ width: '100%', padding: '0.75rem 0.9rem', borderRadius: '12px', border: 'none', backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, fontWeight: 'bold', fontSize: '0.85rem', lineHeight: 1.3, cursor: 'pointer', boxShadow: '0 4px 14px rgba(0,0,0,0.25)' }}
-          >
-            REQUEST FOR UNLOCK CODE to continue chatting
-          </button>
-        </div>
-      )}
-
-      {usedThisHour !== null && (
-        <p style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: usedThisHour >= HOURLY_LIMIT - 3 ? '#f59e0b' : c.subtext }}>
-          {usedThisHour >= HOURLY_LIMIT ? 'Hourly limit reached. Try again a bit later.' : `${HOURLY_LIMIT - usedThisHour} of ${HOURLY_LIMIT} requests left this hour`}
-        </p>
-      )}
-
-      {attachedFiles.length > 0 && (
-        <div style={{ margin: '0 1rem 0.6rem 1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {attachedFiles.map((file, index) => (
-            <div key={index} style={{ position: 'relative', width: '70px' }}>
-              {file.preview ? (
-                <img src={file.preview} alt="attachment preview" style={{ width: '70px', height: '70px', objectFit: 'cover', borderRadius: '10px', border: `1px solid ${c.border}` }} />
-              ) : (
-                <div style={{ width: '70px', height: '70px', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.surface, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', padding: '4px', overflow: 'hidden' }}>
-                  <span style={{ fontSize: '0.6rem', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText }}>
-                    {(file.name?.split('.').pop() || 'FILE').toUpperCase().slice(0, 4)}
-                  </span>
-                  <span style={{ fontSize: '0.6rem', color: c.subtext, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
-                    {file.name || 'File'}
-                  </span>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => handleSaveUpload(file)}
-                disabled={!!file.savedId || !!savingFile}
-                style={{ width: '100%', marginTop: '4px', padding: '2px 0', borderRadius: '999px', border: `1px solid ${file.savedId ? c.accent : c.border}`, background: c.surface, color: file.savedId ? c.accent : c.text, fontSize: '0.66rem', fontWeight: 700, cursor: file.savedId ? 'default' : 'pointer' }}
-              >
-                {file.savedId ? 'Saved ✓' : savingFile === file ? 'Saving...' : 'Save'}
-              </button>
-              <button
-                onClick={() => handleRemoveFile(index)}
-                type="button"
-                style={{ position: 'absolute', top: '-6px', right: '-6px', width: '20px', height: '20px', borderRadius: '50%', border: 'none', backgroundColor: '#ef4444', color: '#fff', fontSize: '0.7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {replyTo && (
-        <div className="reply-bar" style={{ margin: '0 1rem 0.5rem 1rem', padding: '0.6rem 0.6rem 0.6rem 0.8rem', borderRadius: '18px', border: `1px solid ${c.border}`, backgroundColor: c.surface, boxShadow: '0 10px 28px rgba(0,0,0,0.22)', display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-          <span style={{ alignSelf: 'stretch', width: '4px', borderRadius: '4px', backgroundColor: c.accent, backgroundImage: c.accentGrad, flexShrink: 0 }} />
-          <span style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: c.accentSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <ReplyIcon color={c.accent} />
-          </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ fontSize: '0.74rem', fontWeight: 700, color: c.accent, margin: 0, letterSpacing: '0.01em' }}>
-              Replying to {replyTo.role === 'user' ? 'You' : 'RADIUS'}
-            </p>
-            <p style={{ fontSize: '0.82rem', color: c.subtext, margin: '2px 0 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {replyTo.preview}
-            </p>
-          </div>
-          <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: c.surfaceAlt, color: c.subtext, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, padding: 0 }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
-          </button>
-        </div>
-      )}
-
-      <QuizOverlay
-        quiz={quizOverlay}
+        activeProject={activeProject}
+        assignmentText={assignmentText}
+        attachMenuOpen={attachMenuOpen}
+        attachedFiles={attachedFiles}
+        bottomBarRef={bottomBarRef}
+        bubbleHandlers={bubbleHandlers}
         c={c}
-        onClose={() => setQuizOverlay(null)}
-        onSave={handleSaveQuiz}
-        onRetry={() => quizOverlay?.redo?.()}
+        cameraInputRef={cameraInputRef}
+        conversations={conversations}
+        displayName={displayName}
+        enterToSend={enterToSend}
+        error={error}
+        explainOpts={explainOpts}
+        explainParts={explainParts}
+        fetchAccess={fetchAccess}
+        filesInputRef={filesInputRef}
+        formRef={formRef}
+        handleCopyText={handleCopyText}
+        handleCreateProject={handleCreateProject}
+        handleDeleteConversation={handleDeleteConversation}
+        handleDeleteProject={handleDeleteProject}
+        handleDeleteProjectFile={handleDeleteProjectFile}
+        handleEditMessage={handleEditMessage}
+        handleExplain={handleExplain}
+        handleExportChatMarkdown={handleExportChatMarkdown}
+        handleExportChatPdf={handleExportChatPdf}
+        handleExportPdf={handleExportPdf}
+        handleFileChange={handleFileChange}
+        handleGenerateProjectNotes={handleGenerateProjectNotes}
+        handleHint={handleHint}
+        handleLikelyQuestions={handleLikelyQuestions}
+        handleNewChat={handleNewChat}
+        handlePickUploads={handlePickUploads}
+        handleQuiz={handleQuiz}
+        handleRegen={handleRegen}
+        handleRemoveFile={handleRemoveFile}
+        handleRenameConversation={handleRenameConversation}
+        handleRetry={handleRetry}
+        handleRetryProjectFile={handleRetryProjectFile}
+        handleSaveNickname={handleSaveNickname}
+        handleSaveQuiz={handleSaveQuiz}
+        handleSaveTemp={handleSaveTemp}
+        handleSaveUpload={handleSaveUpload}
+        handleSelectProject={handleSelectProject}
+        handleSolution={handleSolution}
+        handleStopGenerating={handleStopGenerating}
+        handleSubmit={handleSubmit}
+        handleSummary={handleSummary}
+        handleTogglePin={handleTogglePin}
+        handleUploadProjectFiles={handleUploadProjectFiles}
+        hintLevel={hintLevel}
+        isOnline={isOnline}
+        lastKind={lastKind}
+        listening={listening}
+        loading={loading}
+        lockOpen={lockOpen}
+        longPressMenu={longPressMenu}
+        messages={messages}
+        messagesEndRef={messagesEndRef}
+        mode={mode}
+        openConversation={openConversation}
+        photosInputRef={photosInputRef}
+        projectError={projectError}
+        projectFiles={projectFiles}
+        projectGenerating={projectGenerating}
+        projectManagerOpen={projectManagerOpen}
+        projectUploading={projectUploading}
+        projects={projects}
+        quizOpts={quizOpts}
+        quizOverlay={quizOverlay}
+        replyTo={replyTo}
+        retryPayload={retryPayload}
+        savingFile={savingFile}
+        session={session}
+        setActionPanel={setActionPanel}
+        setAssignmentText={setAssignmentText}
+        setAttachMenuOpen={setAttachMenuOpen}
+        setExplainOpts={setExplainOpts}
+        setLockOpen={setLockOpen}
+        setLongPressMenu={setLongPressMenu}
+        setMode={setMode}
+        setProjectManagerOpen={setProjectManagerOpen}
+        setQuizOpts={setQuizOpts}
+        setQuizOverlay={setQuizOverlay}
+        setReplyTo={setReplyTo}
+        setShowNicknamePrompt={setShowNicknamePrompt}
+        setSidebarOpen={setSidebarOpen}
+        setSubject={setSubject}
+        setTempCards={setTempCards}
+        setTool={setTool}
+        setTourOpen={setTourOpen}
+        setUploadsOpen={setUploadsOpen}
+        setView={setView}
+        showNicknamePrompt={showNicknamePrompt}
+        showToast={showToast}
+        sidebarOpen={sidebarOpen}
+        srAnnouncement={srAnnouncement}
+        startReply={startReply}
+        statusNote={statusNote}
+        streaming={streaming}
+        subject={subject}
+        tempBusy={tempBusy}
+        tempCards={tempCards}
+        textAreaRef={textAreaRef}
+        theme={theme}
+        toast={toast}
+        toggleListening={toggleListening}
+        tool={tool}
+        topBarRef={topBarRef}
+        tourOpen={tourOpen}
+        uploadsOpen={uploadsOpen}
+        usedThisHour={usedThisHour}
       />
-
-      {uploadsOpen && <UploadsPicker c={c} onPick={handlePickUploads} onClose={() => setUploadsOpen(false)} />}
-
-      {projectManagerOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 70, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text, overflowY: 'auto', padding: '1.2rem' }}>
-          <ProjectHome
-            c={c}
-            projects={projects}
-            activeProject={activeProject}
-            files={projectFiles}
-            uploading={projectUploading}
-            generating={projectGenerating}
-            onGenerate={handleGenerateProjectNotes}
-            projectError={projectError}
-            onCreate={handleCreateProject}
-            onSelect={handleSelectProject}
-            onLeave={() => { setProjectManagerOpen(false); handleSelectProject(null); handleNewChat() }}
-            onDeleteProject={handleDeleteProject}
-            onUpload={handleUploadProjectFiles}
-            onRetryFile={handleRetryProjectFile}
-            onDeleteFile={handleDeleteProjectFile}
-            onSummary={() => handleSummary(true)}
-            onQuiz={() => handleQuiz(true)}
-            onLikely={handleLikelyQuestions}
-            onClose={() => setProjectManagerOpen(false)}
-          />
-        </div>
-      )}
-
-      {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: '5.5rem', transform: 'translateX(-50%)', zIndex: 120, padding: '0.6rem 1.1rem', borderRadius: '20px', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', border: '1px solid var(--glass-border)', color: c.text, fontSize: '0.85rem', boxShadow: '0 10px 28px rgba(0,0,0,0.35)' }}>
-          {toast}
-        </div>
-      )}
-
-      <form ref={formRef} onSubmit={handleSubmit} style={styles.bottomBar}>
-        <input ref={photosInputRef} type="file" accept="image/*" multiple onChange={handleFileChange} style={{ display: 'none' }} />
-        <input ref={filesInputRef} type="file" accept="application/pdf,image/*" multiple onChange={handleFileChange} style={{ display: 'none' }} />
-        <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFileChange} style={{ display: 'none' }} />
-        <div style={{ position: 'relative' }}>
-          {attachMenuOpen && (
-            <div onClick={() => setAttachMenuOpen(false)} style={styles.attachMenuOverlay} />
-          )}
-          <button type="button" onClick={() => setAttachMenuOpen((v) => !v)} style={styles.attachBtn}>
-            <PlusIcon color={c.text} />
-          </button>
-          {attachMenuOpen && (
-            <div style={{ ...styles.attachMenu, backgroundColor: 'var(--glass-strong)', borderColor: 'var(--glass-border)', minWidth: '190px', padding: '0.5rem' }}>
-              <button
-                type="button"
-                style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%' }}
-                onClick={() => { setAttachMenuOpen(false); photosInputRef.current?.click() }}
-              >
-                <span style={{ ...styles.attachMenuIconWrap, backgroundColor: c.bg }}>
-                  <PhotosIcon color={c.text} />
-                </span>
-                Photos
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%' }}
-                onClick={() => { setAttachMenuOpen(false); filesInputRef.current?.click() }}
-              >
-                <span style={{ ...styles.attachMenuIconWrap, backgroundColor: c.bg }}>
-                  <FileAttachIcon color={c.text} />
-                </span>
-                Files
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%' }}
-                onClick={() => { setAttachMenuOpen(false); cameraInputRef.current?.click() }}
-              >
-                <span style={{ ...styles.attachMenuIconWrap, backgroundColor: c.bg }}>
-                  <CameraIcon color={c.text} />
-                </span>
-                Camera
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.attachMenuItem, color: c.text, background: 'none', border: 'none', textAlign: 'left', width: '100%' }}
-                onClick={() => { setAttachMenuOpen(false); setUploadsOpen(true) }}
-              >
-                <span style={{ ...styles.attachMenuIconWrap, backgroundColor: c.bg }}>
-                  <FileAttachIcon color={c.accent} />
-                </span>
-                My Uploads
-              </button>
-              <RecentUploads c={c} onPick={handlePickUploads} />
-            </div>
-          )}
-        </div>
-        <textarea
-          className="bottom-input"
-          ref={textAreaRef}
-          rows={1}
-          placeholder={listening ? 'Listening...' : TOOL_PLACEHOLDERS[tool]}
-          value={assignmentText}
-          onChange={(e) => {
-            setAssignmentText(e.target.value)
-            const el = e.target
-            el.style.height = 'auto'
-            el.style.height = Math.min(el.scrollHeight, 150) + 'px'
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && enterToSend) {
-              e.preventDefault()
-              e.currentTarget.form?.requestSubmit()
-            }
-          }}
-          style={{ ...styles.bottomInput, color: c.text }}
-        />
-        {SpeechRecognitionCtor && (
-          <button
-            type="button"
-            onClick={toggleListening}
-            aria-label={listening ? 'Stop voice input' : 'Start voice input'}
-            style={{ ...styles.attachBtn, justifyContent: 'center', width: '42px', height: '42px', borderRadius: '50%', flexShrink: 0, backgroundColor: listening ? c.accent : 'transparent', backgroundImage: listening ? c.accentGrad : 'none' }}
-          >
-            <MicIcon color={listening ? c.accentText : c.text} />
-          </button>
-        )}
-        {loading ? (
-          <button
-            type="button"
-            onClick={handleStopGenerating}
-            style={{ ...styles.sendBtn, backgroundColor: c.accent, backgroundImage: c.accentGrad, boxShadow: `0 6px 18px ${c.accentGlow}` }}
-            aria-label="Stop generating"
-          >
-            <StopIcon color={c.accentText} />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!assignmentText.trim() && attachedFiles.length === 0}
-            style={{
-              ...styles.sendBtn,
-              backgroundColor: c.accent, backgroundImage: c.accentGrad,
-              boxShadow: `0 6px 18px ${c.accentGlow}`,
-              opacity: !assignmentText.trim() && attachedFiles.length === 0 ? 0.4 : 1,
-            }}
-            aria-label="Send"
-          >
-            <SendIcon color={c.accentText} />
-          </button>
-        )}
-      </form>
-      </div>
     </div>
   )
 }
@@ -2248,7 +2018,7 @@ function App() {
     if (passwordRecovery) {
       screen = <ResetPasswordScreen onDone={() => setPasswordRecovery(false)} />
     } else if (session) {
-      screen = <Dashboard session={session} />
+      screen = <Dashboard session={session} splashDone={splashDone} />
     } else if (showLanding) {
       screen = (
         <LandingScreen
