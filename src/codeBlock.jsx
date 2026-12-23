@@ -38,12 +38,14 @@ export async function copyToClipboard(text) {
     ta.setAttribute('readonly', '')
     ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;'
     document.body.appendChild(ta)
-    ta.focus()
-    ta.select()
-    ta.setSelectionRange(0, text.length)
-    const ok = document.execCommand('copy')
-    document.body.removeChild(ta)
-    return !!ok
+    try {
+      ta.focus()
+      ta.select()
+      ta.setSelectionRange(0, text.length)
+      return !!document.execCommand('copy')
+    } finally {
+      ta.remove()
+    }
   } catch (e) {
     return false
   }
@@ -80,8 +82,16 @@ function addTheme() {
 export function CodeBlock({ lang, code, c }) {
   const [state, setState] = useState('idle') // idle | copied | failed
   const [html, setHtml] = useState(null)
+  const [runState, setRunState] = useState('idle')
+  const [runResult, setRunResult] = useState('')
   const timer = useRef(null)
+  const runSequence = useRef(0)
   useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    runSequence.current++
+    setRunState('idle')
+    setRunResult('')
+  }, [code, lang])
 
   // Plain text shows straight away; the colours are added a moment later (and again, at most
   // a few times a second, while a long reply is still streaming in).
@@ -99,6 +109,25 @@ export function CodeBlock({ lang, code, c }) {
   const dark = c.bg === modeBase.dark.bg
   const name = prettyLang(lang)
   const lines = code ? code.split('\n').length : 0
+
+  async function onRun() {
+    const sequence = ++runSequence.current
+    setRunState('running')
+    setRunResult('')
+    try {
+      const { runJavaScriptSandbox } = await import('./codeRunner.js')
+      const result = await runJavaScriptSandbox(code)
+      if (runSequence.current === sequence) {
+        setRunResult(result)
+        setRunState('done')
+      }
+    } catch (error) {
+      if (runSequence.current === sequence) {
+        setRunResult(error.message || 'Could not run this JavaScript.')
+        setRunState('error')
+      }
+    }
+  }
 
   async function onCopy() {
     const ok = await copyToClipboard(code)
@@ -161,6 +190,25 @@ export function CodeBlock({ lang, code, c }) {
           )}
         </pre>
       </div>
+
+      {['javascript', 'js'].includes(String(lang || '').toLowerCase()) && (
+        <>
+          <button
+            type="button"
+            onClick={onRun}
+            disabled={runState === 'running'}
+            aria-label={runState === 'running' ? 'Running JavaScript in safe interpreter' : 'Run JavaScript in safe interpreter'}
+            style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', padding: '0.65rem 1rem', border: 'none', borderTop: `1px solid ${c.border}`, cursor: runState === 'running' ? 'wait' : 'pointer', fontSize: '0.84rem', fontWeight: 700, fontFamily: 'inherit', color: c.text, backgroundColor: dark ? 'rgba(255,255,255,0.04)' : 'rgba(60,60,67,0.04)' }}
+          >
+            <span aria-hidden="true">{runState === 'running' ? '…' : '▶'}</span>
+            <span>{runState === 'running' ? 'Running…' : 'Run JavaScript (ES5 safe mode)'}</span>
+          </button>
+          {runResult && <div role="status" aria-live="polite" style={{ padding: '0.65rem 0.85rem', borderTop: `1px solid ${c.border}`, color: runState === 'error' ? c.warn : c.text, fontSize: '0.78rem' }}>
+            <div style={{ color: c.subtext, marginBottom: '0.35rem' }}>Limited ES5 interpreter; no browser or network access. This is not a full compiler.</div>
+            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}>{runResult}</pre>
+          </div>}
+        </>
+      )}
 
       <button
         type="button"

@@ -10,7 +10,7 @@ import { runProviderFallback, coolGemini, isGeminiCooling, orderTextAttempts } f
 // requests, but provide harmless local config so its pure prompt helpers load.
 process.env.VITE_SUPABASE_URL ||= 'https://example.supabase.co'
 process.env.VITE_SUPABASE_ANON_KEY ||= 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.test'
-const { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry } = await import('../api/generate.js')
+const { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry, toolInstruction } = await import('../api/generate.js')
 
 const palette = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#fff', grid: '#d1d5db' }
 const examples = {
@@ -80,6 +80,14 @@ test('circuit request keeps its circuit recipe without sending unrelated diagram
   assert.match(prompt, /4\. Circuit:/)
   assert.doesNotMatch(prompt, /13\. Shear force/)
   assert.match(renderDiagram({ type: 'circuit', ...examples.circuit }, palette).svg, /<svg /)
+})
+
+test('Code mode prompt distinguishes manual reasoning from execution and avoids invented line numbers', () => {
+  const prompt = toolInstruction('code', 'today')
+  assert.match(prompt, /manual trace, not execution/i)
+  assert.match(prompt, /never claim the code was compiled, run, or tested/i)
+  assert.match(prompt, /instead of inventing a line number/i)
+  assert.match(prompt, /limited ES5 interpreter/i)
 })
 
 test('a plain-language show-map request counts as an explicit drawing request without Always Draw', () => {
