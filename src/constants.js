@@ -165,8 +165,8 @@ export const TOOL_INFO = {
     summary: 'Fix, write and explain code for your assignments (MATLAB, Python, C and more).',
     steps: [
       'Paste your code or describe the task. Photos of code work too.',
-      'RADIUS finds the bug or writes the code with short comments.',
-      'Tap the Copy button under each code block to copy it in one tap. Each language gets its own block and its own button.',
+      'RADIUS explains likely bugs or writes code with short comments; its reasoning is not a compile/run test.',
+      'Tap Copy under a code block. JavaScript also has a limited ES5 safe runner; other languages are not executed in the app.'
     ],
     tip: 'Example: "MATLAB code for Newton-Raphson on x^3 - 2x - 5"',
   }
