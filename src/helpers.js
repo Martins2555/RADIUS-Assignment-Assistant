@@ -1,6 +1,7 @@
 import { fixText } from './textFix.js'
 import { normalizeDrawings, stripDiagrams } from './DiagramBlock.jsx'
 import { tidyStreaming } from './streamClean.js'
+import { readPptxTextMarkers, renderPptxContext, stripPptxTextMarkers } from './pptxText.js'
 
 // While a reply is streaming in, hide the hidden type tag at the start and the
 // Study Pack JSON block at the end so the student never sees them flash by.
@@ -62,7 +63,9 @@ export function splitStudy(content) {
 export function buildHistory(msgs) {
   const out = []
   for (const m of msgs || []) {
-    const text = stripDiagrams(splitStudy(m.content).text, '[Diagram shown to the student]')
+    const content = splitStudy(m.content).text
+    const pptxContext = renderPptxContext(readPptxTextMarkers(m.content))
+    const text = `${stripDiagrams(stripPptxTextMarkers(content), '[Diagram shown to the student]')}${pptxContext}`.trim()
     if (!text) continue
     const last = out[out.length - 1]
     if (last && last.role === m.role) last.content += '\n\n' + text
@@ -98,7 +101,8 @@ export function stripAttachmentMarkdown(content) {
   return (content || '')
     .replace(/^(?:>.*\n)+\n*/, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[\u{1F4C4} [^\]]*\]\([^)]*\)/gu, '')
+    .replace(/\[[\u{1F4C4}\u{1F4CA}] [^\]]*\]\([^)]*\)/gu, '')
+    .replace(/<!--RADIUS_PPTX:[\s\S]*?-->/g, '')
     .trim()
 }
 

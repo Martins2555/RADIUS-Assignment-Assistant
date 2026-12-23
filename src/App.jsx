@@ -18,6 +18,7 @@ import { LaunchSplash, SignInOverlay } from './motion.jsx'
 import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.jsx'
 import { ChatScreen } from './chatScreen.jsx'
 import { hasSeenTour, shouldAutoShowTour } from './onboarding.js'
+import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_MESSAGE_TEXT_LIMIT, readPptxTextMarkers, renderPptxContext } from './pptxText.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -715,6 +716,10 @@ function Dashboard({ session, splashDone = true }) {
     try {
       const processed = await Promise.all(
         filesToAdd.map(async (file) => {
+          if (isPptxFile(file)) {
+            const [base64, pptxText] = await Promise.all([fileToBase64(file), extractPptxText(file)])
+            return { base64, mimeType: PPTX_MIME_TYPE, preview: null, name: file.name, pptxText }
+          }
           if (file.type.startsWith('image/')) {
             return await compressImage(file)
           }
@@ -722,7 +727,17 @@ function Dashboard({ session, splashDone = true }) {
           return { base64, mimeType: file.type || 'application/pdf', preview: null, name: file.name }
         })
       )
-      setAttachedFiles((prev) => [...prev, ...processed])
+      let pptxBudget = Math.max(0, PPTX_MESSAGE_TEXT_LIMIT - attachedFiles.reduce((sum, file) => sum + (file.pptxText?.length || 0), 0))
+      let pptxWasTruncated = false
+      const bounded = processed.map((file) => {
+        if (!file.pptxText) return file
+        const text = file.pptxText.slice(0, pptxBudget)
+        pptxBudget -= text.length
+        if (text.length < file.pptxText.length) pptxWasTruncated = true
+        return { ...file, pptxText: text.length < file.pptxText.length ? `${text}\n\n[Additional slide text omitted to keep this message within the extraction limit.]` : text }
+      })
+      if (pptxWasTruncated) setError(`PowerPoint extraction is limited to ${PPTX_MESSAGE_TEXT_LIMIT.toLocaleString()} characters per message; remaining slide text was omitted.`)
+      setAttachedFiles((prev) => [...prev, ...bounded])
     } catch (err) {
       setError('Could not process one of those files. Please try again.')
     }
@@ -1327,13 +1342,16 @@ function Dashboard({ session, splashDone = true }) {
 
       const attachmentMarkdownParts = []
       const filesForApi = []
+      const pptxTexts = []
+      const pptxMarkers = []
+      let pptxBudget = PPTX_MESSAGE_TEXT_LIMIT
       const attachmentFailures = []
       for (const file of filesToSend) {
         throwIfStopped()
         // A saved file is already in storage: use that copy, no upload (this keeps the reply start fast).
         let path = file.savedPath || ''
         if (!path) {
-          const ext = file.mimeType === 'application/pdf' ? 'pdf' : (file.mimeType.split('/')[1] || 'dat')
+          const ext = file.mimeType === 'application/pdf' ? 'pdf' : file.mimeType === PPTX_MIME_TYPE ? 'pptx' : (file.mimeType.split('/')[1] || 'dat')
           path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
           const blob = await (await fetch(`data:${file.mimeType};base64,${file.base64}`)).blob()
           const { error: uploadError } = await supabase.storage
@@ -1358,15 +1376,35 @@ function Dashboard({ session, splashDone = true }) {
           continue
         }
         const isImageAttachment = file.mimeType.startsWith('image/')
+        const isPptxAttachment = file.mimeType === PPTX_MIME_TYPE
         attachmentMarkdownParts.push(
           isImageAttachment
             ? `![assignment image](${urlData.signedUrl})`
-            : `[📄 ${file.name || 'attached file'}](${urlData.signedUrl})`
+            : `[${isPptxAttachment ? '📊' : '📄'} ${file.name || 'attached file'}](${urlData.signedUrl})`
         )
-        // Sent to /api/generate as a URL, not base64 — the backend fetches
-        // it server-side. Keeps the request tiny regardless of file size,
-        // which is what was breaking PDF uploads (Vercel's 4.5MB body cap).
-        filesForApi.push({ url: urlData.signedUrl, mimeType: file.mimeType })
+        if (isPptxAttachment) {
+          try {
+            let text = file.pptxText
+            if (!text) {
+              const response = await fetch(urlData.signedUrl)
+              if (!response.ok) throw new Error('Could not read the saved PowerPoint.')
+              const blob = await response.blob()
+              text = await extractPptxText(new File([blob], file.name || 'presentation.pptx', { type: PPTX_MIME_TYPE }))
+            }
+            const boundedText = text.slice(0, pptxBudget)
+            pptxBudget -= boundedText.length
+            const savedText = boundedText.length < text.length ? `${boundedText}\n\n[Remaining slide text omitted to keep this message within the extraction limit.]` : boundedText
+            if (boundedText.length < text.length) attachmentFailures.push(`"${file.name || 'PowerPoint'}" was only partially included because the combined slide-text limit was reached.`)
+            pptxTexts.push({ name: file.name, text: savedText })
+            pptxMarkers.push(makePptxTextMarker(file.name, savedText))
+          } catch (error) {
+            attachmentFailures.push(`"${file.name || 'PowerPoint'}" was attached, but its slide text could not be extracted: ${error.message}`)
+          }
+        } else {
+          // Non-PPTX files are sent to /api/generate as URLs; the backend fetches
+          // them server-side to avoid Vercel's request-body size limit.
+          filesForApi.push({ url: urlData.signedUrl, mimeType: file.mimeType })
+        }
       }
 
       if (attachmentFailures.length) {
@@ -1383,10 +1421,11 @@ function Dashboard({ session, splashDone = true }) {
       const quoteMd = replySnapshot
         ? `> **${replySnapshot.role === 'user' ? 'You' : 'RADIUS'}** ${replySnapshot.preview}\n\n`
         : ''
-      const userContent = quoteMd + baseContent
+      const userContent = `${quoteMd + baseContent}${pptxMarkers.length ? `\n\n${pptxMarkers.join('\n')}` : ''}`
+      const pptxContext = renderPptxContext(pptxTexts)
       const textForModel = replySnapshot
-        ? `[The student is replying to this earlier ${replySnapshot.role === 'user' ? 'message of their own' : 'reply from RADIUS'}: "${replySnapshot.full}"]\n\n${userText}`
-        : userText
+        ? `[The student is replying to this earlier ${replySnapshot.role === 'user' ? 'message of their own' : 'reply from RADIUS'}: "${replySnapshot.full}"]\n\n${userText}${pptxContext}`
+        : `${userText}${pptxContext}`
 
       setMessages((prev) => [...prev, { id: `temp-u-${Date.now()}`, role: 'user', content: userContent }])
       throwIfStopped()
@@ -1488,7 +1527,7 @@ function Dashboard({ session, splashDone = true }) {
     const userMsg = messages[ui]
     await requestReply({
       conversationId: activeConversationId,
-      userText: stripAttachmentMarkdown(userMsg.content),
+      userText: `${stripAttachmentMarkdown(userMsg.content)}${renderPptxContext(readPptxTextMarkers(userMsg.content))}`,
       filesForApi: extractFilesFromContent(userMsg.content),
       history: buildHistory(messages.slice(0, ui)),
       action: { kind: 'regen', change },
@@ -1685,12 +1724,13 @@ function Dashboard({ session, splashDone = true }) {
     for (const file of files.slice(0, 10)) {
       try {
         const lowerName = (file.name || '').toLowerCase()
-        let mime = file.type
+        const pptx = isPptxFile(file)
+        let mime = pptx ? 'text/markdown' : file.type
         if (!mime && lowerName.endsWith('.md')) mime = 'text/markdown'
         if (!mime && lowerName.endsWith('.txt')) mime = 'text/plain'
         const okType = mime === 'application/pdf' || mime.startsWith('image/') || mime === 'text/plain' || mime === 'text/markdown'
-        if (!okType) { problems.push(`"${file.name}" is not a PDF, photo or text file.`); continue }
-        let blob = file
+        if (!okType) { problems.push(`"${file.name}" is not a PDF, photo, text file or PowerPoint presentation.`); continue }
+        let blob = pptx ? new Blob([await extractPptxText(file)], { type: 'text/markdown' }) : file
         if (mime.startsWith('image/')) {
           const compressed = await compressImage(file)
           blob = await (await fetch(`data:${compressed.mimeType};base64,${compressed.base64}`)).blob()

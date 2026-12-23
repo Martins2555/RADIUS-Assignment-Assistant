@@ -184,7 +184,7 @@ export function ChatComposer(props) {
 
       <form ref={formRef} onSubmit={handleSubmit} style={styles.bottomBar}>
         <input ref={photosInputRef} type="file" accept="image/*" multiple onChange={handleFileChange} style={{ display: 'none' }} />
-        <input ref={filesInputRef} type="file" accept="application/pdf,image/*" multiple onChange={handleFileChange} style={{ display: 'none' }} />
+        <input ref={filesInputRef} type="file" accept="application/pdf,image/*,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" multiple onChange={handleFileChange} style={{ display: 'none' }} />
         <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFileChange} style={{ display: 'none' }} />
         <div style={{ position: 'relative' }}>
           {attachMenuOpen && (

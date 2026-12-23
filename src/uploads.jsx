@@ -8,7 +8,7 @@ import { askConfirm } from './dialogs.jsx'
 const BUCKET = 'assignment-images'
 
 export async function saveUpload(userId, file) {
-  const ext = file.mimeType === 'application/pdf' ? 'pdf' : (file.mimeType.split('/')[1] || 'dat')
+  const ext = file.mimeType === 'application/pdf' ? 'pdf' : file.mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ? 'pptx' : (file.mimeType.split('/')[1] || 'dat')
   // Kept directly in the student's folder, so deleting the account removes it too.
   const path = `${userId}/saved-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
   const blob = await (await fetch(`data:${file.mimeType};base64,${file.base64}`)).blob()
