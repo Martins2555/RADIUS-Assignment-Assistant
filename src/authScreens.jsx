@@ -40,9 +40,23 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
       }
     } else {
       if (onSignInStart) onSignInStart()
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) {
-        setMessage(error.message)
+      try {
+        const response = await fetch('/api/auth-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(result.error || 'Unable to sign in right now.')
+        const session = result.session
+        if (!session?.access_token || !session?.refresh_token) throw new Error('Unable to sign in right now.')
+        const { error } = await supabase.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        })
+        if (error) throw error
+      } catch (error) {
+        setMessage(error?.message || 'Unable to sign in right now.')
         if (onSignInFail) onSignInFail()
       }
     }
