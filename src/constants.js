@@ -6,8 +6,9 @@ export const KIND_LABELS = { quiz: 'Quiz', summary: 'Summary', hint: 'Hint', sol
 export const TOOLS = [
   { id: 'chat', label: 'Assignment' },
   { id: 'notes', label: 'Study Pack' },
-  { id: 'pastq', label: 'Past Qs' },
   { id: 'graph', label: 'Graph' },
+  { id: 'writer', label: 'Writer' },
+  { id: 'pastq', label: 'Past Qs' },
   { id: 'cite', label: 'Citation' },
   { id: 'plan', label: 'Exam Plan' },
   { id: 'project', label: 'Project' },
@@ -15,7 +16,6 @@ export const TOOLS = [
   { id: 'revise', label: 'Revision' },
   { id: 'verify', label: 'Verify' },
   { id: 'research', label: 'Research' },
-  { id: 'writer', label: 'Writer' },
   { id: 'format', label: 'Format' },
   { id: 'slides', label: 'Slides' },
   { id: 'proof', label: 'Proofread' },
