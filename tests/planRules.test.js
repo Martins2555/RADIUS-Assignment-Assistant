@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { canUseTool, normalizePlan, plusCheckoutKobo, PLAN_RULES } from '../src/planRules.js'
+import { canUseTool, normalizePlan, plusCheckoutKobo, PLAN_RULES, FREE_TOOLS, PLUS_TOOLS } from '../src/planRules.js'
+import { TOOLS } from '../src/constants.js'
 
 describe('RADIUS plan rules', () => {
   it('defines free and Plus quotas and memory caps', () => {
@@ -7,6 +8,12 @@ describe('RADIUS plan rules', () => {
     expect(PLAN_RULES.plus.hourlyRequests).toBe(40)
     expect([PLAN_RULES.free.memoryEntries, PLAN_RULES.free.memoryChars]).toEqual([5, 100])
     expect([PLAN_RULES.plus.memoryEntries, PLAN_RULES.plus.memoryChars]).toEqual([30, 150])
+  })
+
+  it('shows every free mode before any Plus mode in the selector order', () => {
+    const ids = TOOLS.map(({ id }) => id)
+    expect(ids.slice(0, FREE_TOOLS.length)).toEqual(FREE_TOOLS)
+    expect(ids.slice(FREE_TOOLS.length)).toEqual(PLUS_TOOLS)
   })
 
   it('allows the free modes and keeps Plus modes gated', () => {
