@@ -1,16 +1,13 @@
 import { fixText } from './textFix.js'
 import { normalizeDrawings, stripDiagrams } from './DiagramBlock.jsx'
 import { tidyStreaming } from './streamClean.js'
+import { stripReplyTag } from './replyTag.js'
 import { readPptxTextMarkers, renderPptxContext, stripPptxTextMarkers } from './pptxText.js'
 
 // While a reply is streaming in, hide the hidden type tag at the start and the
 // Study Pack JSON block at the end so the student never sees them flash by.
 export function cleanStreamText(raw, live = false) {
-  let t = raw || ''
-  // Models occasionally emit a malformed opening tag (for example
-  // `[TYPE:ASSIGNTo` with no closing bracket). Hide/strip the leading marker
-  // even while streaming so it can never leak into the visible answer.
-  t = t.replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]?\s*/i, '')
+  let t = stripReplyTag(raw)
   if (/^\s*\[[A-Za-z:]*$/.test(t)) return ''
   const idx = t.indexOf('<study_data>')
   if (idx !== -1) t = t.slice(0, idx)
@@ -53,6 +50,8 @@ export function splitStudy(content) {
     try { sources = JSON.parse(decodeURIComponent(sm[1])) } catch (e) { sources = [] }
     raw = raw.replace(SRC_RE, '')
   }
+  // Replies saved before the tag was cleaned properly.
+  raw = stripReplyTag(raw)
   const m = raw.match(STUDY_RE)
   if (!m) return { text: fixText(normalizeDrawings(raw.trim())), deck: null, sources, kind }
   let deck = null

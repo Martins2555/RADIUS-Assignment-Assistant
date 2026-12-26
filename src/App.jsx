@@ -19,6 +19,7 @@ import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.js
 import { ChatScreen } from './chatScreen.jsx'
 import { hasSeenTour, markTourSeen, shouldAutoShowTour } from './onboarding.js'
 import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_MESSAGE_TEXT_LIMIT, readPptxTextMarkers, renderPptxContext } from './pptxText.js'
+import { SYNCED_PREFS, flushPrefs, readPending, savePref } from './prefSync.js'
 import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
@@ -27,7 +28,7 @@ const AboutScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: 
 
 const SPLASH_MS = 2600
 
-function Dashboard({ session, splashDone = true }) {
+export function Dashboard({ session, splashDone = true }) {
   const [view, setView] = useState('main')
   const [themePreference, setThemePreference] = useState(() => localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-theme`) || localStorage.getItem('radius-theme') || 'dark')
   // Tracks the OS-level color scheme live, so switching device theme while
@@ -51,14 +52,6 @@ function Dashboard({ session, splashDone = true }) {
   const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
   const [planLoaded, setPlanLoaded] = useState(false)
   const [userBackground, setUserBackground] = useState('')
-  useEffect(() => {
-    const image = planInfo?.plan === 'plus' && session?.user?.id ? getLocalBackground(session.user.id) : ''
-    setUserBackground(image)
-    if (planLoaded && profileLoaded && planInfo?.plan !== 'plus' && !['green', 'blue'].includes(accentColor)) {
-      setAccentColor('green')
-      handleSavePreference('accent_color', 'green')
-    }
-  }, [session?.user?.id, planInfo?.plan, planLoaded, profileLoaded, accentColor])
   async function handleBackgroundFile(file) {
     try {
       const image = await saveLocalBackground(session.user.id, file)
@@ -115,6 +108,22 @@ function Dashboard({ session, splashDone = true }) {
   const [longPressMenu, setLongPressMenu] = useState(null)
   const [profile, setProfile] = useState(null)
   const [profileLoaded, setProfileLoaded] = useState(false)
+  // Must stay below profileLoaded: the dependency list is read during render,
+  // so naming a value declared further down crashes the whole app.
+  useEffect(() => {
+    const image = planInfo?.plan === 'plus' && session?.user?.id ? getLocalBackground(session.user.id) : ''
+    setUserBackground(image)
+    if (planLoaded && profileLoaded && planInfo?.plan !== 'plus' && !['green', 'blue'].includes(accentColor)) {
+      setAccentColor('green')
+      handleSavePreference('accent_color', 'green')
+    }
+  }, [session?.user?.id, planInfo?.plan, planLoaded, profileLoaded, accentColor])
+  // Send any waiting theme choice as soon as the phone is back online.
+  useEffect(() => {
+    const retry = () => { flushPrefs(supabase, session.user.id) }
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [session?.user?.id])
   const [showNicknamePrompt, setShowNicknamePrompt] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const tourAutoTriggeredRef = useRef(false)
@@ -586,9 +595,11 @@ function Dashboard({ session, splashDone = true }) {
         let loadedProfile = data || { nickname: null, avatar_url: null, streak_count: 0, response_style: 'balanced', preferred_subject: 'auto', always_diagrams: true }
         const prefs = await supabase.from('profiles').select('theme_preference, accent_color, enter_to_send').eq('user_id', session.user.id).maybeSingle()
         if (!prefs.error) {
-          const themePref = ['dark', 'light', 'system'].includes(prefs.data?.theme_preference) ? prefs.data.theme_preference : themePreference
-          const accentPref = prefs.data?.accent_color || accentColor
-          const enterPref = typeof prefs.data?.enter_to_send === 'boolean' ? prefs.data.enter_to_send : enterToSend
+          // A choice still waiting to be saved is newer than the account's copy.
+          const saved = { ...prefs.data, ...readPending(session.user.id) }
+          const themePref = ['dark', 'light', 'system'].includes(saved.theme_preference) ? saved.theme_preference : themePreference
+          const accentPref = saved.accent_color || accentColor
+          const enterPref = typeof saved.enter_to_send === 'boolean' ? saved.enter_to_send : enterToSend
           loadedProfile = { ...loadedProfile, theme_preference: themePref, accent_color: accentPref, enter_to_send: enterPref }
           setThemePreference(themePref)
           setAccentColor(accentPref)
@@ -596,6 +607,7 @@ function Dashboard({ session, splashDone = true }) {
           if (!prefs.data || prefs.data.theme_preference == null || prefs.data.accent_color == null || prefs.data.enter_to_send == null) {
             await supabase.from('profiles').upsert({ user_id: session.user.id, theme_preference: themePref, accent_color: accentPref, enter_to_send: enterPref })
           }
+          flushPrefs(supabase, session.user.id)
         }
         setProfile(loadedProfile)
         if (!data?.nickname) setShowNicknamePrompt(true)
@@ -625,6 +637,11 @@ function Dashboard({ session, splashDone = true }) {
     if (field === 'theme_preference') setThemePreference(value)
     if (field === 'accent_color') setAccentColor(value)
     if (field === 'enter_to_send') setEnterToSend(value)
+    if (SYNCED_PREFS.includes(field)) {
+      const synced = await savePref(supabase, session.user.id, field, value)
+      if (!synced) showToast('Saved on this device. It will sync when the connection is back.')
+      return
+    }
     try {
       await supabase.from('profiles').upsert({ user_id: session.user.id, [field]: value })
     } catch (e) {
