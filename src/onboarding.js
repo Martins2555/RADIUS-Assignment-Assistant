@@ -74,6 +74,28 @@ export function buildTourSteps(tools = TOOLS, toolInfo = TOOL_INFO) {
   return sections.map((step, index) => ({ ...step, index, total: sections.length }))
 }
 
+export function placeTourCard(targetRect, cardWidth, cardHeight, viewportWidth, viewportHeight, gap = 14) {
+  const margin = 12
+  const width = Math.min(Math.max(1, cardWidth), Math.max(1, viewportWidth - margin * 2))
+  const height = Math.min(Math.max(1, cardHeight), Math.max(1, viewportHeight - margin * 2))
+  const clamp = (value, max, size) => Math.max(margin, Math.min(value, max - size - margin))
+  const candidates = [
+    { x: targetRect.right + gap, y: targetRect.top + (targetRect.height - height) / 2 },
+    { x: targetRect.left - width - gap, y: targetRect.top + (targetRect.height - height) / 2 },
+    { x: targetRect.left + (targetRect.width - width) / 2, y: targetRect.bottom + gap },
+    { x: targetRect.left + (targetRect.width - width) / 2, y: targetRect.top - height - gap },
+  ].map((p) => ({ x: clamp(p.x, viewportWidth, width), y: clamp(p.y, viewportHeight, height) }))
+  const score = ({ x, y }) => {
+    const overlapW = Math.max(0, Math.min(x + width, targetRect.right) - Math.max(x, targetRect.left))
+    const overlapH = Math.max(0, Math.min(y + height, targetRect.bottom) - Math.max(y, targetRect.top))
+    const overlapArea = overlapW * overlapH
+    const dx = x + width / 2 - (targetRect.left + targetRect.width / 2)
+    const dy = y + height / 2 - (targetRect.top + targetRect.height / 2)
+    return overlapArea * 10000 + Math.hypot(dx, dy)
+  }
+  return candidates.reduce((best, candidate) => score(candidate) < score(best) ? candidate : best)
+}
+
 export function clampTourStep(stepIndex, total) {
   const n = Number.isFinite(stepIndex) ? Math.trunc(stepIndex) : 0
   const max = Math.max(0, (Number.isFinite(total) ? total : 0) - 1)
