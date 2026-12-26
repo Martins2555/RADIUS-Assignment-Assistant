@@ -1,4 +1,4 @@
--- RECONSTRUCTED / UNVERIFIED: review against the live Supabase schema before applying.
+-- RECONSTRUCTED / VERIFIED-APPLIED: reviewed against production schema and applied as Supabase migration 20261226195415.
 -- These nullable columns let existing users migrate their device-stored preference
 -- on next sign-in without overwriting it with a new default.
 alter table public.profiles

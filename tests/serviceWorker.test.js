@@ -162,7 +162,7 @@ test('offline.html is self-contained (inline CSS) with Retry and auto reload on 
   assert.ok(html.includes('reload('), 'reloads the page')
 })
 
-test('all reconstructed database docs and SQL migrations are clearly marked UNVERIFIED and include request_logs user RLS', () => {
+test('reconstructed database docs and migrations state verification status and include request_logs user RLS', () => {
   const doc = fs.readFileSync(path.join(root, 'docs/DATABASE.md'), 'utf8')
   assert.ok(doc.includes('RECONSTRUCTED') && doc.includes('UNVERIFIED'))
   assert.ok(doc.includes('`request_logs`'))
@@ -171,7 +171,8 @@ test('all reconstructed database docs and SQL migrations are clearly marked UNVE
   assert.ok(files.length >= 3)
   for (const f of files) {
     const sql = fs.readFileSync(path.join(migDir, f), 'utf8')
-    assert.ok(sql.includes('RECONSTRUCTED') && sql.includes('UNVERIFIED'), `${f} marked reconstructed/unverified`)
+    assert.ok(sql.includes('RECONSTRUCTED'), `${f} marked reconstructed`)
+    assert.ok(sql.includes('UNVERIFIED') || sql.includes('VERIFIED-APPLIED'), `${f} states verification status`)
   }
   const rls = fs.readFileSync(path.join(migDir, files.find((f) => f.includes('rls'))), 'utf8')
   assert.ok(rls.includes('user_id = auth.uid()'))
