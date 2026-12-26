@@ -43,7 +43,7 @@ test('vercel.json sets security headers while keeping frame denial and camera/mi
   assert.equal(map['X-Frame-Options'], 'DENY')
   assert.ok(map['Permissions-Policy'].includes('camera=(self)') && map['Permissions-Policy'].includes('microphone=(self)'))
   const csp = map['Content-Security-Policy']
-  for (const piece of ["frame-ancestors 'none'", "object-src 'none'", 'fonts.googleapis.com', 'fonts.gstatic.com', 'supabase.co', 'generativelanguage.googleapis.com', 'api.tavily.com', "'unsafe-inline'"]) {
+  for (const piece of ["frame-ancestors 'none'", "object-src 'none'", 'fonts.googleapis.com', 'fonts.gstatic.com', 'supabase.co', 'generativelanguage.googleapis.com', 'api.tavily.com', 'connect-src', 'challenges.cloudflare.com', "'unsafe-inline'"]) {
     assert.ok(csp.includes(piece), `CSP includes ${piece}`)
   }
 })
