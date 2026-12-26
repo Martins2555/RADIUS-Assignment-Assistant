@@ -48,6 +48,7 @@ function Dashboard({ session, splashDone = true }) {
   // component needs to know about the third "match device" option.
   const theme = themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference
   const [accentColor, setAccentColor] = useState(() => localStorage.getItem('radius-accent') || 'green')
+  const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
   const [userBackground, setUserBackground] = useState('')
   useEffect(() => {
     const image = planInfo?.plan === 'plus' && session?.user?.id ? getLocalBackground(session.user.id) : ''
@@ -90,7 +91,6 @@ function Dashboard({ session, splashDone = true }) {
   const [mode, setMode] = useState('calculative')
   const [tool, setTool] = useState('chat')
   const [usedThisHour, setUsedThisHour] = useState(null)
-  const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [replyTo, setReplyTo] = useState(null)
   const [subject, setSubject] = useState('')
