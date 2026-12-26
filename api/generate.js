@@ -2,6 +2,7 @@ import { createServerClient as createClient } from './_supabase.js'
 import { sendPushToUser } from './_push.js'
 import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract.js'
 import { parseLoose } from '../src/jsonLoose.js'
+import { splitReplyTag } from '../src/replyTag.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
 import { resolvePlan } from './_plan.js'
@@ -1702,16 +1703,12 @@ Today's date is ${todayText}. ${styleLine}`
     // Defaults to 'general' (no chips) if the model ever forgets the tag.
     let responseType = 'general'
     let pendingPush = null
-    // Any spelling of the tag is removed (the model once wrote ASSIGNGMENT), and anything starting with ASS counts as an assignment.
-    const tagMatch = text.match(/^\s*\[TYPE:\s*([A-Za-z_]+)\s*\]\s*/i)
-    if (tagMatch) {
-      responseType = /^ASS/i.test(tagMatch[1]) ? 'assignment' : 'general'
-      text = text.slice(tagMatch[0].length)
+    const tagged = splitReplyTag(text)
+    if (tagged.type) {
+      responseType = tagged.type
+      text = tagged.text
     }
 
-    // Remove malformed leading classifier tags too; the model has occasionally
-    // emitted `[TYPE:ASSIGNTo` without a closing bracket.
-    text = text.replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]?\s*/i, '')
     text = text.replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '')
 
     // Whatever shape the model used for a drawing, send it as one clean block.
