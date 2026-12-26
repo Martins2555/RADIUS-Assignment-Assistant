@@ -39,30 +39,28 @@ function findButton(text) {
   return Array.from(container.querySelectorAll('button')).find((b) => b.textContent.trim() === text)
 }
 
-test('TourOverlay steps through all 15 guided sections, keeps focus in dialog, and Finish marks tour seen', () => {
+test('TourOverlay steps through all 7 core-control sections, keeps focus in dialog, and Finish marks tour seen', () => {
   const onClose = vi.fn()
   renderOverlay(true, onClose)
 
   const dialog = container.querySelector('[role="dialog"]')
   expect(dialog).not.toBeNull()
   expect(dialog.getAttribute('aria-modal')).toBe('true')
-  expect(dialog.textContent).toContain('Step 1 of 15')
+  expect(dialog.textContent).toContain('Step 1 of 7')
   expect(findButton('Previous').disabled).toBe(true)
 
   const seenLabels = [dialog.querySelector('.radius-chip, span')?.textContent || dialog.textContent]
   const seenTexts = [dialog.textContent]
 
-  for (let step = 1; step < 15; step++) {
+  for (let step = 1; step < 7; step++) {
     click(findButton('Next'))
     const d = container.querySelector('[role="dialog"]')
     seenTexts.push(d.textContent)
-    expect(d.textContent).toContain(`Step ${step + 1} of 15`)
+    expect(d.textContent).toContain(`Step ${step + 1} of 7`)
   }
-  // Every tool id from TOOLS had a step whose content is non-empty and Back becomes enabled.
-  expect(seenTexts.length).toBe(15)
-  for (const label of TOOLS.map((t) => t.label)) {
-    expect(seenTexts.some((txt) => txt.includes(label))).toBe(true)
-  }
+  // The tour covers core controls without walking through individual modes.
+  expect(seenTexts.length).toBe(7)
+  expect(seenTexts.some((txt) => txt.includes("Mode switcher"))).toBe(true)
 
   // Last step shows Finish tour instead of Next.
   expect(findButton('Next')).toBeUndefined()
@@ -80,9 +78,9 @@ test('TourOverlay Back navigates, Escape closes (marks seen), Cancel marks seen,
   renderOverlay(open, onClose)
 
   click(findButton('Next'))
-  expect(container.textContent).toContain('Step 2 of 15')
+  expect(container.textContent).toContain('Step 2 of 7')
   click(findButton('Previous'))
-  expect(container.textContent).toContain('Step 1 of 15')
+  expect(container.textContent).toContain('Step 1 of 7')
 
   // Escape triggers modal close via useModalDialog document listener.
   act(() => {

@@ -457,7 +457,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       <SettingsCard c={c}>
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '0 0 0.6rem' }}>GUIDED TOUR</p>
         <p style={{ margin: '0 0 0.85rem', fontSize: '0.86rem', color: c.text, lineHeight: 1.5 }}>
-          New to RADIUS or want a refresher? Replay the tour of all 16 tools.
+          Want a refresher? Replay the one-time guided tour of the main RADIUS controls.
         </p>
         <button
           type="button"
@@ -790,7 +790,7 @@ export function UsageCard({ c, session }) {
                   {summary.providers.unattributedTotal > 0 && (
                     <p style={{ margin: '0 0 0.5rem', padding: '0.55rem 0.7rem', borderRadius: '10px', border: `1px solid ${c.border}`, backgroundColor: c.bg, fontSize: '0.76rem', color: c.subtext, lineHeight: 1.5 }}>
                       No provider recorded: <strong style={{ color: c.text }}>{summary.providers.unattributedTotal}</strong> request(s).
-                      Requests that failed before a model ran, hit the hourly rate limit ({summary.statusCounts.rate_limited}), or hit the free daily limit ({summary.statusCounts.locked}) are logged with no provider, so they are never counted against any AI model above.
+                      Requests that failed before a model ran, hit the hourly rate limit ({summary.statusCounts.rate_limited}), or hit the free hourly limit ({summary.statusCounts.locked}) are logged with no provider, so they are never counted against any AI model above.
                     </p>
                   )}
 

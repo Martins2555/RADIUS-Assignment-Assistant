@@ -79,7 +79,7 @@ export function ChatComposer(props) {
           You are offline — you can keep typing here. Your question and files will be kept and can be sent once you reconnect.
         </div>
       )}
-      <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
+      <div data-tour="mode-switcher" style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
         {TOOLS.map((t) => (
           <button
             key={t.id}
@@ -100,9 +100,9 @@ export function ChatComposer(props) {
         <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: usedThisHour >= hourlyCap - 3 ? '#f59e0b' : c.subtext }}>
           {usedThisHour >= hourlyCap ? 'Hourly limit reached. Try again a bit later.' : `${hourlyCap - usedThisHour} of ${hourlyCap} requests left this hour`}
         </p>
-      ) : planInfo?.plan !== 'plus' && planInfo?.daily_remaining !== undefined ? (
-        <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: planInfo.daily_remaining <= 2 ? '#f59e0b' : c.subtext }}>
-          {planInfo.daily_remaining} free requests left today
+      ) : planInfo?.plan !== 'plus' && planInfo?.hourly_remaining !== undefined ? (
+        <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: planInfo.hourly_remaining <= 2 ? '#f59e0b' : c.subtext }}>
+          {planInfo.hourly_remaining} free requests left this hour
         </p>
       ) : null}
 

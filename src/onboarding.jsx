@@ -6,7 +6,7 @@ import {
   buildTourSteps, canGoBack, canGoNext, clampTourStep, markTourSeen, placeTourCard,
 } from './onboarding.js'
 
-// Accessible 15-section guided tour. Focus is trapped inside the dialog,
+// Accessible one-time guided tour of the core RADIUS controls. Focus is trapped inside the dialog,
 // Escape or Close/Skip marks the tour as seen, and animations are removed when
 // the user prefers reduced motion.
 export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'green' }) {
