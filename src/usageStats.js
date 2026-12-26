@@ -14,6 +14,7 @@ export const STATUS_LABELS = {
   failed: 'Failed',
   rate_limited: 'Rate limited (hourly limit)',
   daily_limit: 'Free daily limit reached',
+  rate_limited: 'Hourly request limit reached',
   other: 'Other / unlabelled status',
 }
 

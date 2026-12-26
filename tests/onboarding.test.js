@@ -11,24 +11,21 @@ function fakeStorage(initial = {}) {
   return { data, getItem(k) { return data[k] ?? null }, setItem(k, v) { data[k] = String(v) } }
 }
 
-test('buildTourSteps contains 15 guided sections: core UI, five free modes, then grouped Plus modes', () => {
-  assert.equal(TOOLS.length, 16)
+test('buildTourSteps contains only core controls and a single general mode-switcher section', () => {
   const steps = buildTourSteps(TOOLS, TOOL_INFO)
-  assert.equal(steps.length, 15)
+  assert.equal(steps.length, 7)
   assert.equal(steps[0].title, 'Menu')
-  assert.equal(steps[0].total, 15)
-  assert.deepEqual(steps.slice(6, 11).map((step) => step.toolId), ['chat', 'notes', 'graph', 'writer', 'pastq'])
-  assert.deepEqual(steps.slice(11).map((step) => step.target), ['mode-cite', 'mode-project', 'mode-revise', 'mode-format'])
+  assert.equal(steps[0].total, 7)
+  assert.equal(steps[3].target, 'mode-switcher')
+  assert.equal(steps[3].title, 'Mode switcher')
+  assert.equal(steps.some((step) => TOOLS.some((tool) => step.target === `mode-${tool.id}`)), false)
+  assert.equal(steps.some((step) => step.title.includes('Citation') || step.title.includes('Project')), false)
   for (const step of steps) {
-    assert.equal(step.total, 15)
+    assert.equal(step.total, 7)
     assert.ok(step.title && step.title.length > 0)
     assert.ok(step.summary && step.summary.length > 0)
     assert.ok(Array.isArray(step.steps) && step.steps.length > 0)
   }
-  for (const label of ['Citation', 'Exam Plan', 'Project', 'Tutor', 'Revision', 'Verify', 'Research', 'Format', 'Slides', 'Proofread', 'Code']) {
-    assert.ok(steps.slice(11).some((step) => `${step.title} ${step.summary} ${step.steps.join(' ')}`.toLowerCase().includes(label.toLowerCase())))
-  }
-  assert.ok(TOUR_FALLBACK_INFO.chat && TOUR_FALLBACK_INFO.project)
 })
 
 test('tour card positions beside the spotlight without covering it when space allows', () => {

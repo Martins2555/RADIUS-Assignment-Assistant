@@ -17,7 +17,7 @@ import { learnFromMessage } from './memory.jsx'
 import { LaunchSplash, SignInOverlay } from './motion.jsx'
 import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.jsx'
 import { ChatScreen } from './chatScreen.jsx'
-import { hasSeenTour, shouldAutoShowTour } from './onboarding.js'
+import { hasSeenTour, markTourSeen, shouldAutoShowTour } from './onboarding.js'
 import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_MESSAGE_TEXT_LIMIT, readPptxTextMarkers, renderPptxContext } from './pptxText.js'
 import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
 
@@ -420,8 +420,8 @@ function Dashboard({ session, splashDone = true }) {
     setTourOpen(true)
   }
 
-  // First-run/update tour of 15 guided sections: opens once profile loading has settled,
-  // splash screen is gone and no lock or nickname prompt is on screen.
+  // One-time first-run tour: persist as seen as soon as it is shown, so an interrupted
+  // tour never auto-opens again. Replay remains available from Settings.
   useEffect(() => {
     if (tourOpen || tourAutoTriggeredRef.current) return
     if (!shouldAutoShowTour({
@@ -433,6 +433,7 @@ function Dashboard({ session, splashDone = true }) {
       splashDone,
     })) return
     tourAutoTriggeredRef.current = true
+    markTourSeen()
     setTourOpen(true)
   }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, session])
 
@@ -1105,7 +1106,7 @@ function Dashboard({ session, splashDone = true }) {
       if (!response.ok || !contentType.includes('ndjson')) {
         // Normal JSON answer: an error, or a backend that doesn't stream yet.
         const data = await response.json().catch(() => ({}))
-        if (data.code === 'DAILY_LIMIT') setUpgradeOpen(true)
+        if (data.code === 'HOURLY_LIMIT') setUpgradeOpen(true)
         if (!response.ok) throw new Error(data.error || 'Something went wrong.')
         gotDone = true
         await finish(data.result, data.responseType, data.saved)
@@ -1615,7 +1616,7 @@ function Dashboard({ session, splashDone = true }) {
       }),
     })
     const data = await response.json().catch(() => ({}))
-    if (data.code === 'DAILY_LIMIT') setUpgradeOpen(true)
+    if (data.code === 'HOURLY_LIMIT') setUpgradeOpen(true)
     if (!response.ok) throw new Error(data.error || 'Something went wrong.')
     return data
   }

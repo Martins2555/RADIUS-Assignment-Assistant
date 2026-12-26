@@ -784,31 +784,28 @@ export default async function handler(req, res) {
 
   const planAdmin = createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   let planRequestCharged = false
-  let dailyRequestCharged = false
   async function refundQuota() {
-    const rpc = plan === 'plus' ? 'radius_refund_plan_hourly' : 'radius_refund_free_daily'
-    const charged = plan === 'plus' ? planRequestCharged : dailyRequestCharged
+    const rpc = 'radius_refund_plan_hourly'
+    const charged = planRequestCharged
     if (!charged) return
     planRequestCharged = false
-    dailyRequestCharged = false
     try {
       const { error } = await planAdmin.rpc(rpc, { p_user_id: authedUser.id })
       if (error) console.error('Plan request refund failed:', error.message)
     } catch (e) { console.error('Plan request refund threw:', e?.message) }
   }
   if (!continued) {
-    const rpc = plan === 'plus' ? 'radius_check_plan_hourly' : 'radius_consume_free_daily'
-    const args = plan === 'plus' ? { p_user_id: authedUser.id, p_limit: 40 } : { p_user_id: authedUser.id, p_limit: 10 }
+    const rpc = 'radius_check_plan_hourly'
+    const args = { p_user_id: authedUser.id, p_limit: plan === 'plus' ? 40 : 10 }
     const { data: allowed, error: limitError } = await planAdmin.rpc(rpc, args)
     if (limitError) {
       console.error('Plan usage quota unavailable:', limitError.message)
       return res.status(503).json({ error: 'Usage limits are temporarily unavailable. Please try again shortly.' })
     }
-    if (plan === 'plus') planRequestCharged = true
-    else dailyRequestCharged = true
+    planRequestCharged = true
     if (allowed !== true) {
-      await logRequest({ status: plan === 'plus' ? 'rate_limited' : 'daily_limit', error_status: 429 })
-      return res.status(429).json({ error: plan === 'plus' ? 'You have reached your 40-request hourly limit. Please try again later.' : 'You have used your free requests for today. Upgrade to RADIUS Plus for more access.', code: plan === 'plus' ? 'HOURLY_LIMIT' : 'DAILY_LIMIT' })
+      await logRequest({ status: 'rate_limited', error_status: 429 })
+      return res.status(429).json({ error: plan === 'plus' ? 'You have reached your 40-request hourly limit. Please try again later.' : 'You have reached your 10-request hourly limit. Please try again later or upgrade to RADIUS Plus.', code: 'HOURLY_LIMIT' })
     }
   }
 
