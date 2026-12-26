@@ -39,27 +39,27 @@ function findButton(text) {
   return Array.from(container.querySelectorAll('button')).find((b) => b.textContent.trim() === text)
 }
 
-test('TourOverlay steps through all 22 tools, Focus is in dialog, Finish marks tour seen', () => {
+test('TourOverlay steps through all 15 guided sections, keeps focus in dialog, and Finish marks tour seen', () => {
   const onClose = vi.fn()
   renderOverlay(true, onClose)
 
   const dialog = container.querySelector('[role="dialog"]')
   expect(dialog).not.toBeNull()
   expect(dialog.getAttribute('aria-modal')).toBe('true')
-  expect(dialog.textContent).toContain('Step 1 of 22')
-  expect(findButton('Back').disabled).toBe(true)
+  expect(dialog.textContent).toContain('Step 1 of 15')
+  expect(findButton('Previous').disabled).toBe(true)
 
   const seenLabels = [dialog.querySelector('.radius-chip, span')?.textContent || dialog.textContent]
   const seenTexts = [dialog.textContent]
 
-  for (let step = 1; step < 22; step++) {
+  for (let step = 1; step < 15; step++) {
     click(findButton('Next'))
     const d = container.querySelector('[role="dialog"]')
     seenTexts.push(d.textContent)
-    expect(d.textContent).toContain(`Step ${step + 1} of 22`)
+    expect(d.textContent).toContain(`Step ${step + 1} of 15`)
   }
   // Every tool id from TOOLS had a step whose content is non-empty and Back becomes enabled.
-  expect(seenTexts.length).toBe(22)
+  expect(seenTexts.length).toBe(15)
   for (const label of TOOLS.map((t) => t.label)) {
     expect(seenTexts.some((txt) => txt.includes(label))).toBe(true)
   }
@@ -74,15 +74,15 @@ test('TourOverlay steps through all 22 tools, Focus is in dialog, Finish marks t
   expect(hasSeenTour()).toBe(true)
 })
 
-test('TourOverlay Back navigates, Escape closes (marks seen), Skip marks seen, and closed dialog renders nothing', () => {
+test('TourOverlay Back navigates, Escape closes (marks seen), Cancel marks seen, and closed dialog renders nothing', () => {
   let open = true
   const onClose = () => { open = false }
   renderOverlay(open, onClose)
 
   click(findButton('Next'))
-  expect(container.textContent).toContain('Step 2 of 22')
-  click(findButton('Back'))
-  expect(container.textContent).toContain('Step 1 of 22')
+  expect(container.textContent).toContain('Step 2 of 15')
+  click(findButton('Previous'))
+  expect(container.textContent).toContain('Step 1 of 15')
 
   // Escape triggers modal close via useModalDialog document listener.
   act(() => {
@@ -92,7 +92,7 @@ test('TourOverlay Back navigates, Escape closes (marks seen), Skip marks seen, a
   expect(hasSeenTour()).toBe(true)
 })
 
-test('TourOverlay Skip tour marks seen, and reduced-motion media query disables transitions', () => {
+test('TourOverlay Cancel tour marks seen, and reduced-motion media query disables transitions', () => {
   window.matchMedia = vi.fn(() => ({
     matches: true,
     addEventListener: () => {},
@@ -102,7 +102,7 @@ test('TourOverlay Skip tour marks seen, and reduced-motion media query disables 
   renderOverlay(true, onClose)
   const dialog = container.querySelector('[role="dialog"]')
   expect(dialog.style.transition).toBe('none')
-  click(findButton('Skip tour'))
+  click(findButton('Cancel tour'))
   expect(onClose).toHaveBeenCalledTimes(1)
   expect(hasSeenTour()).toBe(true)
 })

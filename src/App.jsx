@@ -420,7 +420,7 @@ function Dashboard({ session, splashDone = true }) {
     setTourOpen(true)
   }
 
-  // First-run guided tour of all 16 tools: opens once profile loading has settled,
+  // First-run/update tour of 15 guided sections: opens once profile loading has settled,
   // splash screen is gone and no lock or nickname prompt is on screen.
   useEffect(() => {
     if (tourOpen || tourAutoTriggeredRef.current) return

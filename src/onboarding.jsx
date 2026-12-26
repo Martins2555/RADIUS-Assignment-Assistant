@@ -6,7 +6,7 @@ import {
   buildTourSteps, canGoBack, canGoNext, clampTourStep, markTourSeen,
 } from './onboarding.js'
 
-// Accessible modal tour over all 16 TOOLS. Focus is trapped inside the dialog,
+// Accessible 15-section guided tour. Focus is trapped inside the dialog,
 // Escape or Close/Skip marks the tour as seen, and animations are removed when
 // the user prefers reduced motion.
 export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'green' }) {
@@ -169,7 +169,7 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
             onClick={closeTour}
             style={{ ...styles.chipBtn, borderColor: c.border, color: c.subtext }}
           >
-            {last ? 'Close' : 'Skip tour'}
+            {last ? 'Close' : 'Cancel tour'}
           </button>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button
@@ -178,7 +178,7 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
               onClick={() => setStepIndex((i) => clampTourStep(i - 1, total))}
               style={{ ...styles.chipBtn, borderColor: c.border, color: c.text, opacity: canGoBack(step.index) ? 1 : 0.4 }}
             >
-              Back
+              Previous
             </button>
             {last ? (
               <button

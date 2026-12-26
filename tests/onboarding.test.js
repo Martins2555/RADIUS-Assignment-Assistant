@@ -11,28 +11,23 @@ function fakeStorage(initial = {}) {
   return { data, getItem(k) { return data[k] ?? null }, setItem(k, v) { data[k] = String(v) } }
 }
 
-test('buildTourSteps covers all 16 TOOLS in order with title, summary, steps from TOOL_INFO', () => {
+test('buildTourSteps contains 15 guided sections: core UI, five free modes, then grouped Plus modes', () => {
   assert.equal(TOOLS.length, 16)
   const steps = buildTourSteps(TOOLS, TOOL_INFO)
-  assert.equal(steps.length, 22)
+  assert.equal(steps.length, 15)
   assert.equal(steps[0].title, 'Menu')
-  assert.equal(steps[0].total, 22)
-  assert.equal(steps[6].toolId, 'chat')
-  assert.equal(steps[21].total, 22)
-  for (let i = 0; i < TOOLS.length; i++) {
-    const s = steps[i + 6]
-    assert.equal(s.index, i + 6)
-    assert.equal(s.toolId, TOOLS[i].id)
-    assert.ok(s.title && s.title.length > 0)
-    assert.ok(s.summary && s.summary.length > 0)
-    assert.ok(Array.isArray(s.steps) && s.steps.length >= 3)
-    if (TOOL_INFO[TOOLS[i].id]) {
-      assert.equal(s.title, TOOL_INFO[TOOLS[i].id].title)
-      assert.equal(s.summary, TOOL_INFO[TOOLS[i].id].summary)
-      assert.deepEqual(s.steps, TOOL_INFO[TOOLS[i].id].steps)
-    }
+  assert.equal(steps[0].total, 15)
+  assert.deepEqual(steps.slice(6, 11).map((step) => step.toolId), ['chat', 'notes', 'graph', 'writer', 'pastq'])
+  assert.deepEqual(steps.slice(11).map((step) => step.target), ['mode-cite', 'mode-project', 'mode-revise', 'mode-format'])
+  for (const step of steps) {
+    assert.equal(step.total, 15)
+    assert.ok(step.title && step.title.length > 0)
+    assert.ok(step.summary && step.summary.length > 0)
+    assert.ok(Array.isArray(step.steps) && step.steps.length > 0)
   }
-  // Fallback info documents the two tools without TOOL_INFO entries.
+  for (const label of ['Citation', 'Exam Plan', 'Project', 'Tutor', 'Revision', 'Verify', 'Research', 'Format', 'Slides', 'Proofread', 'Code']) {
+    assert.ok(steps.slice(11).some((step) => `${step.title} ${step.summary} ${step.steps.join(' ')}`.toLowerCase().includes(label.toLowerCase())))
+  }
   assert.ok(TOUR_FALLBACK_INFO.chat && TOUR_FALLBACK_INFO.project)
 })
 

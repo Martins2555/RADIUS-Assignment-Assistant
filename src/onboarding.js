@@ -1,12 +1,9 @@
-// Pure helpers for RADIUS first-run tool onboarding (16 tools).
-// Uses TOOL_INFO (`title`, `summary`, `steps`, `tip`) for the 14 tools that have
-// entries there. Two tools — `chat` (Assignment home) and `project` (Project home)
-// — have custom intro screens in App.jsx instead of TOOL_INFO entries, so their
-// tour copy lives in TOUR_FALLBACK_INFO below, giving all 16 TOOLS a complete step.
-
+// Concise first-run/update tour: six core UI stops, five Free modes, and four
+// grouped Plus-mode stops (15 sections total).
 import { TOOLS, TOOL_INFO } from './constants.js'
+import { FREE_TOOLS, PLUS_TOOLS } from './planRules.js'
 
-export const TOUR_STORAGE_KEY = 'radius-tour-seen-v1'
+export const TOUR_STORAGE_KEY = 'radius-tour-seen-v2'
 
 export const TOUR_FALLBACK_INFO = {
   chat: {
@@ -46,30 +43,35 @@ export const TOUR_INTRO_STEPS = [
   { target: 'answer-type', title: 'Answer type', summary: 'Choose how RADIUS should approach the question.', steps: ['Calculative is for worked maths, science and engineering. Non-Calculative is for writing and theory.'] },
   { target: 'question-box', title: 'Question box', summary: 'Type your assignment or tell RADIUS what you need to study.', steps: ['Add details such as the subject, values, deadline or required format.'] },
   { target: 'attach', title: 'Attach files', summary: 'Include course materials or a picture of your question.', steps: ['Use the plus button by the message box for photos, PDFs and PowerPoint .pptx files.'] },
-  { target: 'request-counter', title: 'Request counter', summary: 'Keep track of the requests left in your current hour.', steps: ['Free accounts receive 10 requests per hour. RADIUS Plus accounts receive 40.'] },
+  { target: 'request-counter', title: 'Your daily messages', summary: 'Keep track of the messages left for today.', steps: ['Free accounts get 10 messages per Nigeria calendar day. Follow the RADIUS X account and claim the one-time bonus for five extra messages today. Plus accounts get 40 requests per hour.'] },
 ]
 
 export function buildTourSteps(tools = TOOLS, toolInfo = TOOL_INFO) {
   const list = Array.isArray(tools) ? tools : []
   const infoMap = toolInfo && typeof toolInfo === 'object' ? toolInfo : {}
-  const intro = TOUR_INTRO_STEPS.map((step, index) => ({ ...step, toolId: `intro-${step.target}`, label: step.title, index, total: TOUR_INTRO_STEPS.length + list.length }))
-  return [...intro, ...list.map((tool, index) => {
+  const freeModes = FREE_TOOLS.map((id) => list.find((tool) => tool.id === id)).filter(Boolean)
+  const plusModes = PLUS_TOOLS.map((id) => list.find((tool) => tool.id === id)).filter(Boolean)
+  const plusGroups = [
+    { ids: ['cite', 'plan', 'research'], title: 'Citations, planning & research', summary: 'Build a reference, organize exam preparation, or investigate a research question.', steps: ['Citation formats a reference from a link, title or DOI. Exam Plan turns exam dates and available study time into a schedule. Research helps explore a topic with sources.'], tip: 'These are RADIUS Plus modes.' },
+    { ids: ['project', 'tutor'], title: 'Projects & Tutor', summary: 'Study from your own course materials or learn a topic through guided practice.', steps: ['Project keeps course files together and answers questions from them. Tutor teaches a concept step by step and checks your understanding.'], tip: 'These are RADIUS Plus modes.' },
+    { ids: ['revise', 'verify'], title: 'Revision & Verify', summary: 'Practice a topic or get a careful check of your worked solution.', steps: ['Revision creates focused practice from a topic or your notes. Verify reviews your answer and points out errors to check.'], tip: 'These are RADIUS Plus modes.' },
+    { ids: ['format', 'slides', 'proof', 'code'], title: 'Create & polish', summary: 'Prepare a formatted assignment, presentation, polished writing, or code.', steps: ['Format improves assignment structure, Slides creates presentation content, Proofread edits writing, and Code helps with programming tasks.'], tip: 'These are RADIUS Plus modes.' },
+  ].map((group) => ({ ...group, target: `mode-${group.ids.find((id) => plusModes.some((tool) => tool.id === id))}` }))
+  const intro = TOUR_INTRO_STEPS.map((step) => ({ ...step, toolId: `intro-${step.target}`, label: step.title }))
+  const freeSteps = freeModes.map((tool) => {
     const info = infoMap[tool.id] || TOUR_FALLBACK_INFO[tool.id] || {}
-    const steps = Array.isArray(info.steps) && info.steps.length
-      ? [...info.steps]
-      : [`Open the ${tool.label} tool from the tool bar below and type or attach your work.`]
     return {
       toolId: tool.id,
       label: tool.label || info.title || tool.id,
       title: info.title || tool.label || tool.id,
       summary: info.summary || '',
-      steps,
+      steps: Array.isArray(info.steps) && info.steps.length ? [...info.steps] : [`Open ${tool.label} and type or attach your work.`],
       tip: info.tip || '',
-      index: index + intro.length,
-      total: list.length + intro.length,
       target: `mode-${tool.id}`,
     }
-  })]
+  })
+  const sections = [...intro, ...freeSteps, ...plusGroups]
+  return sections.map((step, index) => ({ ...step, index, total: sections.length }))
 }
 
 export function clampTourStep(stepIndex, total) {

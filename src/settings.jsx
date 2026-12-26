@@ -547,11 +547,6 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       <p style={{ color: c.subtext, fontSize: '0.72rem', textAlign: 'center', margin: '1rem 0 0', opacity: 0.8 }}>
         {BUILD ? `RADIUS build ${BUILD.code} \u00b7 ${BUILD.time}` : 'RADIUS (test build)'}
       </p>
-      {BUILD && (
-        <p style={{ color: c.subtext, fontSize: '0.68rem', textAlign: 'center', margin: '0.2rem 0 0', opacity: 0.6 }}>
-          Updated {BUILD.date}, {BUILD.time} (Nigeria time)
-        </p>
-      )}
     </div>
   )
 }
