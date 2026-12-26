@@ -18,13 +18,16 @@ export function learnFromMessage(text, accessToken) {
 
 // Settings: a compact "Memory" row. Tapping it opens a pop-up where the student can see, add,
 // delete or switch off what RADIUS remembers (the list scrolls when it grows long).
-export function MemoryCard({ c, session }) {
+export function MemoryCard({ c, session, planInfo, onUpgrade }) {
   const [notes, setNotes] = useState([])
   const [enabled, setEnabled] = useState(true)
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('loading')
   const [open, setOpen] = useState(false)
   const dialogRef = useModalDialog(open, () => setOpen(false), {})
+  const plus = planInfo?.plan === 'plus'
+  const maxEntries = plus ? 30 : 5
+  const maxChars = plus ? 150 : 100
 
   useEffect(() => {
     supabase.from('user_memory').select('notes, enabled').eq('user_id', session.user.id).maybeSingle()
@@ -49,10 +52,11 @@ export function MemoryCard({ c, session }) {
   }
 
   const add = () => {
-    const note = draft.trim().slice(0, 160)
+    const note = draft.trim().slice(0, maxChars)
     if (!note) return
+    if (!plus && notes.length >= maxEntries) { onUpgrade?.(); return }
     setDraft('')
-    save([...notes, note].slice(-30), enabled)
+    save([...notes, note].slice(0, maxEntries), enabled)
   }
 
   const small = { ...styles.chipBtn, padding: '0.3rem 0.7rem', fontSize: '0.74rem', borderColor: c.border, color: c.text, flexShrink: 0 }
@@ -111,12 +115,13 @@ export function MemoryCard({ c, session }) {
               </div>
             </div>
             <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0.8rem', flexShrink: 0 }}>
-              What RADIUS has learned about you, so you do not have to repeat it. It can also see the titles of your recent chats.
+              What RADIUS has learned about you, so you do not have to repeat it. {notes.length}/{maxEntries} entries used; up to {maxChars} characters each. It can also see the titles of your recent chats.
             </p>
 
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingRight: '0.2rem' }}>
               {notes.map((note, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                  <span style={{ width: '1.5rem', flexShrink: 0, color: c.subtext, fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums' }}>{i + 1}.</span>
                   <span style={{ flex: 1, fontSize: '0.85rem', wordBreak: 'break-word' }}>{note}</span>
                   <button type="button" aria-label={`Delete memory: ${note}`} style={small} onClick={() => save(notes.filter((_, j) => j !== i), enabled)}>{'\u2715'}</button>
                 </div>
@@ -125,7 +130,7 @@ export function MemoryCard({ c, session }) {
             </div>
 
             <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.8rem', flexShrink: 0 }}>
-              <input aria-label="New memory note" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} placeholder="e.g. I study Mechanical Engineering" maxLength={160}
+              <input aria-label="New memory note" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} placeholder={notes.length >= maxEntries && !plus ? 'Upgrade for more memory entries' : 'e.g. I study Mechanical Engineering'} maxLength={maxChars}
                 style={{ flex: 1, minWidth: 0, padding: '0.55rem 0.8rem', borderRadius: '12px', border: `1px solid ${c.border}`, background: 'transparent', color: c.text, fontSize: '0.85rem' }} />
               <button type="button" style={small} onClick={add}>Add</button>
             </div>

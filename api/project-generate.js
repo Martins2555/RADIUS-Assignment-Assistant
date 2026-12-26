@@ -1,4 +1,6 @@
 import { createServerClient as createClient } from './_supabase.js'
+import { sideLimitOk } from './_sideLimit.js'
+import { resolvePlan } from './_plan.js'
 
 // Project mode without uploads: the student gives a topic and RADIUS writes
 // study notes for it, stored as a normal "ready" file of the project. Every
@@ -64,6 +66,10 @@ export default async function handler(req, res) {
 
   const { data: userData, error: authError } = await supabaseAuth.auth.getUser(token)
   if (authError || !userData?.user) return res.status(401).json({ error: 'Invalid or expired session' })
+  try {
+    const plan = await resolvePlan(userData.user, token)
+    if (plan.plan !== 'plus') return res.status(403).json({ error: 'Project mode is part of RADIUS Plus.', code: 'PLUS_REQUIRED' })
+  } catch (e) { return res.status(503).json({ error: 'Could not check your plan. Please retry.' }) }
 
   const body = req.body || {}
   const projectId = body.projectId
@@ -90,6 +96,10 @@ export default async function handler(req, res) {
   if ((count || 0) >= MAX_GENERATED_PER_PROJECT) {
     return res.status(429).json({ error: 'This project already has several generated notes. Remove one first, or add your own files.' })
   }
+  if (!(await sideLimitOk(db, 'generate'))) {
+    return res.status(429).json({ error: 'You have generated a lot of notes this hour. Please wait a bit and try again.' })
+  }
+
 
   const prompt = notesPrompt(project.name, topic, focus)
   let result = null

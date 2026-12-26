@@ -4,6 +4,7 @@ import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract
 import { parseLoose } from '../src/jsonLoose.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
+import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
 import { transcribeQuestion } from './_transcribe.js'
 import { buildVisionMessages } from './_vision.js'
@@ -698,9 +699,7 @@ export default async function handler(req, res) {
   const contBody = req.body && typeof req.body.continueFrom === 'string' && req.body.continueFrom.length >= 200 && req.body.continueFrom.length <= 90000 ? req.body : null
   const isContinuation = !!contBody
   const rlPromise = Promise.resolve(
-    isContinuation
-      ? supabaseAsUser.from('profiles').select('user_id').limit(1) // a harmless read that still proves the database accepts this login
-      : supabaseAsUser.rpc('rl_check', { p_limit: 20, p_window_minutes: 60 })
+    supabaseAsUser.from('profiles').select('user_id').limit(1) // proves this signed-in user can reach the database without spending a request
   )
   const { user: authedUser, error: authError, via: authVia } = await getUserFromToken(supabaseAuth, token, rlPromise)
   const userData = { user: authedUser }
@@ -716,12 +715,6 @@ export default async function handler(req, res) {
     : null
   if (!authedUser) {
     console.error('Auth check failed:', authError?.message, authError?.status, authError)
-    // The rate-limit call above was already counted. Give it back, so a
-    // failed login check never uses up the student's hourly requests.
-    try {
-      const rl = await rlPromise
-      if (rl && rl.status >= 200 && rl.status < 300) await supabaseAsUser.rpc('rl_refund')
-    } catch (e) { /* best-effort */ }
     const busy = authError && (authError.status === 429 || authError.status >= 500)
     if (busy) return res.status(503).json({ error: 'The login service is busy right now. Please tap Retry in a few seconds.' })
     const dbg = process.env.DEBUG_ERRORS === 'true' ? ` [${authError?.status || ''} ${authError?.message || ''}]` : ''
@@ -769,78 +762,49 @@ export default async function handler(req, res) {
     }
   }
 
-  // Per-user rate limit: 20 requests/hour, enforced atomically in Postgres via
-  // the check_rate_limit() function (see the SQL migration for it). Scoped
-  // with the user's own forwarded JWT (not a service-role key) so it only
-  // ever touches that user's own row, same trust model as the auth check
-  // above. Fails open if the function/table doesn't exist yet or errors for
-  // any other reason - a missing migration shouldn't take the whole app down.
-  // rl_check / rl_refund / rl_used come from radius_rate_limit_fix.sql. Requests
-  // that end in a server-side failure (Google busy, etc.) are refunded, so a
-  // student is only charged for answers they actually received. If that SQL has
-  // not been run yet, the old check_rate_limit() is used instead.
-  let usingRefundableLimit = true
-  let { data: rateLimitOk, error: rateLimitError } = await rlPromise
-  if (isContinuation) {
-    usingRefundableLimit = false
-    rateLimitOk = true
-    rateLimitError = null
-  } else if (rateLimitError) {
-    usingRefundableLimit = false
-    ;({ data: rateLimitOk, error: rateLimitError } = await supabaseAsUser.rpc('check_rate_limit', {
-      p_limit: 20,
-      p_window_minutes: 60,
-    }))
-  }
-  // Access lock (free message limits + unlock codes). Set to true once a
-  // message has been counted, so a failed reply can give it back.
-  let accessCharged = false
-  async function refundQuota() {
-    if (accessCharged) {
-      accessCharged = false
-      try { await supabaseAsUser.rpc('refund_message') } catch (e) { /* best-effort */ }
-    }
-    if (!usingRefundableLimit) return
-    try { await supabaseAsUser.rpc('rl_refund') } catch (e) { /* best-effort */ }
-  }
-  if (rateLimitError) {
-    console.error('Rate limit check errored (failing open):', rateLimitError.message)
-  } else if (rateLimitOk === false) {
-    await logRequest({ status: 'rate_limited', error_status: 429 })
-    return res.status(429).json({ error: "You've hit the hourly limit for assignment requests. Please wait a bit and try again." })
-  }
-
-  // Access lock: users without an unlock code get a few free messages, then 2
-  // per day (see radius_access_lock.sql). Counted atomically in Postgres.
-  // Fails open if the SQL has not been run yet, so a missing migration cannot
-  // take the whole app down.
-  try {
-    const { data: access, error: accessError } = isContinuation ? { data: null, error: null } : await supabaseAsUser.rpc('consume_message')
-    if (accessError) {
-      console.error('Access check errored (failing open):', accessError.message)
-    } else if (access && access.allowed === false) {
-      await refundQuota()
-      await logRequest({ status: 'locked', error_status: 402 })
-      return res.status(402).json({
-        error: "You've used your free messages for today. Enter an unlock code, or request one, to keep chatting.",
-        code: 'LOCKED',
-        reason: access.reason || 'limit',
-      })
-    } else if (access && access.allowed === true) {
-      accessCharged = true
-    }
-  } catch (e) {
-    console.error('Access check threw (failing open):', e?.message)
-  }
-
   const { subject, mode, assignmentText: rawAssignmentText, history, images, nickname, responseStyle, tool: rawTool, projectId, conversationId, kind: saveKind, replaceLast, alwaysDiagrams } = req.body
   const alwaysDraw = alwaysDiagrams !== false
   const tool = VALID_TOOLS.includes(rawTool) ? rawTool : 'chat'
   const rawAction = req.body && req.body.action
   const action = rawAction && VALID_ACTIONS.includes(rawAction.kind) ? rawAction : null
   const assignmentText = rawAssignmentText || (action ? 'Please go ahead with the requested action.' : rawAssignmentText)
-  // Quick actions run on top of the normal assistant (or Project mode), never on top of Study Pack and the other special tools.
   const effTool = action && tool !== 'project' ? 'chat' : tool
+  const continued = isContinuation
+  const planInfo = await resolvePlan(authedUser, token).catch((error) => {
+    console.error('Plan lookup failed:', error?.message)
+    return null
+  })
+  if (!planInfo) return res.status(503).json({ error: 'Could not check your account plan. Please retry shortly.' })
+  const plan = planInfo.plan === 'plus' ? 'plus' : 'free'
+  const limit = plan === 'plus' ? 40 : 10
+  const freeTools = new Set(['chat', 'notes', 'graph', 'writer', 'pastq'])
+  if (plan !== 'plus' && !freeTools.has(tool)) {
+    return res.status(403).json({ error: 'This mode is part of RADIUS Plus.', code: 'PLUS_REQUIRED' })
+  }
+
+  const planAdmin = createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  let planRequestCharged = false
+  async function refundQuota() {
+    if (!planRequestCharged) return
+    planRequestCharged = false
+    try {
+      const { error } = await planAdmin.rpc('radius_refund_plan_hourly', { p_user_id: authedUser.id })
+      if (error) console.error('Plan request refund failed:', error.message)
+    } catch (e) { console.error('Plan request refund threw:', e?.message) }
+  }
+  if (!continued) {
+    const { data: allowed, error: limitError } = await planAdmin.rpc('radius_check_plan_hourly', { p_user_id: authedUser.id, p_limit: limit })
+    if (limitError) {
+      console.error('Plan hourly limit unavailable:', limitError.message)
+      return res.status(503).json({ error: 'Request limits are temporarily unavailable. Please try again shortly.' })
+    }
+    planRequestCharged = true
+    if (allowed !== true) {
+      await logRequest({ status: 'rate_limited', error_status: 429 })
+      return res.status(429).json({ error: `You have reached your ${limit}-request hourly limit. Please try again later.` })
+    }
+  }
+
   // When true, the reply is sent back as newline-delimited JSON events so the
   // app can show the text as it is written. Old clients that don't send the
   // flag keep getting the normal single JSON response.

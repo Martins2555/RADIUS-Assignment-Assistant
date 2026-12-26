@@ -3,7 +3,8 @@ import { createServerClient } from './_supabase.js'
 
 const EMAIL_MAX = 320
 const PASSWORD_MAX = 1024
-const IP_MAX_ATTEMPTS = 30
+// Shared campus and mobile networks put many students behind one address.
+const IP_MAX_ATTEMPTS = 60
 
 function json(res, status, body) {
   res.statusCode = status
@@ -30,7 +31,8 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST')
     return json(res, 405, { error: 'Method not allowed.' })
   }
-  const { email, password } = req.body || {}
+  const { email, password, captchaToken } = req.body || {}
+  const captcha = typeof captchaToken === 'string' && captchaToken.length <= 2048 ? captchaToken : undefined
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
   if (!normalizedEmail || normalizedEmail.length > EMAIL_MAX || typeof password !== 'string' || password.length < 1 || password.length > PASSWORD_MAX) {
     return json(res, 400, { error: 'Enter a valid email and password.' })
@@ -62,7 +64,19 @@ export default async function handler(req, res) {
     if (!gate?.allowed) return json(res, 429, { error: 'Too many login attempts. Please wait before trying again.' })
 
     const auth = createServerClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
-    const { data, error } = await auth.auth.signInWithPassword({ email: normalizedEmail, password })
+    const { data, error } = await auth.auth.signInWithPassword({ email: normalizedEmail, password, options: { captchaToken: captcha } })
+    // A failed security check never reached the password, so it is not counted.
+    if (error?.code === 'captcha_failed') {
+      return json(res, 400, { error: 'The security check failed. Please try again.' })
+    }
+    if (error?.code === 'email_not_confirmed') {
+      return json(res, 401, { error: 'Please confirm your email first, then sign in.' })
+    }
+    // An outage or a busy auth server is not a wrong password, so it is not counted.
+    if (error && (!error.status || error.status === 429 || error.status >= 500)) {
+      console.error('Auth server unavailable:', error.message)
+      return json(res, 503, { error: 'Login is temporarily unavailable. Please try again shortly.' })
+    }
     if (error || !data?.session) {
       const { error: recordError } = await admin.rpc('radius_auth_login_failure', { p_email_hash: emailHash })
       if (recordError) console.error('Login failure counter failed:', recordError.message)

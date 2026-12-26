@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { supabase } from './supabaseClient'
+import { Captcha, useCaptcha } from './captcha.jsx'
 import { EyeIcon, EyeOffIcon, GoogleIcon } from './icons.jsx'
 import { PasswordInput, PasswordMeter, passwordStrength } from './password.jsx'
 import { styles } from './styles.js'
@@ -17,6 +18,7 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
   const [resetEmail, setResetEmail] = useState('')
   const [resetMessage, setResetMessage] = useState('')
   const [resetLoading, setResetLoading] = useState(false)
+  const captcha = useCaptcha()
 
   const handleAuth = async (e) => {
     e.preventDefault()
@@ -30,7 +32,7 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
     setLoading(true)
     setMessage('')
     if (isSignUp) {
-      const { data, error } = await supabase.auth.signUp({ email, password })
+      const { data, error } = await supabase.auth.signUp({ email, password, options: { captchaToken: captcha.token } })
       if (error) {
         setMessage(error.message)
       } else if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
@@ -44,7 +46,7 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
         const response = await fetch('/api/auth-login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email, password, captchaToken: captcha.token }),
         })
         const result = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(result.error || 'Unable to sign in right now.')
@@ -60,6 +62,7 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
         if (onSignInFail) onSignInFail()
       }
     }
+    captcha.reset()
     setLoading(false)
   }
 
@@ -79,7 +82,9 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
     setResetMessage('')
     const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, {
       redirectTo: window.location.origin,
+      captchaToken: captcha.token,
     })
+    captcha.reset()
     if (error) setResetMessage(error.message)
     else setResetMessage('Check your email for a password reset link.')
     setResetLoading(false)
@@ -99,7 +104,8 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
             required
             style={styles.input}
           />
-          <button type="submit" disabled={resetLoading} style={styles.button}>
+          <Captcha captcha={captcha} />
+          <button type="submit" disabled={resetLoading || !captcha.ready} style={styles.button}>
             {resetLoading ? 'Please wait...' : 'Send Reset Link'}
           </button>
         </form>
@@ -143,9 +149,10 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
           </button>
         </div>
         {isSignUp && <PasswordMeter password={password} />}
+        <Captcha captcha={captcha} />
         <button
           type="submit"
-          disabled={loading || (isSignUp && !passwordStrength(password).ok)}
+          disabled={loading || !captcha.ready || (isSignUp && !passwordStrength(password).ok)}
           style={{ ...styles.button, opacity: isSignUp && !passwordStrength(password).ok ? 0.45 : 1 }}
         >
           {loading ? 'Please wait...' : isSignUp ? 'Sign Up' : 'Log In'}

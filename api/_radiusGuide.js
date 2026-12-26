@@ -63,14 +63,15 @@ SETTINGS
 - Diagrams: “Always draw diagrams” is on by default. It adds diagrams to relevant physics and engineering questions automatically. Turn it off here to draw only when you explicitly ask.
 - Notifications: turn on to be told when an answer is ready, even if you switched to another app. There is a Send a test button.
 - INSTALL APP: install RADIUS on your phone or computer from the browser, like a normal app.
-- RADIUS Plus: coming soon.
+- RADIUS Plus: ₦1,999 for 30 days plus the estimated Paystack card fee. No automatic renewal. Plus includes 40 requests per hour, every mode, more memory, unlimited pinned chats, all chat colours, device-only background pictures and usage analytics. Tap Upgrade to RADIUS Plus in Settings to check out securely; verified early renewals add 30 days to the remaining time. Existing unlock-code accounts retain Plus access.
 - Official handles: links to RADIUS on social media.
 - Delete account: removes your account and data.
 
-ACCOUNT, LIMITS AND UNLOCK CODES
-- Sign up or log in with email and password, or with Google. Forgot password is on the login screen.
-- Without an unlock code, free use is limited (a free start, then a small number of messages per day). Tap REQUEST FOR CODE to message the developer on X or WhatsApp and get an unlock code, then enter the code to keep chatting freely. Each code works once, for one account.
-- There is also an hourly request limit, shown by the counter.
+ACCOUNT AND PLANS
+- Sign up or log in with email and password, or with Google. Forgot password is on the login screen. Email sign-in may show a quick security check; if it does not load, check the connection and reload.
+- Free: 10 requests per hour, the Assignment, Study Pack, Graph, Writer and Past Qs modes, green or blue chat colours, 5 memory entries of up to 100 characters, and 5 pinned chats.
+- RADIUS Plus: 40 requests per hour, all modes, all chat colours, up to 30 memory entries of 150 characters, unlimited pinned chats, device-only background pictures and usage analytics. ₦1,999 for 30 days plus the estimated Paystack card fee; no automatic renewal. Existing unlock-code accounts keep Plus access.
+- A reminder and Renew button appear in Settings during the last 3 days of Plus. Early renewal adds 30 days to the remaining time. The request counter shows the current hourly allowance.
 
 TIPS TO GIVE STUDENTS
 - Photograph handwritten questions, several pages at once is fine.

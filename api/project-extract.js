@@ -1,4 +1,6 @@
 import { createServerClient as createClient } from './_supabase.js'
+import { sideLimitOk } from './_sideLimit.js'
+import { resolvePlan } from './_plan.js'
 
 // Reads one uploaded Project file (PDF or image) with Gemini and stores the
 // extracted study text on its project_files row. RADIUS later uses that text
@@ -64,6 +66,10 @@ export default async function handler(req, res) {
 
   const { data: userData, error: authError } = await supabaseAuth.auth.getUser(token)
   if (authError || !userData?.user) return res.status(401).json({ error: 'Invalid or expired session' })
+  try {
+    const plan = await resolvePlan(userData.user, token)
+    if (plan.plan !== 'plus') return res.status(403).json({ error: 'Project mode is part of RADIUS Plus.', code: 'PLUS_REQUIRED' })
+  } catch (e) { return res.status(503).json({ error: 'Could not check your plan. Please retry.' }) }
 
   const fileId = req.body && req.body.fileId
   if (typeof fileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(fileId)) {
@@ -83,6 +89,10 @@ export default async function handler(req, res) {
     .maybeSingle()
   if (rowError || !row) return res.status(404).json({ error: 'File not found' })
   if (!row.storage_path) return res.status(400).json({ error: 'This file has nothing to read' })
+
+  if (!(await sideLimitOk(db, 'extract'))) {
+    return res.status(429).json({ error: 'You have added a lot of files this hour. Please wait a bit and try again.' })
+  }
 
   const fail = async (message) => {
     await db.from('project_files').update({ status: 'failed', error: message }).eq('id', fileId)

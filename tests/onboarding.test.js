@@ -14,12 +14,14 @@ function fakeStorage(initial = {}) {
 test('buildTourSteps covers all 16 TOOLS in order with title, summary, steps from TOOL_INFO', () => {
   assert.equal(TOOLS.length, 16)
   const steps = buildTourSteps(TOOLS, TOOL_INFO)
-  assert.equal(steps.length, 16)
-  assert.equal(steps[0].total, 16)
-  assert.equal(steps[15].total, 16)
+  assert.equal(steps.length, 22)
+  assert.equal(steps[0].title, 'Menu')
+  assert.equal(steps[0].total, 22)
+  assert.equal(steps[6].toolId, 'chat')
+  assert.equal(steps[21].total, 22)
   for (let i = 0; i < TOOLS.length; i++) {
-    const s = steps[i]
-    assert.equal(s.index, i)
+    const s = steps[i + 6]
+    assert.equal(s.index, i + 6)
     assert.equal(s.toolId, TOOLS[i].id)
     assert.ok(s.title && s.title.length > 0)
     assert.ok(s.summary && s.summary.length > 0)

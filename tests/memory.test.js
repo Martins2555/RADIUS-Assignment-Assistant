@@ -24,7 +24,7 @@ test('parseChanges drops private long numbers, tidies strings, caps adds and fil
   const out = parseChanges(raw)
   assert.equal(out.add.length, 5)
   assert.deepEqual(out.add.slice(0, 4), ['Loves step-by-step maths', 'fourth', 'fifth', 'sixth'])
-  assert.equal(out.add[4].length, 160)
+  assert.equal(out.add[4].length, 150)
   assert.deepEqual(out.remove, [2, 3, 0]) // non-integers dropped; 0 is an integer (applyChanges never matches note 0)
 })
 
@@ -44,5 +44,10 @@ test('applyChanges removes by 1-based index, dedupes case-insensitively and caps
   const many = Array.from({ length: 28 }, (_, i) => `Note ${i + 1}`)
   const capped = applyChanges(many, { add: Array.from({ length: 10 }, (_, i) => `Extra ${i}`), remove: [] })
   assert.equal(capped.length, 30)
-  assert.equal(capped[0], 'Note 9') // oldest kept beyond the 30 cap are dropped
+  assert.equal(capped[0], 'Note 1') // preserve existing notes and accept only up to the plan cap
+
+  const freeCapped = applyChanges(['one', 'two', 'three', 'four'], { add: ['five', 'six'], remove: [] }, 5)
+  assert.deepEqual(freeCapped, ['one', 'two', 'three', 'four', 'five'])
+  const legacyLong = Array.from({ length: 8 }, (_, i) => `Legacy ${i + 1}`)
+  assert.deepEqual(applyChanges(legacyLong, { add: ['new note'], remove: [] }, 5), legacyLong)
 })

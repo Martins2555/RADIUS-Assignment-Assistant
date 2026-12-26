@@ -208,6 +208,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
       )}
       {!isUser && deck && <StudyDeck deck={deck} c={c} />}
       {!isUser && sources.length > 0 && <SourceChips sources={sources} c={c} />}
+      {!isUser && <p style={{ margin: '0.25rem 0 0 0.2rem', fontSize: '0.66rem', color: c.subtext, opacity: 0.58 }}>RADIUS is AI and can make mistakes.</p>}
       {!isUser && (
         <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.3rem', paddingLeft: '0.2rem' }}>
           <button type="button" onClick={() => onReply(role, displayText)} style={styles.msgFeedbackBtn} aria-label="Reply">

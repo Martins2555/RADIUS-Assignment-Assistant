@@ -459,3 +459,12 @@ button:not(:disabled):active { opacity: 0.8; }
 @media (prefers-reduced-motion: reduce) {
   .slide-fade { animation: none; }
 }
+
+.radius-tour-highlight {
+  position: relative !important;
+  z-index: 121 !important;
+  outline: 3px solid #f5c542 !important;
+  outline-offset: 4px !important;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, .12), 0 0 24px rgba(245, 197, 66, .8) !important;
+  border-radius: 14px !important;
+}
