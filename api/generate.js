@@ -776,7 +776,7 @@ export default async function handler(req, res) {
   })
   if (!planInfo) return res.status(503).json({ error: 'Could not check your account plan. Please retry shortly.' })
   const plan = planInfo.plan === 'plus' ? 'plus' : 'free'
-  const limit = plan === 'plus' ? 40 : 10
+  const limit = 40
   const freeTools = new Set(['chat', 'notes', 'graph', 'writer', 'pastq'])
   if (plan !== 'plus' && !freeTools.has(tool)) {
     return res.status(403).json({ error: 'This mode is part of RADIUS Plus.', code: 'PLUS_REQUIRED' })
@@ -784,24 +784,31 @@ export default async function handler(req, res) {
 
   const planAdmin = createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   let planRequestCharged = false
+  let dailyRequestCharged = false
   async function refundQuota() {
-    if (!planRequestCharged) return
+    const rpc = plan === 'plus' ? 'radius_refund_plan_hourly' : 'radius_refund_free_daily'
+    const charged = plan === 'plus' ? planRequestCharged : dailyRequestCharged
+    if (!charged) return
     planRequestCharged = false
+    dailyRequestCharged = false
     try {
-      const { error } = await planAdmin.rpc('radius_refund_plan_hourly', { p_user_id: authedUser.id })
+      const { error } = await planAdmin.rpc(rpc, { p_user_id: authedUser.id })
       if (error) console.error('Plan request refund failed:', error.message)
     } catch (e) { console.error('Plan request refund threw:', e?.message) }
   }
   if (!continued) {
-    const { data: allowed, error: limitError } = await planAdmin.rpc('radius_check_plan_hourly', { p_user_id: authedUser.id, p_limit: limit })
+    const rpc = plan === 'plus' ? 'radius_check_plan_hourly' : 'radius_consume_free_daily'
+    const args = plan === 'plus' ? { p_user_id: authedUser.id, p_limit: 40 } : { p_user_id: authedUser.id, p_limit: 10 }
+    const { data: allowed, error: limitError } = await planAdmin.rpc(rpc, args)
     if (limitError) {
-      console.error('Plan hourly limit unavailable:', limitError.message)
-      return res.status(503).json({ error: 'Request limits are temporarily unavailable. Please try again shortly.' })
+      console.error('Plan usage quota unavailable:', limitError.message)
+      return res.status(503).json({ error: 'Usage limits are temporarily unavailable. Please try again shortly.' })
     }
-    planRequestCharged = true
+    if (plan === 'plus') planRequestCharged = true
+    else dailyRequestCharged = true
     if (allowed !== true) {
-      await logRequest({ status: 'rate_limited', error_status: 429 })
-      return res.status(429).json({ error: `You have reached your ${limit}-request hourly limit. Please try again later.` })
+      await logRequest({ status: plan === 'plus' ? 'rate_limited' : 'daily_limit', error_status: 429 })
+      return res.status(429).json({ error: plan === 'plus' ? 'You have reached your 40-request hourly limit. Please try again later.' : 'You have used your 10 free requests for today. Upgrade to RADIUS Plus for more access.', code: plan === 'plus' ? 'HOURLY_LIMIT' : 'DAILY_LIMIT' })
     }
   }
 

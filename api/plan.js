@@ -14,13 +14,14 @@ export default async function handler(req, res) {
   try {
     const plan = await resolvePlan(data.user, token)
     const admin = createServerClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
-    const [{ data: usage }, { data: bonus }] = await Promise.all([
+    const nigeriaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+    const [{ data: usage }, { data: daily }] = await Promise.all([
       admin.from('radius_plan_usage').select('request_count, window_started_at').eq('user_id', data.user.id).maybeSingle(),
-      admin.from('radius_x_bonus_claims').select('claim_day').eq('user_id', data.user.id).maybeSingle(),
+      admin.from('radius_plan_daily_usage').select('request_count').eq('user_id', data.user.id).eq('request_day', nigeriaToday).maybeSingle(),
     ])
     const recent = usage?.window_started_at && Date.now() - Date.parse(usage.window_started_at) < 60 * 60 * 1000
-    const nigeriaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-    return res.status(200).json({ ...plan, used_this_hour: recent ? Number(usage.request_count) || 0 : 0, bonus_active_today: bonus?.claim_day === nigeriaToday })
+    const dailyUsed = Number(daily?.request_count) || 0
+    return res.status(200).json({ ...plan, used_this_hour: recent ? Number(usage.request_count) || 0 : 0, daily_used: dailyUsed, daily_remaining: Math.max(0, 10 - dailyUsed) })
   } catch (e) {
     console.error('Plan lookup failed:', e?.message)
     return res.status(503).json({ error: 'Could not load your plan right now.' })

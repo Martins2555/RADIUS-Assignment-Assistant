@@ -4,7 +4,6 @@ import { BackIcon, CameraIcon, FlameIcon, XSocialIcon } from './icons.jsx'
 import { supabase } from './supabaseClient'
 import { MemoryCard } from './memory.jsx'
 import { GoldStar } from './plan.jsx'
-import { XBonusCard } from './bonus.jsx'
 import { TOOLS } from './constants.js'
 import {
   DEFAULT_USAGE_DAYS, STATUS_LABELS, USAGE_DAY_OPTIONS, USAGE_LIMIT,
@@ -450,7 +449,6 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
           <p style={{ margin: '.45rem 0 0', color: c.subtext, fontSize: '.78rem' }}>Included with RADIUS Plus.</p>
         </SettingsCard>
       )}
-      <XBonusCard c={c} session={session} planInfo={planInfo} />
 
       {/* Guided tour */}
       <SettingsCard c={c}>

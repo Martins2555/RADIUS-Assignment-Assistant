@@ -90,10 +90,8 @@ function Dashboard({ session, splashDone = true }) {
   const [mode, setMode] = useState('calculative')
   const [tool, setTool] = useState('chat')
   const [usedThisHour, setUsedThisHour] = useState(null)
-  const [access, setAccess] = useState(null)
   const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
   const [upgradeOpen, setUpgradeOpen] = useState(false)
-  const [lockOpen, setLockOpen] = useState(false)
   const [replyTo, setReplyTo] = useState(null)
   const [subject, setSubject] = useState('')
   const [assignmentText, setAssignmentText] = useState('')
@@ -433,26 +431,10 @@ function Dashboard({ session, splashDone = true }) {
       nicknamePromptOpen: showNicknamePrompt,
       view,
       splashDone,
-      lockOpen,
     })) return
     tourAutoTriggeredRef.current = true
     setTourOpen(true)
-  }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, lockOpen, session])
-
-  // Counts this user's messages from the last hour. Each one is a request to
-  // the backend, so this matches the hourly limit closely without needing
-  // any new database function.
-  async function fetchAccess() {
-    try {
-      const { data, error: accessError } = await supabase.rpc('get_access_status')
-      if (!accessError && data && data.mode) setAccess(data)
-    } catch (e) { /* lock SQL may not be installed yet */ }
-  }
-
-  function accessBlocked() {
-    // Legacy daily free-message limits are retired; account plans now use the hourly cap.
-    return false
-  }
+  }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, session])
 
   async function fetchPlan() {
     if (!session?.access_token) return
@@ -514,7 +496,6 @@ function Dashboard({ session, splashDone = true }) {
   }, [session?.access_token])
 
   async function fetchUsage() {
-    fetchAccess()
     await fetchPlan()
   }
 
@@ -1124,10 +1105,7 @@ function Dashboard({ session, splashDone = true }) {
       if (!response.ok || !contentType.includes('ndjson')) {
         // Normal JSON answer: an error, or a backend that doesn't stream yet.
         const data = await response.json().catch(() => ({}))
-        if (response.status === 402) {
-          setLockOpen(true)
-          fetchAccess()
-        }
+        if (data.code === 'DAILY_LIMIT') setUpgradeOpen(true)
         if (!response.ok) throw new Error(data.error || 'Something went wrong.')
         gotDone = true
         await finish(data.result, data.responseType, data.saved)
@@ -1343,10 +1321,6 @@ function Dashboard({ session, splashDone = true }) {
     if (!assignmentText.trim() && attachedFiles.length === 0) return
     if (tool === 'project' && !activeProject) {
       setError('Pick or create a project first, then ask your question.')
-      return
-    }
-    if (accessBlocked()) {
-      setLockOpen(true)
       return
     }
 
@@ -1624,10 +1598,6 @@ function Dashboard({ session, splashDone = true }) {
 
   // One request that does not touch the chat history (hints, summaries, quizzes).
   async function generateOnce(action, userText) {
-    if (accessBlocked()) {
-      setLockOpen(true)
-      throw new Error('You have used your free messages for today. Enter a code to continue.')
-    }
     const response = await fetch('/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
@@ -1645,12 +1615,7 @@ function Dashboard({ session, splashDone = true }) {
       }),
     })
     const data = await response.json().catch(() => ({}))
-    if (response.status === 402) {
-      setLockOpen(true)
-      fetchAccess()
-    } else if (response.ok) {
-      fetchAccess()
-    }
+    if (data.code === 'DAILY_LIMIT') setUpgradeOpen(true)
     if (!response.ok) throw new Error(data.error || 'Something went wrong.')
     return data
   }
@@ -1946,8 +1911,6 @@ function Dashboard({ session, splashDone = true }) {
         SpeechRecognitionCtor={SpeechRecognitionCtor}
         abortControllerRef={abortControllerRef}
         accentColor={accentColor}
-        access={access}
-        accessBlocked={accessBlocked}
         planInfo={planInfo}
         upgradeOpen={upgradeOpen}
         setUpgradeOpen={setUpgradeOpen}
@@ -1968,7 +1931,6 @@ function Dashboard({ session, splashDone = true }) {
         error={error}
         explainOpts={explainOpts}
         explainParts={explainParts}
-        fetchAccess={fetchAccess}
         filesInputRef={filesInputRef}
         formRef={formRef}
         handleCopyText={handleCopyText}
@@ -2009,7 +1971,6 @@ function Dashboard({ session, splashDone = true }) {
         lastKind={lastKind}
         listening={listening}
         loading={loading}
-        lockOpen={lockOpen}
         longPressMenu={longPressMenu}
         messages={messages}
         messagesEndRef={messagesEndRef}
@@ -2032,7 +1993,6 @@ function Dashboard({ session, splashDone = true }) {
         setAssignmentText={setAssignmentText}
         setAttachMenuOpen={setAttachMenuOpen}
         setExplainOpts={setExplainOpts}
-        setLockOpen={setLockOpen}
         setLongPressMenu={setLongPressMenu}
         setMode={setMode}
         setProjectManagerOpen={setProjectManagerOpen}

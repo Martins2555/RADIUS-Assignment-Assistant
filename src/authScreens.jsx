@@ -5,7 +5,6 @@ import { EyeIcon, EyeOffIcon, GoogleIcon } from './icons.jsx'
 import { PasswordInput, PasswordMeter, passwordStrength } from './password.jsx'
 import { styles } from './styles.js'
 import { Logo } from './visuals.jsx'
-import { requestCodeUrl, requestCodeWhatsappUrl } from './constants.js'
 
 export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }) {
   const [isSignUp, setIsSignUp] = useState(initialSignUp)
@@ -169,16 +168,6 @@ export function AuthScreen({ initialSignUp = true, onSignInStart, onSignInFail }
       </button>
       <p className="fade-in-3" style={styles.toggle} onClick={() => setIsSignUp(!isSignUp)}>
         {isSignUp ? 'Already have an account? Log in' : "Don't have an account? Sign up"}
-      </p>
-      <p className="fade-in-3" style={{ ...styles.toggle, marginTop: '0.4rem' }}>
-        Need an access code?{' '}
-        <a href={requestCodeUrl('')} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', fontWeight: 'bold' }}>
-          REQUEST ON X
-        </a>
-        {' or '}
-        <a href={requestCodeWhatsappUrl('')} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', fontWeight: 'bold' }}>
-          WHATSAPP
-        </a>
       </p>
       {message && <p style={styles.message}>{message}</p>}
     </div>

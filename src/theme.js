@@ -4,7 +4,7 @@
 // Chat accent colours. Each has a main shade and a slightly deeper second
 // shade (used for the soft gradient on buttons and bubbles), for dark and
 // light mode, plus the text colour that reads best on top of it.
-// All unlocked for now; this is where a premium lock would slot in later.
+// Plan entitlements are enforced by the server and plan-aware UI.
 export const accentColors = {
   green:   { dark: '#34d27b', dark2: '#1fb862', light: '#16a34a', light2: '#12853b', onDark: '#052412', onLight: '#ffffff', label: 'Emerald' },
   blue:    { dark: '#5b9bff', dark2: '#3a7cf5', light: '#2563eb', light2: '#1d4fd8', onDark: '#ffffff', onLight: '#ffffff', label: 'Ocean' },

@@ -62,7 +62,7 @@ test('seen state persists via injected storage and handles unavailable storage g
 test('shouldAutoShowTour requires session, profile loaded, nickname prompt closed and main view', () => {
   const good = {
     hasSession: true, seen: false, profileLoaded: true,
-    nicknamePromptOpen: false, view: 'main', splashDone: true, lockOpen: false,
+    nicknamePromptOpen: false, view: 'main', splashDone: true,
   }
   assert.equal(shouldAutoShowTour(good), true)
   for (const broken of [
@@ -72,7 +72,6 @@ test('shouldAutoShowTour requires session, profile loaded, nickname prompt close
     { nicknamePromptOpen: true },
     { view: 'settings' },
     { splashDone: false },
-    { lockOpen: true },
   ]) {
     assert.equal(shouldAutoShowTour({ ...good, ...broken }), false, JSON.stringify(broken))
   }

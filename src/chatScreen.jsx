@@ -3,7 +3,7 @@
 // and ProjectOverlays return fragments, so classes, refs and layout stay identical.
 // All state, hooks and handlers live in Dashboard (App.jsx) above its early returns.
 
-import { LockModal, NicknamePrompt } from './modals.jsx'
+import { NicknamePrompt } from './modals.jsx'
 import { LongPressMenu, MessageBubble } from './chat.jsx'
 import { ActionBar, ProjectHome, QuizOverlay, TempCards } from './study.jsx'
 import { Sidebar } from './sidebar.jsx'
@@ -68,8 +68,8 @@ export function ProjectOverlays(props) {
 }
 
 export function ChatComposer(props) {
-  const { SpeechRecognitionCtor, abortControllerRef, access, accessBlocked, assignmentText, attachMenuOpen, attachedFiles, bottomBarRef, c, cameraInputRef, enterToSend, filesInputRef, formRef, handleFileChange, handleNewChat, handlePickUploads, handleRemoveFile, handleSaveUpload, handleStopGenerating, handleSubmit, isOnline, listening, loading, onUpgrade, photosInputRef, planInfo, replyTo, savingFile, setAssignmentText, setAttachMenuOpen, setLockOpen, setReplyTo, setTool, setUpgradeOpen, setUploadsOpen, textAreaRef, toggleListening, tool, usedThisHour } = props
-  const hourlyCap = planInfo?.plan === 'plus' ? 40 : planInfo?.bonus_active_today ? 15 : 10
+  const { SpeechRecognitionCtor, abortControllerRef, assignmentText, attachMenuOpen, attachedFiles, bottomBarRef, c, cameraInputRef, enterToSend, filesInputRef, formRef, handleFileChange, handleNewChat, handlePickUploads, handleRemoveFile, handleSaveUpload, handleStopGenerating, handleSubmit, isOnline, listening, loading, onUpgrade, photosInputRef, planInfo, replyTo, savingFile, setAssignmentText, setAttachMenuOpen, setReplyTo, setTool, setUpgradeOpen, setUploadsOpen, textAreaRef, toggleListening, tool, usedThisHour } = props
+  const hourlyCap = 40
 
   return (
       <div ref={bottomBarRef} className="radius-glass-bottom">
@@ -96,11 +96,15 @@ export function ChatComposer(props) {
         ))}
       </div>
 
-      {usedThisHour !== null && (
+      {planInfo?.plan === 'plus' && usedThisHour !== null ? (
         <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: usedThisHour >= hourlyCap - 3 ? '#f59e0b' : c.subtext }}>
           {usedThisHour >= hourlyCap ? 'Hourly limit reached. Try again a bit later.' : `${hourlyCap - usedThisHour} of ${hourlyCap} requests left this hour`}
         </p>
-      )}
+      ) : planInfo?.plan !== 'plus' && planInfo?.daily_remaining !== undefined ? (
+        <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: planInfo.daily_remaining <= 2 ? '#f59e0b' : c.subtext }}>
+          {planInfo.daily_remaining} of 10 free requests left today
+        </p>
+      ) : null}
 
       {attachedFiles.length > 0 && (
         <div style={{ margin: '0 1rem 0.6rem 1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -279,7 +283,7 @@ export function ChatComposer(props) {
 }
 
 export function ChatScreen(props) {
-  const { accentColor, access, actionPanel, activeConversationId, activeProject, bubbleHandlers, c, conversations, displayName, error, explainOpts, explainParts, fetchAccess, handleCopyText, handleCreateProject, handleDeleteConversation, handleDeleteProject, handleDeleteProjectFile, handleEditMessage, handleExplain, handleExportChatMarkdown, handleExportChatPdf, handleExportPdf, handleGenerateProjectNotes, handleHint, handleLikelyQuestions, handleNewChat, handleQuiz, handleRegen, handleRenameConversation, handleRetry, handleRetryProjectFile, handleSaveNickname, handleSaveTemp, handleSelectProject, handleSolution, handleSummary, handleTogglePin, handleUploadProjectFiles, hintLevel, lastKind, loading, lockOpen, longPressMenu, messages, messagesEndRef, mode, openConversation, projectError, projectFiles, projectGenerating, projectUploading, projects, quizOpts, retryPayload, session, setActionPanel, setExplainOpts, setLockOpen, setLongPressMenu, setMode, setProjectManagerOpen, setQuizOpts, setShowNicknamePrompt, setSidebarOpen, setSubject, setTempCards, setTourOpen, setView, showNicknamePrompt, showToast, sidebarOpen, srAnnouncement, startReply, statusNote, streaming, subject, tempBusy, tempCards, theme, tool, topBarRef, tourOpen } = props
+  const { accentColor, actionPanel, activeConversationId, activeProject, bubbleHandlers, c, conversations, displayName, error, explainOpts, explainParts, handleCopyText, handleCreateProject, handleDeleteConversation, handleDeleteProject, handleDeleteProjectFile, handleEditMessage, handleExplain, handleExportChatMarkdown, handleExportChatPdf, handleExportPdf, handleGenerateProjectNotes, handleHint, handleLikelyQuestions, handleNewChat, handleQuiz, handleRegen, handleRenameConversation, handleRetry, handleRetryProjectFile, handleSaveNickname, handleSaveTemp, handleSelectProject, handleSolution, handleSummary, handleTogglePin, handleUploadProjectFiles, hintLevel, lastKind, loading, longPressMenu, messages, messagesEndRef, mode, openConversation, projectError, projectFiles, projectGenerating, projectUploading, projects, quizOpts, retryPayload, session, setActionPanel, setExplainOpts, setLongPressMenu, setMode, setProjectManagerOpen, setQuizOpts, setShowNicknamePrompt, setSidebarOpen, setSubject, setTempCards, setTourOpen, setView, showNicknamePrompt, showToast, sidebarOpen, srAnnouncement, startReply, statusNote, streaming, subject, tempBusy, tempCards, theme, tool, topBarRef, tourOpen } = props
 
   return (
     <>
@@ -314,17 +318,6 @@ export function ChatScreen(props) {
         onEdit={handleEditMessage}
         onReply={startReply}
       />
-
-      {lockOpen && (
-        <LockModal
-          theme={theme}
-          accentColor={accentColor}
-          access={access}
-          email={session?.user?.email || ''}
-          onClose={() => setLockOpen(false)}
-          onRedeemed={() => fetchAccess()}
-        />
-      )}
 
       {showNicknamePrompt && (
         <NicknamePrompt

@@ -108,7 +108,7 @@ export function markTourSeen(storage) {
 }
 
 // Tour auto-opens only when signed in, on main view, profile fetch finished,
-// splash screen gone, lock modal closed, and NicknamePrompt is NOT on screen.
+// splash screen gone, and NicknamePrompt is NOT on screen.
 export function shouldAutoShowTour(options = {}) {
   return Boolean(
     options.hasSession &&
@@ -116,7 +116,6 @@ export function shouldAutoShowTour(options = {}) {
       options.profileLoaded &&
       !options.nicknamePromptOpen &&
       options.view === 'main' &&
-      options.splashDone !== false &&
-      !options.lockOpen
+      options.splashDone !== false
   )
 }
