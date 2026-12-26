@@ -11,7 +11,7 @@ test('smartTitle cleans chatty leads and adds a short prefix for tool chats', ()
 
 test('cleanStreamText strips well-formed and malformed leading type tags while streaming', () => {
   assert.equal(cleanStreamText('[TYPE:ASSIGNMENT] Here is the worked solution.'), 'Here is the worked solution.')
-  assert.equal(cleanStreamText('[TYPE:ASSIGNTo find the reactions and maximum bending moment.'), 'find the reactions and maximum bending moment.')
+  assert.equal(cleanStreamText('[TYPE:ASSIGNTo find the reactions and maximum bending moment.'), 'To find the reactions and maximum bending moment.')
   assert.equal(cleanStreamText('[TYPE:ASSIGN'), '')
 })
 
