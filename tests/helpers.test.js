@@ -1,12 +1,18 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { smartTitle, splitStudy, buildHistory, extractFilesFromContent } from '../src/helpers.js'
+import { smartTitle, splitStudy, buildHistory, extractFilesFromContent, cleanStreamText } from '../src/helpers.js'
 
 test('smartTitle cleans chatty leads and adds a short prefix for tool chats', () => {
   assert.equal(smartTitle('Please solve question 1: Find the derivative of x^2'), 'The derivative of x^2')
   assert.equal(smartTitle('y = x^2', { tool: 'graph' }), 'Graph: Y = x^2')
   assert.equal(smartTitle(''), '')
   assert.ok(smartTitle('Explain photosynthesis').length <= 46)
+})
+
+test('cleanStreamText strips well-formed and malformed leading type tags while streaming', () => {
+  assert.equal(cleanStreamText('[TYPE:ASSIGNMENT] Here is the worked solution.'), 'Here is the worked solution.')
+  assert.equal(cleanStreamText('[TYPE:ASSIGNTo find the reactions and maximum bending moment.'), 'find the reactions and maximum bending moment.')
+  assert.equal(cleanStreamText('[TYPE:ASSIGN'), '')
 })
 
 test('splitStudy separates visible text from KIND, STUDY and SRC hidden markers', () => {
