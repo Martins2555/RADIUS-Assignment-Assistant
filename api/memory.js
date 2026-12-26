@@ -5,12 +5,15 @@
 import { createServerClient as createClient } from './_supabase.js'
 import { sideLimitOk } from './_sideLimit.js'
 import { getUserFromToken } from './_auth.js'
+import { resolvePlan } from './_plan.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
 const GEMINI_MODEL = process.env.MEMORY_MODEL || process.env.TITLE_MODEL || 'gemini-3.5-flash-lite'
 const GROQ_MODEL = process.env.MEMORY_GROQ_MODEL || 'llama-3.1-8b-instant'
-const MAX_NOTES = 30
-const MAX_NOTE_CHARS = 160
+const FREE_MAX_NOTES = 5
+const FREE_MAX_NOTE_CHARS = 100
+const PLUS_MAX_NOTES = 30
+const PLUS_MAX_NOTE_CHARS = 150
 
 function buildPrompt(notes, text) {
   return (
@@ -54,13 +57,13 @@ async function viaGroq(prompt, signal) {
   return j?.choices?.[0]?.message?.content || ''
 }
 
-export function parseChanges(raw) {
+export function parseChanges(raw, maxChars = PLUS_MAX_NOTE_CHARS) {
   try {
     const s = String(raw || '')
     const j = JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1))
     const add = (Array.isArray(j.add) ? j.add : [])
       .filter((x) => typeof x === 'string')
-      .map((x) => x.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE_CHARS))
+      .map((x) => x.replace(/\s+/g, ' ').trim().slice(0, maxChars))
       .filter((x) => x && !/\d{8,}/.test(x))
       .slice(0, 5)
     const remove = (Array.isArray(j.remove) ? j.remove : []).map(Number).filter(Number.isInteger)
@@ -70,13 +73,17 @@ export function parseChanges(raw) {
   }
 }
 
-export function applyChanges(notes, { add, remove }) {
+export function applyChanges(notes, { add, remove }, maxEntries = PLUS_MAX_NOTES) {
   const kept = notes.filter((_, i) => !remove.includes(i + 1))
   const seen = new Set(kept.map((n) => n.toLowerCase()))
-  for (const n of add) {
-    if (!seen.has(n.toLowerCase())) { kept.push(n); seen.add(n.toLowerCase()) }
+  // Preserve over-limit legacy notes rather than deleting them when a plan changes.
+  if (kept.length < maxEntries) {
+    for (const n of add) {
+      if (kept.length >= maxEntries) break
+      if (!seen.has(n.toLowerCase())) { kept.push(n); seen.add(n.toLowerCase()) }
+    }
   }
-  return kept.slice(-MAX_NOTES)
+  return kept
 }
 
 export default async function handler(req, res) {
@@ -86,6 +93,10 @@ export default async function handler(req, res) {
   try {
     const { user } = await getUserFromToken(supabaseAuth, token, null)
     if (!user) return res.status(401).json({ saved: 0 })
+    const plan = await resolvePlan(user, token)
+    const isPlus = plan.plan === 'plus'
+    const maxEntries = isPlus ? PLUS_MAX_NOTES : FREE_MAX_NOTES
+    const maxChars = isPlus ? PLUS_MAX_NOTE_CHARS : FREE_MAX_NOTE_CHARS
     const text = String(req.body?.text || '').trim().slice(0, 1200)
     if (text.length < 6) return res.status(200).json({ saved: 0 })
 
@@ -103,7 +114,7 @@ export default async function handler(req, res) {
     // slow Gemini attempt could abort the signal before Groq got a chance to run.
     let raw = await viaGemini(prompt, AbortSignal.timeout(3500)).catch(() => '')
     if (!raw) raw = await viaGroq(prompt, AbortSignal.timeout(3500)).catch(() => '')
-    const next = applyChanges(notes, parseChanges(raw))
+    const next = applyChanges(notes, parseChanges(raw, maxChars), maxEntries)
     if (JSON.stringify(next) === JSON.stringify(notes)) return res.status(200).json({ saved: 0 })
     const { error: saveError } = await db.from('user_memory').upsert({ user_id: user.id, notes: next, updated_at: new Date().toISOString() })
     return res.status(200).json({ saved: saveError ? 0 : 1 })

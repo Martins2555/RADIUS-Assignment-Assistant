@@ -197,27 +197,6 @@ All paths start with `foldername(name)[1] = auth.uid()::text` (first path segmen
 
 ## 5. RPC functions (contracts inferred from call sites — SQL bodies NOT in repo)
 
-Two referenced migration filenames appear in `api/generate.js` comments — `radius_rate_limit_fix.sql` and `radius_access_lock.sql` — **neither file is committed to this repository**. Because these functions implement **paid/unlock-code access, free-message quotas and hourly rate limits**, we deliberately do **not** ship guessed function bodies in `supabase/migrations/` (a guessed body could grant free unlocks or break locking). Export the live definitions with a human (`pg_get_functiondef` in Supabase SQL editor) and store them properly in migrations.
+## Current plan quotas
 
-Exact signatures and return shapes the frontend/server rely on:
-
-| RPC | Arguments sent by code | Expected `data` shape used by code | Where called | Behaviour inferred |
-|---|---|---|---|---|
-| `rl_check` | `{ p_limit: 20, p_window_minutes: 60 }` | `boolean` (`true` = within limit; `rateLimitOk === false` → 429) | `api/generate.js` | Atomically increments per-user rolling-window counter and returns whether under `p_limit` in `p_window_minutes` |
-| `rl_refund` | `{}` (no params) | Ignored (fire-and-forget via `await supabaseAsUser.rpc('rl_refund')`) | `api/generate.js` | Undoes one `rl_check` increment for the current user (`refundQuota()` on failed reply / locked) |
-| `rl_used` | `{ p_window_minutes: 60 }` | `number` (`typeof serverCount === 'number'` shown as "requests left this hour" via `HOURLY_LIMIT - used`) | `src/App.jsx` `fetchUsage()` | Count of requests recorded for the calling user in the last `p_window_minutes` minutes |
-| `check_rate_limit` | `{ p_limit: 20, p_window_minutes: 60 }` | `boolean` | `api/generate.js` (fallback when `rl_check` RPC errors / missing) | Older non-refundable version of hourly check (used if `rl_check` SQL wasn't run) |
-| `consume_message` | `{}` (no params) | Object: `{ allowed: boolean, reason?: string }` (code checks `access.allowed === false` → 402 with `reason: access.reason \|\| 'limit'` and `access.allowed === true` → `accessCharged = true`) | `api/generate.js` | Counts/consumes one free/trial message atomically for `auth.uid()`; skips for continuations |
-| `refund_message` | `{}` | Ignored | `api/generate.js` | Refunds a message consumed by `consume_message` when reply fails |
-| `get_access_status` | `{}` | `{ mode: string, trial_ends_at?: string, grace_left?: number, daily_left?: number }` — `mode` compared against `'unlocked'`, `'unauthenticated'`, `'trial'`, `'grace'`, `'daily'`; `trial_ends_at` is ISO timestamp subtracted from `Date.now()`; `daily_left` and `grace_left` are numbers | `src/App.jsx` `fetchAccess()` (`accessBlocked()` is true iff `access.mode === 'daily' && access.daily_left <= 0`) | Returns student's current access tier (unlock-code unlocked, trial with end time, grace messages remaining, daily free allowance left) |
-| `redeem_code` | `{ p_code: string }` (`code` raw or uppercased string from `LockModal`; App uppercases input via `setCode(e.target.value.toUpperCase())`) | `{ ok: boolean, reason?: string }` — `data.reason === 'too_many_attempts'` shows 15-minute lockout message; other falsy `ok` shows invalid code message | `src/modals.jsx` `LockModal` | Marks an unlock code as used by this account (one account per code), marks user unlocked, rate-limits wrong guesses |
-| `touch_daily_streak` | `{}` | `number` (`if (!error && typeof data === 'number')` sets `profile.streak_count`) | `src/App.jsx` `touchStreak()` | Updates `profiles.streak_count` and `profiles.last_active_date` once per calendar day, returns current streak count |
-
-Because `consume_message`, `refund_message`, `get_access_status` and `redeem_code` are called via user JWT from `/api/generate` and `LockModal` (anon/authenticated key), they need `EXECUTE` granted to `authenticated` (or `anon` for `get_access_status` if unauthenticated landing uses it) and are typically `security definer` functions managing private access tables. Check live grants with `information_schema.routine_privileges` — do not guess.
-
----
-
-## 6. Additional schema objects inferred indirectly
-
-- **`updated_at` maintenance on `conversations`:** Checked with `grep updated_at src/App.jsx` — `updated_at` only appears in `.select(...)` and `.order('updated_at', { ascending: false })` calls (lines 514–530, 1674). Client code updates `title` and `is_pinned` on `conversations` and inserts into `messages`, but never updates `updated_at` when sending a message. Yet the sidebar lists recent chats by `updated_at` descending. So the live DB **likely already has a database trigger on `messages` updating `conversations.updated_at`** (or an RPC doing so). `supabase/migrations/20261221090300_reconstructed_updated_at_triggers.sql` provides an explicit reference trigger for fresh/staging databases — **confirm live trigger names first** so you do not install a duplicate bump trigger on production.
-- **Indexes** in our SQL are performance suggestions (user_id/created_at for listings and RLS joins, conversation_id/created_at for message loads). Live index names will differ — `create index if not exists` with different names will create extra indexes rather than replace live ones. Review before applying!
+Free accounts receive 10 new generation requests per Nigeria calendar day; an optional trust-based X follow claim adds 5 requests for that day. `radius_consume_free_daily` atomically consumes the daily allowance; a request that fails before a completed answer is refunded by the server. Continuation rounds are not charged separately. Plus accounts use the separate 40-per-hour plan counter. Only service-role server code can call quota functions. There is no application unlock-code redemption path; Plus is granted only after server-side Paystack verification.

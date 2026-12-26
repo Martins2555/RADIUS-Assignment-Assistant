@@ -3,6 +3,8 @@ import { RESPONSE_STYLES, SUBJECTS, accentColors, accentOrder, getPalette, hexTo
 import { BackIcon, CameraIcon, FlameIcon, XSocialIcon } from './icons.jsx'
 import { supabase } from './supabaseClient'
 import { MemoryCard } from './memory.jsx'
+import { XBonusCard } from './bonus.jsx'
+import { GoldStar } from './plan.jsx'
 import { TOOLS } from './constants.js'
 import {
   DEFAULT_USAGE_DAYS, STATUS_LABELS, USAGE_DAY_OPTIONS, USAGE_LIMIT,
@@ -90,7 +92,7 @@ export function AboutScreen({ theme, accentColor, onBack }) {
     { title: 'Your work stays yours', body: 'Signed-in students get private history and uploads that only they can see.' },
   ]
   return (
-    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
+    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: userBackground && planInfo?.plan === 'plus' ? `linear-gradient(rgba(5,7,12,.72), rgba(5,7,12,.84)), url(\"${userBackground}\")` : c.bgGlow, backgroundSize: userBackground && planInfo?.plan === 'plus' ? 'cover' : undefined, backgroundAttachment: 'fixed', color: c.text }}>
       <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
         <button onClick={onBack} style={styles.iconBtn} aria-label="Back from About"><BackIcon color={c.text} /></button>
         <span style={{ fontWeight: 'bold' }}>About</span>
@@ -121,14 +123,14 @@ export function AboutScreen({ theme, accentColor, onBack }) {
   )
 }
 
-export function SettingsScreen({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onBack, onReplayTour }) {
+export function SettingsScreen({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onBack, onReplayTour, planInfo, onUpgrade, userBackground, onBackgroundFile, onClearBackground }) {
   const c = getPalette(theme, accentColor)
   const handleLogout = async () => {
     await supabase.auth.signOut()
   }
 
   return (
-    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
+    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: userBackground && planInfo?.plan === 'plus' ? `linear-gradient(rgba(5,7,12,.72), rgba(5,7,12,.84)), url(\"${userBackground}\")` : c.bgGlow, backgroundSize: userBackground && planInfo?.plan === 'plus' ? 'cover' : undefined, backgroundAttachment: 'fixed', color: c.text }}>
       <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
         <button onClick={onBack} style={styles.iconBtn} aria-label="Back from Settings"><BackIcon color={c.text} /></button>
         <span className="radius-display" style={{ fontWeight: 700, fontSize: '1.1rem' }}>Settings</span>
@@ -152,6 +154,11 @@ export function SettingsScreen({ session, theme, themePreference, setThemePrefer
         onDeleteAccount={onDeleteAccount}
         onLogout={handleLogout}
         onReplayTour={onReplayTour}
+        planInfo={planInfo}
+        onUpgrade={onUpgrade}
+        userBackground={userBackground}
+        onBackgroundFile={onBackgroundFile}
+        onClearBackground={onClearBackground}
         c={c}
       />
     </div>
@@ -166,10 +173,11 @@ function SettingsCard({ c, children, style }) {
   )
 }
 
-function SettingsBody({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onLogout, onReplayTour, c }) {
+function SettingsBody({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onLogout, onReplayTour, planInfo, onUpgrade, userBackground, onBackgroundFile, onClearBackground, c }) {
   const [nicknameDraft, setNicknameDraft] = useState(profile?.nickname || '')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const plusDaysRemaining = planInfo?.expires_at ? Math.ceil((Date.parse(planInfo.expires_at) - Date.now()) / 86400000) : null
 
   const handleDeleteClick = async () => {
     if (!(await askConfirm({ title: 'Delete your account?', message: 'Your account and everything in it, including your chats and saved files, will be permanently deleted. This cannot be undone.', confirmText: 'Delete account', danger: true }))) return
@@ -351,12 +359,13 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
           {accentOrder.map((key) => (
             <button
               key={key}
-              onClick={() => setAccentColor(key)}
+              onClick={() => { if (!planInfo?.plan || planInfo.plan === 'free') { if (!['green', 'blue'].includes(key)) { onUpgrade?.(); return } } setAccentColor(key) }}
               aria-label={accentColors[key].label}
-              title={accentColors[key].label}
+              title={`${accentColors[key].label}${!planInfo?.plan || planInfo.plan === 'free' ? ' (RADIUS Plus)' : ''}`}
               style={{
                 width: '34px',
                 height: '34px',
+                position: 'relative',
                 borderRadius: '50%',
                 border: accentColor === key ? `2.5px solid ${c.text}` : '2.5px solid transparent',
                 padding: 0,
@@ -368,10 +377,21 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
               }}
             >
               <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundImage: `linear-gradient(135deg, ${accentColors[key][theme] || accentColors[key].dark}, ${accentColors[key][theme === 'light' ? 'light2' : 'dark2']})`, boxShadow: `0 3px 10px ${hexToRgba(accentColors[key][theme] || accentColors[key].dark, 0.45)}`, display: 'block' }} />
+              {!planInfo?.plan || (planInfo.plan === 'free' && !['green', 'blue'].includes(key)) ? <span aria-hidden="true" style={{ position: 'absolute', right: '-3px', top: '-5px', color: '#e5ad27', fontSize: '.65rem' }}>★</span> : null}
             </button>
           ))}
         </div>
-        <p style={{ color: c.subtext, fontSize: '0.75rem', marginTop: '0.7rem' }}>Custom backgrounds are coming with premium.</p>
+        <p style={{ color: c.subtext, fontSize: '0.75rem', marginTop: '0.7rem' }}>Green and blue are free. Other colors are marked for RADIUS Plus.</p>
+      </SettingsCard>
+
+      <SettingsCard c={c}>
+        <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '0 0 0.55rem' }}>BACKGROUND PICTURE</p>
+        <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.45, margin: '0 0 0.8rem' }}>Choose a picture from this device’s gallery. It stays on this device and is not uploaded.</p>
+        <input id="radius-local-background" type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { const file = e.target.files?.[0]; if (file) onBackgroundFile?.(file); e.target.value = '' }} />
+        <button type="button" onClick={() => { if (planInfo?.plan !== 'plus') { onUpgrade?.(); return } document.getElementById('radius-local-background')?.click() }} style={{ ...styles.chipBtn, borderColor: c.border, color: c.text }}>
+          {planInfo?.plan === 'plus' ? (userBackground ? 'Change background picture' : 'Choose from gallery') : <>Choose from gallery <GoldStar /></>}
+        </button>
+        {userBackground && planInfo?.plan === 'plus' && <button type="button" onClick={onClearBackground} style={{ ...styles.chipBtn, marginLeft: '.5rem', borderColor: c.border, color: c.text }}>Remove</button>}
       </SettingsCard>
 
       {/* Notifications */}
@@ -422,9 +442,16 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
         </div>
       </SettingsCard>
 
-      <MemoryCard c={c} session={session} />
+      <MemoryCard c={c} session={session} planInfo={planInfo} onUpgrade={onUpgrade} />
 
-      <UsageCard c={c} session={session} />
+      <XBonusCard c={c} session={session} planInfo={planInfo} />
+
+      {planInfo?.plan === 'plus' ? <UsageCard c={c} session={session} /> : (
+        <SettingsCard c={c}>
+          <button type="button" onClick={() => onUpgrade?.()} style={{ border: 0, padding: 0, background: 'none', color: c.text, cursor: 'pointer', fontWeight: 700 }}>Usage analytics <GoldStar /></button>
+          <p style={{ margin: '.45rem 0 0', color: c.subtext, fontSize: '.78rem' }}>Included with RADIUS Plus.</p>
+        </SettingsCard>
+      )}
 
       {/* Guided tour */}
       <SettingsCard c={c}>
@@ -447,7 +474,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       {/* Membership */}
       <SettingsCard c={c} style={{ padding: 0, overflow: 'hidden' }}>
         <button
-          onClick={() => showNotice({ title: 'RADIUS Plus is coming', message: 'Payment methods are on the way. RADIUS Plus will be available soon.' })}
+          onClick={() => onUpgrade?.()}
           style={{
             width: '100%',
             padding: '1rem 1.2rem',
@@ -462,9 +489,14 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
             justifyContent: 'space-between',
           }}
         >
-          <span>✨ Upgrade to RADIUS Plus</span>
-          <span style={{ fontSize: '0.75rem', color: c.subtext, fontWeight: 'normal' }}>Coming soon</span>
+          <span>{planInfo?.plan === 'plus' ? '★ RADIUS Plus' : '★ Upgrade to RADIUS Plus'}</span>
+          <span style={{ fontSize: '0.75rem', color: c.subtext, fontWeight: 'normal' }}>{planInfo?.plan === 'plus' ? 'Renew' : '₦500 / 30 days'}</span>
         </button>
+        {planInfo?.plan === 'plus' && planInfo.expires_at && (
+          <p style={{ margin: '0 1rem 0.8rem', fontSize: '0.78rem', color: c.subtext }}>
+            {plusDaysRemaining <= 3 ? `Plus expires in ${Math.max(0, plusDaysRemaining)} day${plusDaysRemaining === 1 ? '' : 's'}. Renew now to add another 30 days.` : `Plus active until ${new Date(planInfo.expires_at).toLocaleDateString()}.`}
+          </p>
+        )}
       </SettingsCard>
 
       {/* Socials */}

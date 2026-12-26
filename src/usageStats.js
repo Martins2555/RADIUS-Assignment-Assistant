@@ -13,7 +13,7 @@ export const STATUS_LABELS = {
   partial: 'Partial reply',
   failed: 'Failed',
   rate_limited: 'Rate limited (hourly limit)',
-  locked: 'Locked (free daily limit used up)',
+  daily_limit: 'Free daily limit reached',
   other: 'Other / unlabelled status',
 }
 

@@ -40,10 +40,20 @@ function resolveStorage(storage) {
   }
 }
 
+export const TOUR_INTRO_STEPS = [
+  { target: 'menu', title: 'Menu', summary: 'Open the menu to find your chats, study library, pages and Settings.', steps: ['Tap the menu button in the top-left corner.'], tip: 'Your chat history and saved study materials are here.' },
+  { target: 'new-chat', title: 'New chat', summary: 'Start a fresh conversation whenever you switch to another assignment.', steps: ['Tap the plus button in the top bar to begin a new chat.'] },
+  { target: 'answer-type', title: 'Answer type', summary: 'Choose how RADIUS should approach the question.', steps: ['Calculative is for worked maths, science and engineering. Non-Calculative is for writing and theory.'] },
+  { target: 'question-box', title: 'Question box', summary: 'Type your assignment or tell RADIUS what you need to study.', steps: ['Add details such as the subject, values, deadline or required format.'] },
+  { target: 'attach', title: 'Attach files', summary: 'Include course materials or a picture of your question.', steps: ['Use the plus button by the message box for photos, PDFs and PowerPoint .pptx files.'] },
+  { target: 'request-counter', title: 'Request counter', summary: 'Keep track of the requests left in your current hour.', steps: ['Free accounts receive 10 requests per hour. RADIUS Plus accounts receive 40.'] },
+]
+
 export function buildTourSteps(tools = TOOLS, toolInfo = TOOL_INFO) {
   const list = Array.isArray(tools) ? tools : []
   const infoMap = toolInfo && typeof toolInfo === 'object' ? toolInfo : {}
-  return list.map((tool, index) => {
+  const intro = TOUR_INTRO_STEPS.map((step, index) => ({ ...step, toolId: `intro-${step.target}`, label: step.title, index, total: TOUR_INTRO_STEPS.length + list.length }))
+  return [...intro, ...list.map((tool, index) => {
     const info = infoMap[tool.id] || TOUR_FALLBACK_INFO[tool.id] || {}
     const steps = Array.isArray(info.steps) && info.steps.length
       ? [...info.steps]
@@ -55,10 +65,11 @@ export function buildTourSteps(tools = TOOLS, toolInfo = TOOL_INFO) {
       summary: info.summary || '',
       steps,
       tip: info.tip || '',
-      index,
-      total: list.length,
+      index: index + intro.length,
+      total: list.length + intro.length,
+      target: `mode-${tool.id}`,
     }
-  })
+  })]
 }
 
 export function clampTourStep(stepIndex, total) {
@@ -97,7 +108,7 @@ export function markTourSeen(storage) {
 }
 
 // Tour auto-opens only when signed in, on main view, profile fetch finished,
-// splash screen gone, lock modal closed, and NicknamePrompt is NOT on screen.
+// splash screen gone, and NicknamePrompt is NOT on screen.
 export function shouldAutoShowTour(options = {}) {
   return Boolean(
     options.hasSession &&
@@ -105,7 +116,6 @@ export function shouldAutoShowTour(options = {}) {
       options.profileLoaded &&
       !options.nicknamePromptOpen &&
       options.view === 'main' &&
-      options.splashDone !== false &&
-      !options.lockOpen
+      options.splashDone !== false
   )
 }

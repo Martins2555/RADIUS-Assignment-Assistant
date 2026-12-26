@@ -4,7 +4,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { trapFocusTabKey } from '../src/a11y.js'
 import { DialogHost, askConfirm } from '../src/dialogs.jsx'
-import { LockModal, NicknamePrompt } from '../src/modals.jsx'
+import { NicknamePrompt } from '../src/modals.jsx'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -56,36 +56,6 @@ test('trapFocusTabKey wraps Tab from last to first and Shift+Tab from first to l
   const ev3 = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
   expect(trapFocusTabKey(ev3, box)).toBe(false)
   box.remove()
-})
-
-test('LockModal has dialog semantics, closes on Escape via onClose and restores focus', () => {
-  root = createRoot(container)
-  const trigger = document.createElement('button')
-  trigger.textContent = 'Open lock'
-  document.body.appendChild(trigger)
-  trigger.focus()
-
-  const onClose = vi.fn()
-  const onSkip = vi.fn()
-  act(() => {
-    root.render(<LockModal theme="dark" accentColor="green" access={{ mode: 'trial' }} email="student@example.com" onClose={onClose} onRedeemed={() => {}} />)
-  })
-
-  const dialog = document.querySelector('[role="dialog"]')
-  expect(dialog).not.toBeNull()
-  expect(dialog.getAttribute('aria-modal')).toBe('true')
-  const labelId = dialog.getAttribute('aria-labelledby')
-  expect(labelId).toBeTruthy()
-  expect(document.getElementById(labelId)).not.toBeNull()
-  expect(container.querySelector('input')).toBeTruthy()
-
-  pressKey(document, { key: 'Escape' })
-  expect(onClose).toHaveBeenCalledTimes(1)
-  expect(onSkip).not.toHaveBeenCalled()
-
-  act(() => { root.render(null) })
-  expect(document.activeElement).toBe(trigger)
-  trigger.remove()
 })
 
 test('NicknamePrompt closes via onSkip on Escape', () => {

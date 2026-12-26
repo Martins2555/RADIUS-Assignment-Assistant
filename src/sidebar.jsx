@@ -117,6 +117,7 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
+  const [showAllPins, setShowAllPins] = useState(false)
   const [contentMatchIds, setContentMatchIds] = useState(null)
   const [contentSnippets, setContentSnippets] = useState({})
   const [searching, setSearching] = useState(false)
@@ -341,7 +342,12 @@ export function Sidebar({ open, onClose, conversations, activeConversationId, on
               {pinnedConvs.length > 0 && (
                 <>
                   <p style={{ color: c.subtext, fontSize: '0.75rem', margin: '1rem 0.4rem 0.4rem' }}>PINNED</p>
-                  {pinnedConvs.map(renderRow)}
+                  {(showAllPins ? pinnedConvs : pinnedConvs.slice(0, 3)).map(renderRow)}
+                  {pinnedConvs.length > 3 && (
+                    <button type="button" onClick={() => setShowAllPins((v) => !v)} style={{ margin: '0.25rem 0.4rem', padding: '0.35rem 0', border: 0, background: 'none', color: c.accent, fontSize: '.78rem', cursor: 'pointer' }}>
+                      {showAllPins ? 'Show fewer pinned chats' : `Show all ${pinnedConvs.length} pinned chats`}
+                    </button>
+                  )}
                 </>
               )}
 

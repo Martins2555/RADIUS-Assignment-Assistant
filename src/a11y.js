@@ -49,7 +49,7 @@ export function trapFocusTabKey(event, container) {
 }
 
 // Module-level stack of open modals so nested dialogs (e.g. a Confirm box opened
-// from MemoryCard or LockModal) are the only one to react to Escape / Tab.
+// from MemoryCard) are the only one to react to Escape / Tab.
 const modalStack = []
 
 export function activeModalCount() {

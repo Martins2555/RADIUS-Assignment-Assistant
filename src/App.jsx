@@ -19,6 +19,7 @@ import { AuthScreen, LandingScreen, ResetPasswordScreen } from './authScreens.js
 import { ChatScreen } from './chatScreen.jsx'
 import { hasSeenTour, shouldAutoShowTour } from './onboarding.js'
 import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_MESSAGE_TEXT_LIMIT, readPptxTextMarkers, renderPptxContext } from './pptxText.js'
+import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -47,6 +48,24 @@ function Dashboard({ session, splashDone = true }) {
   // component needs to know about the third "match device" option.
   const theme = themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference
   const [accentColor, setAccentColor] = useState(() => localStorage.getItem('radius-accent') || 'green')
+  const [userBackground, setUserBackground] = useState('')
+  useEffect(() => {
+    const image = planInfo?.plan === 'plus' && session?.user?.id ? getLocalBackground(session.user.id) : ''
+    setUserBackground(image)
+    if (planInfo?.plan !== 'plus' && !['green', 'blue'].includes(accentColor)) setAccentColor('green')
+  }, [session?.user?.id, planInfo?.plan])
+  async function handleBackgroundFile(file) {
+    try {
+      const image = await saveLocalBackground(session.user.id, file)
+      setUserBackground(image)
+      showToast('Background saved on this device only.')
+    } catch (error) { showToast(error?.message || 'Could not save that background image.') }
+  }
+  function handleClearBackground() {
+    clearLocalBackground(session?.user?.id)
+    setUserBackground('')
+    showToast('Background removed from this device.')
+  }
 
   // Share the palette with the global stylesheet (page background glow, focus
   // rings, selection colour) so every screen follows the chosen theme.
@@ -71,8 +90,8 @@ function Dashboard({ session, splashDone = true }) {
   const [mode, setMode] = useState('calculative')
   const [tool, setTool] = useState('chat')
   const [usedThisHour, setUsedThisHour] = useState(null)
-  const [access, setAccess] = useState(null)
-  const [lockOpen, setLockOpen] = useState(false)
+  const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [replyTo, setReplyTo] = useState(null)
   const [subject, setSubject] = useState('')
   const [assignmentText, setAssignmentText] = useState('')
@@ -412,45 +431,72 @@ function Dashboard({ session, splashDone = true }) {
       nicknamePromptOpen: showNicknamePrompt,
       view,
       splashDone,
-      lockOpen,
     })) return
     tourAutoTriggeredRef.current = true
     setTourOpen(true)
-  }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, lockOpen, session])
+  }, [tourOpen, profileLoaded, showNicknamePrompt, view, splashDone, session])
 
-  // Counts this user's messages from the last hour. Each one is a request to
-  // the backend, so this matches the hourly limit closely without needing
-  // any new database function.
-  async function fetchAccess() {
+  async function fetchPlan() {
+    if (!session?.access_token) return
     try {
-      const { data, error: accessError } = await supabase.rpc('get_access_status')
-      if (!accessError && data && data.mode) setAccess(data)
-    } catch (e) { /* lock SQL may not be installed yet */ }
+      const response = await fetch('/api/plan', { headers: { Authorization: `Bearer ${session.access_token}` } })
+      const data = await response.json().catch(() => ({}))
+      if (response.ok && data.plan) {
+        setPlanInfo(data)
+        setUsedThisHour(data.used_this_hour ?? 0)
+      }
+    } catch (e) { /* keep last known plan */ }
   }
 
-  function accessBlocked() {
-    return !!(access && access.mode === 'daily' && access.daily_left <= 0)
+  async function startPlusCheckout() {
+    if (!session?.access_token) return
+    setUpgradeOpen(false)
+    showToast('Opening secure Paystack checkout...')
+    try {
+      const response = await fetch('/api/paystack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ action: 'initialize' }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.authorization_url) throw new Error(data.error || 'Could not start payment.')
+      window.location.assign(data.authorization_url)
+    } catch (e) {
+      showToast(e?.message || 'Could not start payment. Please try again.')
+    }
   }
+
+  useEffect(() => {
+    if (session?.access_token) fetchPlan()
+  }, [session?.access_token])
+  useEffect(() => {
+    const refreshPlan = () => fetchPlan()
+    window.addEventListener('radius-plan-refresh', refreshPlan)
+    return () => window.removeEventListener('radius-plan-refresh', refreshPlan)
+  }, [session?.access_token])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const reference = params.get('reference')
+    if (!reference || params.get('payment') !== 'return' || !session?.access_token) return
+    let cancelled = false
+    fetch('/api/paystack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ action: 'verify', reference }),
+    }).then(async (response) => {
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || 'Payment could not be verified yet.')
+      if (cancelled) return
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`)
+      await fetchPlan()
+      showToast('RADIUS Plus is active. Thank you!')
+    }).catch((error) => { if (!cancelled) showToast(error?.message || 'Payment is still being verified.') })
+    return () => { cancelled = true }
+  }, [session?.access_token])
 
   async function fetchUsage() {
-    fetchAccess()
-    try {
-      // Preferred: the server's own count (what the limit actually enforces).
-      const { data: serverCount, error: serverError } = await supabase.rpc('rl_used', { p_window_minutes: 60 })
-      if (!serverError && typeof serverCount === 'number') {
-        setUsedThisHour(serverCount)
-        return
-      }
-      const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-      const { count, error: usageError } = await supabase
-        .from('messages')
-        .select('id', { count: 'exact', head: true })
-        .eq('role', 'user')
-        .gte('created_at', since)
-      if (!usageError && typeof count === 'number') setUsedThisHour(count)
-    } catch (e) {
-      // best-effort only
-    }
+    await fetchPlan()
   }
 
   // Start replying to a message: shows a quote bar above the input. The quote
@@ -629,15 +675,25 @@ function Dashboard({ session, splashDone = true }) {
   }
 
   async function handleTogglePin(id, pinned) {
+    const existing = conversations.find((cv) => cv.id === id)
+    const pinnedCount = conversations.filter((cv) => cv.is_pinned).length
+    if (pinned && !existing?.is_pinned && planInfo.plan !== 'plus' && pinnedCount >= 5) {
+      setUpgradeOpen(true)
+      return
+    }
     setConversations((prev) => {
       const updated = prev.map((cv) => (cv.id === id ? { ...cv, is_pinned: pinned } : cv))
       return [...updated].sort((a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0))
     })
     // Best-effort: no-ops quietly if the `is_pinned` column doesn't exist yet
     try {
-      await supabase.from('conversations').update({ is_pinned: pinned }).eq('id', id)
+      const { error } = await supabase.from('conversations').update({ is_pinned: pinned }).eq('id', id)
+      if (error) {
+        await loadConversations()
+        if (String(error.message || '').includes('5 pinned chats')) setUpgradeOpen(true)
+      }
     } catch (e) {
-      // ignore — see comment above
+      await loadConversations()
     }
   }
 
@@ -1049,10 +1105,7 @@ function Dashboard({ session, splashDone = true }) {
       if (!response.ok || !contentType.includes('ndjson')) {
         // Normal JSON answer: an error, or a backend that doesn't stream yet.
         const data = await response.json().catch(() => ({}))
-        if (response.status === 402) {
-          setLockOpen(true)
-          fetchAccess()
-        }
+        if (data.code === 'DAILY_LIMIT') setUpgradeOpen(true)
         if (!response.ok) throw new Error(data.error || 'Something went wrong.')
         gotDone = true
         await finish(data.result, data.responseType, data.saved)
@@ -1268,10 +1321,6 @@ function Dashboard({ session, splashDone = true }) {
     if (!assignmentText.trim() && attachedFiles.length === 0) return
     if (tool === 'project' && !activeProject) {
       setError('Pick or create a project first, then ask your question.')
-      return
-    }
-    if (accessBlocked()) {
-      setLockOpen(true)
       return
     }
 
@@ -1549,10 +1598,6 @@ function Dashboard({ session, splashDone = true }) {
 
   // One request that does not touch the chat history (hints, summaries, quizzes).
   async function generateOnce(action, userText) {
-    if (accessBlocked()) {
-      setLockOpen(true)
-      throw new Error('You have used your free messages for today. Enter a code to continue.')
-    }
     const response = await fetch('/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
@@ -1570,12 +1615,7 @@ function Dashboard({ session, splashDone = true }) {
       }),
     })
     const data = await response.json().catch(() => ({}))
-    if (response.status === 402) {
-      setLockOpen(true)
-      fetchAccess()
-    } else if (response.ok) {
-      fetchAccess()
-    }
+    if (data.code === 'DAILY_LIMIT') setUpgradeOpen(true)
     if (!response.ok) throw new Error(data.error || 'Something went wrong.')
     return data
   }
@@ -1855,19 +1895,26 @@ function Dashboard({ session, splashDone = true }) {
         onDeleteAccount={handleDeleteAccount}
         onBack={() => setView('main')}
         onReplayTour={handleReplayTour}
+        planInfo={planInfo}
+        userBackground={userBackground}
+        onBackgroundFile={handleBackgroundFile}
+        onClearBackground={handleClearBackground}
+        onUpgrade={() => { setView('main'); setUpgradeOpen(true) }}
       />
       </Suspense>
     )
   }
 
   return (
-    <div className="radius-app-shell" style={{ ...styles.dashboardContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
+    <div className="radius-app-shell" style={{ ...styles.dashboardContainer, backgroundColor: c.bg, backgroundImage: userBackground && planInfo.plan === 'plus' ? `linear-gradient(rgba(5,7,12,.68), rgba(5,7,12,.78)), url("${userBackground}")` : c.bgGlow, backgroundSize: userBackground && planInfo.plan === 'plus' ? 'cover' : undefined, backgroundPosition: 'center', backgroundAttachment: 'fixed', color: c.text }}>
       <ChatScreen
         SpeechRecognitionCtor={SpeechRecognitionCtor}
         abortControllerRef={abortControllerRef}
         accentColor={accentColor}
-        access={access}
-        accessBlocked={accessBlocked}
+        planInfo={planInfo}
+        upgradeOpen={upgradeOpen}
+        setUpgradeOpen={setUpgradeOpen}
+        onUpgrade={startPlusCheckout}
         actionPanel={actionPanel}
         activeConversationId={activeConversationId}
         activeProject={activeProject}
@@ -1884,7 +1931,6 @@ function Dashboard({ session, splashDone = true }) {
         error={error}
         explainOpts={explainOpts}
         explainParts={explainParts}
-        fetchAccess={fetchAccess}
         filesInputRef={filesInputRef}
         formRef={formRef}
         handleCopyText={handleCopyText}
@@ -1925,7 +1971,6 @@ function Dashboard({ session, splashDone = true }) {
         lastKind={lastKind}
         listening={listening}
         loading={loading}
-        lockOpen={lockOpen}
         longPressMenu={longPressMenu}
         messages={messages}
         messagesEndRef={messagesEndRef}
@@ -1948,7 +1993,6 @@ function Dashboard({ session, splashDone = true }) {
         setAssignmentText={setAssignmentText}
         setAttachMenuOpen={setAttachMenuOpen}
         setExplainOpts={setExplainOpts}
-        setLockOpen={setLockOpen}
         setLongPressMenu={setLongPressMenu}
         setMode={setMode}
         setProjectManagerOpen={setProjectManagerOpen}

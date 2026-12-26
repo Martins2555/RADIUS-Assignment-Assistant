@@ -1,12 +1,5 @@
-// ---- Access lock (free message limits + unlock codes) ----
-// Unlock-code contact details live in unlockConfig.js (overridable with
-// VITE_X_USER_ID / VITE_X_HANDLE / VITE_WHATSAPP_NUMBER, with VITE_UNLOCK_* fallbacks).
-// Defaults: X_USER_ID '1817816481905680385', X_HANDLE 'RadiusMO', WHATSAPP_NUMBER '2347013892555'.
-// They are re-exported here unchanged so existing imports keep working.
-export { X_USER_ID, X_HANDLE, WHATSAPP_NUMBER, requestCodeUrl, requestCodeWhatsappUrl } from './unlockConfig.js'
-
-// Must match the limit enforced in api/generate.js (check_rate_limit call).
-export const HOURLY_LIMIT = 20
+export const DAILY_FREE_LIMIT = 10
+export const HOURLY_PLUS_LIMIT = 40
 
 export const KIND_LABELS = { quiz: 'Quiz', summary: 'Summary', hint: 'Hint', solution: 'Solution', explain: 'Explanation', note: 'Note' }
 

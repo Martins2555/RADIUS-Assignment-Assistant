@@ -3,7 +3,7 @@
 // and ProjectOverlays return fragments, so classes, refs and layout stay identical.
 // All state, hooks and handlers live in Dashboard (App.jsx) above its early returns.
 
-import { LockModal, NicknamePrompt } from './modals.jsx'
+import { NicknamePrompt } from './modals.jsx'
 import { LongPressMenu, MessageBubble } from './chat.jsx'
 import { ActionBar, ProjectHome, QuizOverlay, TempCards } from './study.jsx'
 import { Sidebar } from './sidebar.jsx'
@@ -12,8 +12,10 @@ import { GyroHero } from './motion.jsx'
 import { Cube3D } from './visuals.jsx'
 import { RecentUploads, UploadsPicker } from './uploads.jsx'
 import { MenuIcon, NewChatIcon, PlusIcon, PhotosIcon, FileAttachIcon, CameraIcon, MicIcon, StopIcon, SendIcon, ReplyIcon } from './icons.jsx'
-import { HOURLY_LIMIT, TOOLS, TOOL_INFO, TOOL_PLACEHOLDERS } from './constants.js'
+import { TOOLS, TOOL_INFO, TOOL_PLACEHOLDERS } from './constants.js'
 import { styles } from './styles.js'
+import { UpgradePrompt, GoldStar } from './plan.jsx'
+import { PLUS_TOOLS } from './planRules.js'
 
 export function ProjectOverlays(props) {
   const { activeProject, c, handleCreateProject, handleDeleteProject, handleDeleteProjectFile, handleGenerateProjectNotes, handleLikelyQuestions, handleNewChat, handlePickUploads, handleQuiz, handleRetryProjectFile, handleSaveQuiz, handleSelectProject, handleSummary, handleUploadProjectFiles, projectError, projectFiles, projectGenerating, projectManagerOpen, projectUploading, projects, quizOverlay, setProjectManagerOpen, setQuizOverlay, setUploadsOpen, toast, uploadsOpen } = props
@@ -66,7 +68,8 @@ export function ProjectOverlays(props) {
 }
 
 export function ChatComposer(props) {
-  const { SpeechRecognitionCtor, abortControllerRef, access, accessBlocked, assignmentText, attachMenuOpen, attachedFiles, bottomBarRef, c, cameraInputRef, enterToSend, filesInputRef, formRef, handleFileChange, handleNewChat, handlePickUploads, handleRemoveFile, handleSaveUpload, handleStopGenerating, handleSubmit, isOnline, listening, loading, photosInputRef, replyTo, savingFile, setAssignmentText, setAttachMenuOpen, setLockOpen, setReplyTo, setTool, setUploadsOpen, textAreaRef, toggleListening, tool, usedThisHour } = props
+  const { SpeechRecognitionCtor, abortControllerRef, assignmentText, attachMenuOpen, attachedFiles, bottomBarRef, c, cameraInputRef, enterToSend, filesInputRef, formRef, handleFileChange, handleNewChat, handlePickUploads, handleRemoveFile, handleSaveUpload, handleStopGenerating, handleSubmit, isOnline, listening, loading, onUpgrade, photosInputRef, planInfo, replyTo, savingFile, setAssignmentText, setAttachMenuOpen, setReplyTo, setTool, setUpgradeOpen, setUploadsOpen, textAreaRef, toggleListening, tool, usedThisHour } = props
+  const hourlyCap = 40
 
   return (
       <div ref={bottomBarRef} className="radius-glass-bottom">
@@ -80,48 +83,28 @@ export function ChatComposer(props) {
         {TOOLS.map((t) => (
           <button
             key={t.id}
-            onClick={() => { abortControllerRef.current?.abort(); handleNewChat(); setTool(t.id) }}
+            data-tour={`mode-${t.id}`}
+            onClick={() => {
+              if (planInfo?.plan !== 'plus' && PLUS_TOOLS.includes(t.id)) { setUpgradeOpen(true); return }
+              abortControllerRef.current?.abort(); handleNewChat(); setTool(t.id)
+            }}
+            aria-label={planInfo?.plan !== 'plus' && PLUS_TOOLS.includes(t.id) ? `${t.label}, RADIUS Plus feature` : t.label}
             style={{ ...styles.modeBtn, flexShrink: 0, whiteSpace: 'nowrap', backgroundColor: tool === t.id ? c.accent : 'transparent', backgroundImage: tool === t.id ? c.accentGrad : 'none', color: tool === t.id ? c.accentText : c.subtext, borderColor: c.border }}
           >
-            {t.label}
+            {t.label}{planInfo?.plan !== 'plus' && PLUS_TOOLS.includes(t.id) && <GoldStar />}
           </button>
         ))}
       </div>
 
-      {access && access.mode !== 'unlocked' && access.mode !== 'unauthenticated' && (
-        <p style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: accessBlocked() ? '#f59e0b' : c.subtext }}>
-          {access.mode === 'trial'
-            ? `Free access ends in ${Math.max(1, Math.ceil((new Date(access.trial_ends_at) - Date.now()) / 3600000))}h`
-            : access.mode === 'grace'
-              ? `${access.grace_left} free message${access.grace_left === 1 ? '' : 's'} left`
-              : `${access.daily_left} of 2 free messages left today`}
-          {!accessBlocked() && (
-            <>
-              {' · '}
-              <span onClick={() => setLockOpen(true)} style={{ cursor: 'pointer', textDecoration: 'underline', fontWeight: 'bold' }}>
-                Enter code
-              </span>
-            </>
-          )}
+      {planInfo?.plan === 'plus' && usedThisHour !== null ? (
+        <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: usedThisHour >= hourlyCap - 3 ? '#f59e0b' : c.subtext }}>
+          {usedThisHour >= hourlyCap ? 'Hourly limit reached. Try again a bit later.' : `${hourlyCap - usedThisHour} of ${hourlyCap} requests left this hour`}
         </p>
-      )}
-      {accessBlocked() && (
-        <div style={{ margin: '0 1rem 0.5rem 1rem', flexShrink: 0 }}>
-          <button
-            type="button"
-            onClick={() => setLockOpen(true)}
-            style={{ width: '100%', padding: '0.75rem 0.9rem', borderRadius: '12px', border: 'none', backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, fontWeight: 'bold', fontSize: '0.85rem', lineHeight: 1.3, cursor: 'pointer', boxShadow: '0 4px 14px rgba(0,0,0,0.25)' }}
-          >
-            REQUEST FOR UNLOCK CODE to continue chatting
-          </button>
-        </div>
-      )}
-
-      {usedThisHour !== null && (
-        <p style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: usedThisHour >= HOURLY_LIMIT - 3 ? '#f59e0b' : c.subtext }}>
-          {usedThisHour >= HOURLY_LIMIT ? 'Hourly limit reached. Try again a bit later.' : `${HOURLY_LIMIT - usedThisHour} of ${HOURLY_LIMIT} requests left this hour`}
+      ) : planInfo?.plan !== 'plus' && planInfo?.daily_remaining !== undefined ? (
+        <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: planInfo.daily_remaining <= 2 ? '#f59e0b' : c.subtext }}>
+          {planInfo.daily_remaining} free requests left today
         </p>
-      )}
+      ) : null}
 
       {attachedFiles.length > 0 && (
         <div style={{ margin: '0 1rem 0.6rem 1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -190,7 +173,7 @@ export function ChatComposer(props) {
           {attachMenuOpen && (
             <div onClick={() => setAttachMenuOpen(false)} style={styles.attachMenuOverlay} />
           )}
-          <button type="button" onClick={() => setAttachMenuOpen((v) => !v)} style={styles.attachBtn} aria-label="Attach a photo or file" aria-expanded={attachMenuOpen}>
+          <button type="button" data-tour="attach" onClick={() => setAttachMenuOpen((v) => !v)} style={styles.attachBtn} aria-label="Attach a photo or file" aria-expanded={attachMenuOpen}>
             <PlusIcon color={c.text} />
           </button>
           {attachMenuOpen && (
@@ -241,6 +224,7 @@ export function ChatComposer(props) {
         </div>
         <textarea
           className="bottom-input"
+          data-tour="question-box"
           ref={textAreaRef}
           rows={1}
           placeholder={listening ? 'Listening...' : TOOL_PLACEHOLDERS[tool]}
@@ -299,10 +283,11 @@ export function ChatComposer(props) {
 }
 
 export function ChatScreen(props) {
-  const { accentColor, access, actionPanel, activeConversationId, activeProject, bubbleHandlers, c, conversations, displayName, error, explainOpts, explainParts, fetchAccess, handleCopyText, handleCreateProject, handleDeleteConversation, handleDeleteProject, handleDeleteProjectFile, handleEditMessage, handleExplain, handleExportChatMarkdown, handleExportChatPdf, handleExportPdf, handleGenerateProjectNotes, handleHint, handleLikelyQuestions, handleNewChat, handleQuiz, handleRegen, handleRenameConversation, handleRetry, handleRetryProjectFile, handleSaveNickname, handleSaveTemp, handleSelectProject, handleSolution, handleSummary, handleTogglePin, handleUploadProjectFiles, hintLevel, lastKind, loading, lockOpen, longPressMenu, messages, messagesEndRef, mode, openConversation, projectError, projectFiles, projectGenerating, projectUploading, projects, quizOpts, retryPayload, session, setActionPanel, setExplainOpts, setLockOpen, setLongPressMenu, setMode, setProjectManagerOpen, setQuizOpts, setShowNicknamePrompt, setSidebarOpen, setSubject, setTempCards, setTourOpen, setView, showNicknamePrompt, showToast, sidebarOpen, srAnnouncement, startReply, statusNote, streaming, subject, tempBusy, tempCards, theme, tool, topBarRef, tourOpen } = props
+  const { accentColor, actionPanel, activeConversationId, activeProject, bubbleHandlers, c, conversations, displayName, error, explainOpts, explainParts, handleCopyText, handleCreateProject, handleDeleteConversation, handleDeleteProject, handleDeleteProjectFile, handleEditMessage, handleExplain, handleExportChatMarkdown, handleExportChatPdf, handleExportPdf, handleGenerateProjectNotes, handleHint, handleLikelyQuestions, handleNewChat, handleQuiz, handleRegen, handleRenameConversation, handleRetry, handleRetryProjectFile, handleSaveNickname, handleSaveTemp, handleSelectProject, handleSolution, handleSummary, handleTogglePin, handleUploadProjectFiles, hintLevel, lastKind, loading, longPressMenu, messages, messagesEndRef, mode, openConversation, projectError, projectFiles, projectGenerating, projectUploading, projects, quizOpts, retryPayload, session, setActionPanel, setExplainOpts, setLongPressMenu, setMode, setProjectManagerOpen, setQuizOpts, setShowNicknamePrompt, setSidebarOpen, setSubject, setTempCards, setTourOpen, setView, showNicknamePrompt, showToast, sidebarOpen, srAnnouncement, startReply, statusNote, streaming, subject, tempBusy, tempCards, theme, tool, topBarRef, tourOpen } = props
 
   return (
     <>
+      {props.upgradeOpen && <UpgradePrompt theme={props.theme} accentColor={props.accentColor} onClose={() => props.setUpgradeOpen(false)} onUpgrade={props.onUpgrade} expiresAt={props.planInfo?.expires_at} />}
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -334,17 +319,6 @@ export function ChatScreen(props) {
         onReply={startReply}
       />
 
-      {lockOpen && (
-        <LockModal
-          theme={theme}
-          accentColor={accentColor}
-          access={access}
-          email={session?.user?.email || ''}
-          onClose={() => setLockOpen(false)}
-          onRedeemed={() => fetchAccess()}
-        />
-      )}
-
       {showNicknamePrompt && (
         <NicknamePrompt
           theme={theme}
@@ -365,9 +339,9 @@ export function ChatScreen(props) {
 
       <div ref={topBarRef} className="radius-glass-top">
       <div style={styles.topBar}>
-        <button onClick={() => setSidebarOpen(true)} style={styles.iconBtn} aria-label="Open menu"><MenuIcon color={c.text} /></button>
+        <button onClick={() => setSidebarOpen(true)} data-tour="menu" style={styles.iconBtn} aria-label="Open menu"><MenuIcon color={c.text} /></button>
         {tool === 'chat' ? (
-          <div style={styles.modeToggle}>
+          <div style={styles.modeToggle} data-tour="answer-type">
             <button onClick={() => setMode('calculative')} style={{ ...styles.modeBtn, backgroundColor: mode === 'calculative' ? c.accent : 'transparent', backgroundImage: mode === 'calculative' ? c.accentGrad : 'none', color: mode === 'calculative' ? c.accentText : c.subtext, borderColor: c.border }}>Calculative</button>
             <button onClick={() => setMode('non-calculative')} style={{ ...styles.modeBtn, backgroundColor: mode === 'non-calculative' ? c.accent : 'transparent', backgroundImage: mode === 'non-calculative' ? c.accentGrad : 'none', color: mode === 'non-calculative' ? c.accentText : c.subtext, borderColor: c.border }}>Non-Calculative</button>
           </div>
@@ -376,7 +350,7 @@ export function ChatScreen(props) {
             <span style={{ ...styles.modeBtn, backgroundColor: c.accent, backgroundImage: c.accentGrad, color: c.accentText, borderColor: c.border }}>{tool === 'project' && activeProject ? `Project: ${activeProject.name.length > 16 ? activeProject.name.slice(0, 16) + '...' : activeProject.name}` : (TOOLS.find((t) => t.id === tool) || {}).label}</span>
           </div>
         )}
-        <button onClick={handleNewChat} style={styles.iconBtn} aria-label="New chat"><NewChatIcon color={c.text} /></button>
+        <button onClick={handleNewChat} data-tour="new-chat" style={styles.iconBtn} aria-label="New chat"><NewChatIcon color={c.text} /></button>
       </div>
 
       <input

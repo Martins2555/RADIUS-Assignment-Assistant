@@ -13,6 +13,7 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
   const c = getPalette(theme, accentColor)
   const steps = useMemo(() => buildTourSteps(), [])
   const [stepIndex, setStepIndex] = useState(0)
+  const currentStep = steps.length ? steps[clampTourStep(stepIndex, steps.length)] : null
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -31,6 +32,15 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
     return () => mql.removeEventListener?.('change', onChange)
   }, [])
 
+  useEffect(() => {
+    if (!open || !currentStep?.target || typeof document === 'undefined') return undefined
+    const target = document.querySelector(`[data-tour="${currentStep.target}"]`)
+    if (!target) return undefined
+    try { target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center', inline: 'center' }) } catch (e) { /* optional spotlight */ }
+    target.classList.add('radius-tour-highlight')
+    return () => target.classList.remove('radius-tour-highlight')
+  }, [open, currentStep?.target, reduceMotion])
+
   const closeTour = () => {
     markTourSeen()
     if (typeof onClose === 'function') onClose()
@@ -39,7 +49,7 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
   const dialogRef = useModalDialog(open, closeTour, {})
 
   if (!open || !steps.length) return null
-  const step = steps[clampTourStep(stepIndex, steps.length)]
+  const step = currentStep
   const last = !canGoNext(step.index, step.total)
   const total = step.total
 
