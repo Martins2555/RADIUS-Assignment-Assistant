@@ -489,7 +489,7 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
           }}
         >
           <span>{planInfo?.plan === 'plus' ? '★ RADIUS Plus' : '★ Upgrade to RADIUS Plus'}</span>
-          <span style={{ fontSize: '0.75rem', color: c.subtext, fontWeight: 'normal' }}>{planInfo?.plan === 'plus' ? 'Renew' : '₦1,999 / 30 days'}</span>
+          <span style={{ fontSize: '0.75rem', color: c.subtext, fontWeight: 'normal' }}>{planInfo?.plan === 'plus' ? 'Renew' : '₦500 / 30 days'}</span>
         </button>
         {planInfo?.plan === 'plus' && planInfo.expires_at && (
           <p style={{ margin: '0 1rem 0.8rem', fontSize: '0.78rem', color: c.subtext }}>

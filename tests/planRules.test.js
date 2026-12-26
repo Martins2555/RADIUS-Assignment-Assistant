@@ -21,7 +21,7 @@ describe('RADIUS plan rules', () => {
     expect(normalizePlan({ plan: 'free' }, true)).toBe('plus')
   })
 
-  it('grosses up the Nigerian standard domestic card fee to the kobo for a ₦1,999 price', () => {
-    expect(plusCheckoutKobo()).toBe(202945)
+  it('grosses up the Nigerian standard domestic card fee to the kobo for a ₦500 price', () => {
+    expect(plusCheckoutKobo()).toBe(50762)
   })
 })

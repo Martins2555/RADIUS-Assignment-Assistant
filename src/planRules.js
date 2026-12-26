@@ -18,8 +18,8 @@ export function canUseTool(plan, tool) {
 
 // Paystack's standard Nigerian domestic-card fee below ₦2,500 is 1.5%, with
 // the flat ₦100 portion waived. Gross-up to the smallest naira amount that
-// nets the displayed ₦1,999 price after the percentage fee.
-export const PLUS_PRICE_NAIRA = 1999
+// nets the displayed ₦500 test price after the percentage fee.
+export const PLUS_PRICE_NAIRA = 500
 export const PAYSTACK_CARD_FEE_RATE = 0.015
 export function plusCheckoutKobo(price = PLUS_PRICE_NAIRA) {
   return Math.ceil((price * 100) / (1 - PAYSTACK_CARD_FEE_RATE))
