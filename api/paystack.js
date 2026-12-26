@@ -10,6 +10,15 @@ const CHECKOUT_NAIRA = CHECKOUT_KOBO / 100
 const PLAN_DAYS = 30
 const PAYSTACK_API = 'https://api.paystack.co'
 
+export function paystackCallbackBaseUrl(env = process.env) {
+  // Preview checkout must return to the preview itself so the deployed preview
+  // code can verify the transaction; never send it back to the live production app.
+  if (env.VERCEL_ENV && env.VERCEL_ENV !== 'production' && env.VERCEL_URL) {
+    return `https://${String(env.VERCEL_URL).replace(/^https?:\/\//, '').replace(/\/+$/, '')}`
+  }
+  return String(env.PUBLIC_APP_URL || 'https://radiusassist.vercel.app').replace(/\/+$/, '')
+}
+
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   return res.status(status).json(body)
@@ -103,7 +112,7 @@ export default async function handler(req, res) {
   if (body.action === 'initialize') {
     try {
       const reference = `radius_${randomBytes(18).toString('hex')}`
-      const baseUrl = String(process.env.PUBLIC_APP_URL || 'https://radiusassist.vercel.app').replace(/\/$/, '')
+      const baseUrl = paystackCallbackBaseUrl()
       const checkout = await paystack('/transaction/initialize', {
         method: 'POST',
         body: JSON.stringify({
