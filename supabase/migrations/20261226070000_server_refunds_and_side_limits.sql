@@ -1,3 +1,4 @@
+-- RECONSTRUCTED / UNVERIFIED (repo convention). Applied to the live project on 2026-12-26.
 -- Step 1 (safe to run before the new code is live).
 create table if not exists public.side_usage (
   user_id uuid not null references auth.users(id) on delete cascade,
