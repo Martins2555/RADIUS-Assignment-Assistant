@@ -102,7 +102,7 @@ export function ChatComposer(props) {
         </p>
       ) : planInfo?.plan !== 'plus' && planInfo?.daily_remaining !== undefined ? (
         <p data-tour="request-counter" style={{ margin: '0 1.2rem 0.4rem 1.2rem', fontSize: '0.72rem', textAlign: 'right', color: planInfo.daily_remaining <= 2 ? '#f59e0b' : c.subtext }}>
-          {planInfo.daily_remaining} of 10 free requests left today
+          {planInfo.daily_remaining} free requests left today
         </p>
       ) : null}
 

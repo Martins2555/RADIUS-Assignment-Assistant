@@ -199,4 +199,4 @@ All paths start with `foldername(name)[1] = auth.uid()::text` (first path segmen
 
 ## Current plan quotas
 
-Free accounts are limited to 10 new generation requests per Nigeria calendar day. `radius_consume_free_daily` atomically consumes the daily allowance; a request that fails before a completed answer is refunded by the server. Continuation rounds are not charged separately. Plus accounts use the separate 40-per-hour plan counter. Only service-role server code can call quota functions. There is no application unlock-code redemption path; Plus is granted only after server-side Paystack verification.
+Free accounts receive 10 new generation requests per Nigeria calendar day; an optional trust-based X follow claim adds 5 requests for that day. `radius_consume_free_daily` atomically consumes the daily allowance; a request that fails before a completed answer is refunded by the server. Continuation rounds are not charged separately. Plus accounts use the separate 40-per-hour plan counter. Only service-role server code can call quota functions. There is no application unlock-code redemption path; Plus is granted only after server-side Paystack verification.

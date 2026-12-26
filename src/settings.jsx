@@ -3,6 +3,7 @@ import { RESPONSE_STYLES, SUBJECTS, accentColors, accentOrder, getPalette, hexTo
 import { BackIcon, CameraIcon, FlameIcon, XSocialIcon } from './icons.jsx'
 import { supabase } from './supabaseClient'
 import { MemoryCard } from './memory.jsx'
+import { XBonusCard } from './bonus.jsx'
 import { GoldStar } from './plan.jsx'
 import { TOOLS } from './constants.js'
 import {
@@ -442,6 +443,8 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       </SettingsCard>
 
       <MemoryCard c={c} session={session} planInfo={planInfo} onUpgrade={onUpgrade} />
+
+      <XBonusCard c={c} session={session} planInfo={planInfo} />
 
       {planInfo?.plan === 'plus' ? <UsageCard c={c} session={session} /> : (
         <SettingsCard c={c}>

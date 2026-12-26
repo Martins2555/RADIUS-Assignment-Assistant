@@ -808,7 +808,7 @@ export default async function handler(req, res) {
     else dailyRequestCharged = true
     if (allowed !== true) {
       await logRequest({ status: plan === 'plus' ? 'rate_limited' : 'daily_limit', error_status: 429 })
-      return res.status(429).json({ error: plan === 'plus' ? 'You have reached your 40-request hourly limit. Please try again later.' : 'You have used your 10 free requests for today. Upgrade to RADIUS Plus for more access.', code: plan === 'plus' ? 'HOURLY_LIMIT' : 'DAILY_LIMIT' })
+      return res.status(429).json({ error: plan === 'plus' ? 'You have reached your 40-request hourly limit. Please try again later.' : 'You have used your free requests for today. Upgrade to RADIUS Plus for more access.', code: plan === 'plus' ? 'HOURLY_LIMIT' : 'DAILY_LIMIT' })
     }
   }
 
