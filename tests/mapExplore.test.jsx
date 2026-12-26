@@ -21,7 +21,8 @@ test('map zoom buttons change the rendered viewport after entering Explore', asy
   await act(async () => {
     root.render(<DiagramBlock kind="diagram" source={'{"type":"country_map","country":"Nigeria"}'} c={c} print={false} />)
   })
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)) })
+  // Country outline data is a lazy chunk; allow slower CI runners to finish it.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1000)) })
   const explore = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Explore')
   expect(explore).toBeTruthy()
   await act(async () => { explore.click() })
