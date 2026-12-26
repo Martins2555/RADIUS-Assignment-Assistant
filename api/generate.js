@@ -645,6 +645,15 @@ async function webSearch(query) {
   }
 }
 
+async function serverRefund(fn, userId) {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!key || !userId) return
+  try {
+    const { error } = await createClient(process.env.VITE_SUPABASE_URL, key).rpc(fn, { p_user: userId })
+    if (error) console.error(`${fn} failed:`, error.message)
+  } catch (e) { /* best-effort */ }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -720,7 +729,11 @@ export default async function handler(req, res) {
     // failed login check never uses up the student's hourly requests.
     try {
       const rl = await rlPromise
-      if (rl && rl.status >= 200 && rl.status < 300) await supabaseAsUser.rpc('rl_refund')
+      // The database accepted this token just now, so its user id can be trusted.
+      if (!isContinuation && rl && !rl.error && rl.status >= 200 && rl.status < 300) {
+        const sub = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).sub
+        await serverRefund('rl_refund_for', sub)
+      }
     } catch (e) { /* best-effort */ }
     const busy = authError && (authError.status === 429 || authError.status >= 500)
     if (busy) return res.status(503).json({ error: 'The login service is busy right now. Please tap Retry in a few seconds.' })
@@ -795,13 +808,14 @@ export default async function handler(req, res) {
   // Access lock (free message limits + unlock codes). Set to true once a
   // message has been counted, so a failed reply can give it back.
   let accessCharged = false
+  // Refunds run with the server key only, so a student cannot call them from the browser.
   async function refundQuota() {
     if (accessCharged) {
       accessCharged = false
-      try { await supabaseAsUser.rpc('refund_message') } catch (e) { /* best-effort */ }
+      await serverRefund('refund_message_for', authedUser.id)
     }
     if (!usingRefundableLimit) return
-    try { await supabaseAsUser.rpc('rl_refund') } catch (e) { /* best-effort */ }
+    await serverRefund('rl_refund_for', authedUser.id)
   }
   if (rateLimitError) {
     console.error('Rate limit check errored (failing open):', rateLimitError.message)

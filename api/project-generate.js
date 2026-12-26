@@ -1,4 +1,5 @@
 import { createServerClient as createClient } from './_supabase.js'
+import { sideLimitOk } from './_sideLimit.js'
 
 // Project mode without uploads: the student gives a topic and RADIUS writes
 // study notes for it, stored as a normal "ready" file of the project. Every
@@ -90,6 +91,10 @@ export default async function handler(req, res) {
   if ((count || 0) >= MAX_GENERATED_PER_PROJECT) {
     return res.status(429).json({ error: 'This project already has several generated notes. Remove one first, or add your own files.' })
   }
+  if (!(await sideLimitOk(db, 'generate'))) {
+    return res.status(429).json({ error: 'You have generated a lot of notes this hour. Please wait a bit and try again.' })
+  }
+
 
   const prompt = notesPrompt(project.name, topic, focus)
   let result = null

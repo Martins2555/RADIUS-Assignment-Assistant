@@ -4,6 +4,7 @@
 // the student's hourly requests. If anything goes wrong it answers with an empty title and the
 // app simply keeps the quick name it already made on the device, so a chat is never left unnamed.
 import { createServerClient as createClient } from './_supabase.js'
+import { sideLimitOk } from './_sideLimit.js'
 import { getUserFromToken } from './_auth.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
@@ -112,6 +113,10 @@ export default async function handler(req, res) {
     if (text.length < 8) return res.status(200).json({ title: '' })
     const quick = quickTitle(text)
     if (quick) return res.status(200).json({ title: quick })
+    const db = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    })
+    if (!(await sideLimitOk(db, 'title'))) return res.status(200).json({ title: '' })
     const prompt = userPart(text, { tool: String(body.tool || ''), mode: String(body.mode || ''), subject: String(body.subject || '').slice(0, 60) })
     // Bound each attempt independently so a timeout from Gemini does not also
     // abort the Groq fallback. Keep the combined worst case within the function's

@@ -3,6 +3,7 @@
 // The app calls this beside the main reply, and only when a message looks like it is about the
 // student. It does not use up hourly requests. If anything fails, nothing is changed.
 import { createServerClient as createClient } from './_supabase.js'
+import { sideLimitOk } from './_sideLimit.js'
 import { getUserFromToken } from './_auth.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
@@ -94,6 +95,7 @@ export default async function handler(req, res) {
     })
     const { data: row, error } = await db.from('user_memory').select('notes, enabled').eq('user_id', user.id).maybeSingle()
     if (error || row?.enabled === false) return res.status(200).json({ saved: 0 })
+    if (!(await sideLimitOk(db, 'memory'))) return res.status(200).json({ saved: 0 })
     const notes = Array.isArray(row?.notes) ? row.notes.filter((n) => typeof n === 'string') : []
 
     const prompt = buildPrompt(notes, text)
