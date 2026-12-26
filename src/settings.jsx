@@ -11,6 +11,7 @@ import {
   buildUsageQuery, formatDurationMs, summarizeUsage,
 } from './usageStats.js'
 import { btnPrimary, styles } from './styles.js'
+import { writeStoredValue } from './safeStorage.js'
 import { urlBase64ToUint8Array } from './helpers.js'
 import { askConfirm, showNotice } from './dialogs.jsx'
 import { useModalDialog } from './a11y.js'
@@ -860,7 +861,7 @@ function NotificationsCard({ c, session }) {
       setSubscribed(true)
       setReplies(true)
       setReminders(true)
-      localStorage.setItem('radius-notify-replies', 'true')
+      writeStoredValue('radius-notify-replies', 'true')
     } catch (e) {
       setNote(e.message || 'Could not turn notifications on.')
     }
@@ -884,7 +885,7 @@ function NotificationsCard({ c, session }) {
   }
 
   const setPref = async (field, value) => {
-    if (field === 'notify_replies') { setReplies(value); localStorage.setItem('radius-notify-replies', String(value)) }
+    if (field === 'notify_replies') { setReplies(value); writeStoredValue('radius-notify-replies', value) }
     else setReminders(value)
     try {
       const reg = await navigator.serviceWorker.ready

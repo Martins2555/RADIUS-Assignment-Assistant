@@ -20,6 +20,7 @@ import { ChatScreen } from './chatScreen.jsx'
 import { hasSeenTour, markTourSeen, shouldAutoShowTour } from './onboarding.js'
 import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_MESSAGE_TEXT_LIMIT, readPptxTextMarkers, renderPptxContext } from './pptxText.js'
 import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
+import { readStoredValue, writeStoredValue, removeStoredValue } from './safeStorage.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -29,7 +30,7 @@ const SPLASH_MS = 2600
 
 function Dashboard({ session, splashDone = true }) {
   const [view, setView] = useState('main')
-  const [themePreference, setThemePreference] = useState(() => localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-theme`) || localStorage.getItem('radius-theme') || 'dark')
+  const [themePreference, setThemePreference] = useState(() => readStoredValue(`radius-user-${session?.user?.id || 'guest'}-theme`) || readStoredValue('radius-theme') || 'dark')
   // Tracks the OS-level color scheme live, so switching device theme while
   // the app is open (or already having it set) updates RADIUS immediately
   // when the "System" preference is selected below.
@@ -47,7 +48,7 @@ function Dashboard({ session, splashDone = true }) {
   // `theme` — always a concrete 'dark' or 'light', never 'system'. Only this
   // component needs to know about the third "match device" option.
   const theme = themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference
-  const [accentColor, setAccentColor] = useState(() => localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-accent`) || localStorage.getItem('radius-accent') || 'green')
+  const [accentColor, setAccentColor] = useState(() => readStoredValue(`radius-user-${session?.user?.id || 'guest'}-accent`) || readStoredValue('radius-accent') || 'green')
   const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
   const [planLoaded, setPlanLoaded] = useState(false)
   const [userBackground, setUserBackground] = useState('')
@@ -118,7 +119,7 @@ function Dashboard({ session, splashDone = true }) {
   const [showNicknamePrompt, setShowNicknamePrompt] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const tourAutoTriggeredRef = useRef(false)
-  const [enterToSend, setEnterToSend] = useState(() => { const cached = localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-enter-to-send`); return cached === null ? localStorage.getItem('radius-enter-to-send') === 'true' : cached === 'true' })
+  const [enterToSend, setEnterToSend] = useState(() => { const cached = readStoredValue(`radius-user-${session?.user?.id || 'guest'}-enter-to-send`); return cached === null ? readStoredValue('radius-enter-to-send') === 'true' : cached === 'true' })
   const [streaming, setStreaming] = useState(false)
   const [retryPayload, setRetryPayload] = useState(null)
   const [listening, setListening] = useState(false)
@@ -148,7 +149,7 @@ function Dashboard({ session, splashDone = true }) {
   const openByIdRef = useRef(null)
 
   const c = getPalette(theme, accentColor)
-  const displayName = profile?.nickname || session.user.user_metadata?.full_name || session.user.email.split('@')[0]
+  const displayName = profile?.nickname || session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || session?.user?.phone || 'Student'
   activeConvRef.current = activeConversationId
   activeProjectRef.current = activeProject
   conversationsRef.current = conversations
@@ -270,15 +271,15 @@ function Dashboard({ session, splashDone = true }) {
   }, [])
 
   useEffect(() => {
-    try { localStorage.setItem(`radius-user-${session?.user?.id || 'guest'}-theme`, themePreference) } catch (e) { /* optional device cache */ }
+    writeStoredValue(`radius-user-${session?.user?.id || 'guest'}-theme`, themePreference)
   }, [themePreference, session?.user?.id])
 
   useEffect(() => {
-    try { localStorage.setItem(`radius-user-${session?.user?.id || 'guest'}-enter-to-send`, String(enterToSend)) } catch (e) { /* optional device cache */ }
+    writeStoredValue(`radius-user-${session?.user?.id || 'guest'}-enter-to-send`, enterToSend)
   }, [enterToSend, session?.user?.id])
 
   useEffect(() => {
-    try { localStorage.setItem(`radius-user-${session?.user?.id || 'guest'}-accent`, accentColor) } catch (e) { /* optional device cache */ }
+    writeStoredValue(`radius-user-${session?.user?.id || 'guest'}-accent`, accentColor)
   }, [accentColor, session?.user?.id])
 
   useEffect(() => {
@@ -728,7 +729,7 @@ function Dashboard({ session, splashDone = true }) {
     if (convProject) {
       setTool('project')
       setActiveProject(convProject)
-      localStorage.setItem('radius-active-project', convProject.id)
+      writeStoredValue('radius-active-project', convProject.id)
     } else {
       setTool('chat')
     }
@@ -1319,7 +1320,7 @@ function Dashboard({ session, splashDone = true }) {
     try {
       if (document.visibilityState === 'visible') return
       if (!('Notification' in window) || Notification.permission !== 'granted') return
-      if (localStorage.getItem('radius-notify-replies') === 'false') return
+      if (readStoredValue('radius-notify-replies') === 'false') return
       const reg = await navigator.serviceWorker?.ready
       if (!reg) return
       await reg.showNotification('Your answer is ready', {
@@ -1704,7 +1705,7 @@ function Dashboard({ session, splashDone = true }) {
       const { data, error: projError } = await supabase.from('projects').select('id, name, created_at').order('created_at', { ascending: false })
       if (projError) return
       setProjects(data || [])
-      const savedId = localStorage.getItem('radius-active-project')
+      const savedId = readStoredValue('radius-active-project')
       if (savedId) {
         const found = (data || []).find((p) => p.id === savedId)
         if (found) setActiveProject((prev) => prev || found)
@@ -1736,8 +1737,8 @@ function Dashboard({ session, splashDone = true }) {
   function handleSelectProject(p) {
     setProjectError('')
     setActiveProject(p)
-    if (p) localStorage.setItem('radius-active-project', p.id)
-    else localStorage.removeItem('radius-active-project')
+    if (p) writeStoredValue('radius-active-project', p.id)
+    else removeStoredValue('radius-active-project')
     // A different project means a fresh chat.
     if (p && activeConversationId) {
       setActiveConversationId(null)
