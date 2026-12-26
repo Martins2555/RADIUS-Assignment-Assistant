@@ -3,7 +3,7 @@ import { getPalette } from './theme.js'
 import { useModalDialog } from './a11y.js'
 import { styles } from './styles.js'
 import {
-  buildTourSteps, canGoBack, canGoNext, clampTourStep, markTourSeen,
+  buildTourSteps, canGoBack, canGoNext, clampTourStep, markTourSeen, placeTourCard,
 } from './onboarding.js'
 
 // Accessible 15-section guided tour. Focus is trapped inside the dialog,
@@ -13,6 +13,7 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
   const c = getPalette(theme, accentColor)
   const steps = useMemo(() => buildTourSteps(), [])
   const [stepIndex, setStepIndex] = useState(0)
+  const [cardPosition, setCardPosition] = useState({ left: 12, top: 12 })
   const currentStep = steps.length ? steps[clampTourStep(stepIndex, steps.length)] : null
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -36,9 +37,30 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
     if (!open || !currentStep?.target || typeof document === 'undefined') return undefined
     const target = document.querySelector(`[data-tour="${currentStep.target}"]`)
     if (!target) return undefined
-    try { target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center', inline: 'center' }) } catch (e) { /* optional spotlight */ }
+    // Keep the target in view, leave the page crisp, and anchor the compact guide
+    // beside (or above/below) the target instead of covering it in the center.
+    try { target.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'center' }) } catch (e) { /* optional spotlight */ }
     target.classList.add('radius-tour-highlight')
-    return () => target.classList.remove('radius-tour-highlight')
+    let frame = 0
+    const updatePosition = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const targetRect = target.getBoundingClientRect()
+        const cardRect = dialogRef.current?.getBoundingClientRect()
+        if (!cardRect) return
+        const position = placeTourCard(targetRect, cardRect.width || 340, cardRect.height || 360, window.innerWidth, window.innerHeight)
+        setCardPosition({ left: position.x, top: position.y })
+      })
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+      target.classList.remove('radius-tour-highlight')
+    }
   }, [open, currentStep?.target, reduceMotion])
 
   const closeTour = () => {
@@ -58,14 +80,8 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 120,
-        backgroundColor: 'rgba(0,0,0,0.55)',
-        WebkitBackdropFilter: 'blur(8px)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '1rem',
+        zIndex: 1300,
+        pointerEvents: 'none',
       }}
     >
       <div
@@ -85,12 +101,15 @@ export function TourOverlay({ open, onClose, theme = 'dark', accentColor = 'gree
           }
         }}
         style={{
-          width: '100%',
-          maxWidth: '460px',
-          maxHeight: 'calc(100vh - 2rem)',
+          position: 'fixed',
+          left: `${cardPosition.left}px`,
+          top: `${cardPosition.top}px`,
+          width: 'min(340px, calc(100vw - 24px))',
+          maxHeight: 'min(72vh, 520px)',
           overflowY: 'auto',
           boxSizing: 'border-box',
-          borderRadius: '22px',
+          pointerEvents: 'auto',
+          borderRadius: '18px',
           border: `1px solid ${c.border}`,
           backgroundColor: c.surface,
           color: c.text,

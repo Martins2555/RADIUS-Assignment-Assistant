@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { TOOLS, TOOL_INFO } from '../src/constants.js'
 import {
   TOUR_STORAGE_KEY, TOUR_FALLBACK_INFO, buildTourSteps, clampTourStep,
-  canGoBack, canGoNext, hasSeenTour, markTourSeen, shouldAutoShowTour,
+  canGoBack, canGoNext, hasSeenTour, markTourSeen, shouldAutoShowTour, placeTourCard,
 } from '../src/onboarding.js'
 
 function fakeStorage(initial = {}) {
@@ -29,6 +29,18 @@ test('buildTourSteps contains 15 guided sections: core UI, five free modes, then
     assert.ok(steps.slice(11).some((step) => `${step.title} ${step.summary} ${step.steps.join(' ')}`.toLowerCase().includes(label.toLowerCase())))
   }
   assert.ok(TOUR_FALLBACK_INFO.chat && TOUR_FALLBACK_INFO.project)
+})
+
+test('tour card positions beside the spotlight without covering it when space allows', () => {
+  const desktop = placeTourCard({ left: 100, right: 150, top: 150, bottom: 190, width: 50, height: 40 }, 300, 200, 1000, 700)
+  const desktopOverlapW = Math.max(0, Math.min(desktop.x + 300, 150) - Math.max(desktop.x, 100))
+  const desktopOverlapH = Math.max(0, Math.min(desktop.y + 200, 190) - Math.max(desktop.y, 150))
+  assert.equal(desktopOverlapW * desktopOverlapH, 0)
+  const mobile = placeTourCard({ left: 130, right: 190, top: 500, bottom: 550, width: 60, height: 50 }, 296, 260, 320, 640)
+  const overlapW = Math.max(0, Math.min(mobile.x + 296, 190) - Math.max(mobile.x, 130))
+  const overlapH = Math.max(0, Math.min(mobile.y + 260, 550) - Math.max(mobile.y, 500))
+  assert.equal(overlapW * overlapH, 0)
+  assert.ok(mobile.x >= 12 && mobile.y >= 12)
 })
 
 test('step navigation helpers clamp safely and never go out of bounds', () => {
