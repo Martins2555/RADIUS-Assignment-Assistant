@@ -1709,6 +1709,9 @@ Today's date is ${todayText}. ${styleLine}`
       text = text.slice(tagMatch[0].length)
     }
 
+    // Remove malformed leading classifier tags too; the model has occasionally
+    // emitted `[TYPE:ASSIGNTo` without a closing bracket.
+    text = text.replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]?\s*/i, '')
     text = text.replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '')
 
     // Whatever shape the model used for a drawing, send it as one clean block.
