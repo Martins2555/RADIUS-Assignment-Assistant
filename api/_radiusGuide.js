@@ -68,7 +68,7 @@ SETTINGS
 - Delete account: removes your account and data.
 
 ACCOUNT, LIMITS AND UNLOCK CODES
-- Sign up or log in with email and password, or with Google. Forgot password is on the login screen.
+- Sign up or log in with email and password, or with Google. Forgot password is on the login screen. Email sign-in may show a quick security check; if it does not load, check the connection and reload.
 - Without an unlock code, free use is limited (a free start, then a small number of messages per day). Tap REQUEST FOR CODE to message the developer on X or WhatsApp and get an unlock code, then enter the code to keep chatting freely. Each code works once, for one account.
 - There is also an hourly request limit, shown by the counter.
 
