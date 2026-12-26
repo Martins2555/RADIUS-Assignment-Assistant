@@ -10,12 +10,18 @@ const CHECKOUT_NAIRA = CHECKOUT_KOBO / 100
 const PLAN_DAYS = 30
 const PAYSTACK_API = 'https://api.paystack.co'
 
-export function paystackCallbackBaseUrl(env = process.env) {
+// Production addresses a checkout may return to. The user's sign-in is stored
+// per address, so they must come back to the one they paid from.
+const APP_HOSTS = ['radiusassist.vercel.app', 'radius-assignment-assistant.vercel.app']
+
+export function paystackCallbackBaseUrl(env = process.env, requestHost = '') {
   // Preview checkout must return to the preview itself so the deployed preview
   // code can verify the transaction; never send it back to the live production app.
   if (env.VERCEL_ENV && env.VERCEL_ENV !== 'production' && env.VERCEL_URL) {
     return `https://${String(env.VERCEL_URL).replace(/^https?:\/\//, '').replace(/\/+$/, '')}`
   }
+  const host = String(requestHost || '').toLowerCase()
+  if (APP_HOSTS.includes(host)) return `https://${host}`
   return String(env.PUBLIC_APP_URL || 'https://radiusassist.vercel.app').replace(/\/+$/, '')
 }
 
@@ -27,9 +33,14 @@ function send(res, status, body) {
 async function readRawBody(req) {
   if (Buffer.isBuffer(req.rawBody)) return req.rawBody
   if (typeof req.rawBody === 'string') return Buffer.from(req.rawBody)
-  const chunks = []
-  for await (const chunk of req) chunks.push(Buffer.from(chunk))
-  return Buffer.concat(chunks)
+  // Listen for data/end events: Vercel's helpers have already consumed the
+  // stream and replay it only to these, so `for await` would read nothing.
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(Buffer.from(chunk)))
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
 }
 
 async function paystack(path, options = {}) {
@@ -52,15 +63,31 @@ async function getUser(req) {
   return error ? null : data?.user || null
 }
 
+// `amount` includes Paystack's fee when the customer is set to bear it, so the
+// price is checked against `requested_amount` (what this server asked for), and
+// the customer must have paid at least that much.
+export function chargeProblem(charge, expectedKobo = CHECKOUT_KOBO) {
+  if (!charge || charge.status !== 'success') return 'not_successful'
+  if (charge.currency !== 'NGN') return 'wrong_currency'
+  const paid = Number(charge.amount)
+  const requested = Number(charge.requested_amount ?? charge.amount)
+  if (requested !== expectedKobo || !(paid >= expectedKobo)) return 'wrong_amount'
+  return null
+}
+
 async function recordVerifiedCharge(charge, expectedUserId) {
-  if (!charge || charge.status !== 'success' || charge.currency !== 'NGN' || Number(charge.amount) !== CHECKOUT_KOBO) return { ok: false, reason: 'payment_mismatch' }
-  const metadataUser = charge.metadata?.user_id
-  if (!metadataUser || metadataUser !== expectedUserId || !charge.reference) return { ok: false, reason: 'payment_mismatch' }
+  const metadataUser = charge?.metadata?.user_id
+  const problem = chargeProblem(charge)
+    || (!metadataUser || metadataUser !== expectedUserId || !charge.reference ? 'wrong_account' : null)
+  if (problem) {
+    console.error('Paystack charge rejected:', problem, JSON.stringify({ reference: charge?.reference, status: charge?.status, amount: charge?.amount, requested: charge?.requested_amount, expected: CHECKOUT_KOBO }))
+    return { ok: false, reason: problem }
+  }
   const admin = createServerClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   const { data, error } = await admin.rpc('radius_grant_plus_payment', {
     p_reference: String(charge.reference),
     p_user_id: metadataUser,
-    p_amount_kobo: Number(charge.amount),
+    p_amount_kobo: CHECKOUT_KOBO,
     p_currency: 'NGN',
     p_paid_at: charge.paid_at || charge.paidAt || new Date().toISOString(),
     p_days: PLAN_DAYS,
@@ -112,7 +139,7 @@ export default async function handler(req, res) {
   if (body.action === 'initialize') {
     try {
       const reference = `radius_${randomBytes(18).toString('hex')}`
-      const baseUrl = paystackCallbackBaseUrl()
+      const baseUrl = paystackCallbackBaseUrl(process.env, req.headers.host)
       const checkout = await paystack('/transaction/initialize', {
         method: 'POST',
         body: JSON.stringify({
