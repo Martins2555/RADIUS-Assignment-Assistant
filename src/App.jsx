@@ -29,7 +29,7 @@ const SPLASH_MS = 2600
 
 function Dashboard({ session, splashDone = true }) {
   const [view, setView] = useState('main')
-  const [themePreference, setThemePreference] = useState(() => localStorage.getItem('radius-theme') || 'dark')
+  const [themePreference, setThemePreference] = useState(() => localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-theme`) || localStorage.getItem('radius-theme') || 'dark')
   // Tracks the OS-level color scheme live, so switching device theme while
   // the app is open (or already having it set) updates RADIUS immediately
   // when the "System" preference is selected below.
@@ -47,14 +47,18 @@ function Dashboard({ session, splashDone = true }) {
   // `theme` — always a concrete 'dark' or 'light', never 'system'. Only this
   // component needs to know about the third "match device" option.
   const theme = themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference
-  const [accentColor, setAccentColor] = useState(() => localStorage.getItem('radius-accent') || 'green')
+  const [accentColor, setAccentColor] = useState(() => localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-accent`) || localStorage.getItem('radius-accent') || 'green')
   const [planInfo, setPlanInfo] = useState({ plan: 'free', expires_at: null, used_this_hour: 0 })
+  const [planLoaded, setPlanLoaded] = useState(false)
   const [userBackground, setUserBackground] = useState('')
   useEffect(() => {
     const image = planInfo?.plan === 'plus' && session?.user?.id ? getLocalBackground(session.user.id) : ''
     setUserBackground(image)
-    if (planInfo?.plan !== 'plus' && !['green', 'blue'].includes(accentColor)) setAccentColor('green')
-  }, [session?.user?.id, planInfo?.plan])
+    if (planLoaded && profileLoaded && planInfo?.plan !== 'plus' && !['green', 'blue'].includes(accentColor)) {
+      setAccentColor('green')
+      handleSavePreference('accent_color', 'green')
+    }
+  }, [session?.user?.id, planInfo?.plan, planLoaded, profileLoaded, accentColor])
   async function handleBackgroundFile(file) {
     try {
       const image = await saveLocalBackground(session.user.id, file)
@@ -114,7 +118,7 @@ function Dashboard({ session, splashDone = true }) {
   const [showNicknamePrompt, setShowNicknamePrompt] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const tourAutoTriggeredRef = useRef(false)
-  const [enterToSend, setEnterToSend] = useState(() => localStorage.getItem('radius-enter-to-send') === 'true')
+  const [enterToSend, setEnterToSend] = useState(() => { const cached = localStorage.getItem(`radius-user-${session?.user?.id || 'guest'}-enter-to-send`); return cached === null ? localStorage.getItem('radius-enter-to-send') === 'true' : cached === 'true' })
   const [streaming, setStreaming] = useState(false)
   const [retryPayload, setRetryPayload] = useState(null)
   const [listening, setListening] = useState(false)
@@ -266,16 +270,16 @@ function Dashboard({ session, splashDone = true }) {
   }, [])
 
   useEffect(() => {
-    localStorage.setItem('radius-theme', themePreference)
-  }, [themePreference])
+    try { localStorage.setItem(`radius-user-${session?.user?.id || 'guest'}-theme`, themePreference) } catch (e) { /* optional device cache */ }
+  }, [themePreference, session?.user?.id])
 
   useEffect(() => {
-    localStorage.setItem('radius-enter-to-send', String(enterToSend))
-  }, [enterToSend])
+    try { localStorage.setItem(`radius-user-${session?.user?.id || 'guest'}-enter-to-send`, String(enterToSend)) } catch (e) { /* optional device cache */ }
+  }, [enterToSend, session?.user?.id])
 
   useEffect(() => {
-    localStorage.setItem('radius-accent', accentColor)
-  }, [accentColor])
+    try { localStorage.setItem(`radius-user-${session?.user?.id || 'guest'}-accent`, accentColor) } catch (e) { /* optional device cache */ }
+  }, [accentColor, session?.user?.id])
 
   useEffect(() => {
     // One scroll per screen frame, however many chunks arrived
@@ -445,6 +449,7 @@ function Dashboard({ session, splashDone = true }) {
       if (response.ok && data.plan) {
         setPlanInfo(data)
         setUsedThisHour(data.used_this_hour ?? 0)
+        setPlanLoaded(true)
       }
     } catch (e) { /* keep last known plan */ }
   }
@@ -578,7 +583,21 @@ function Dashboard({ session, splashDone = true }) {
         .eq('user_id', session.user.id)
         .maybeSingle()
       if (!error) {
-        setProfile(data || { nickname: null, avatar_url: null, streak_count: 0, response_style: 'balanced', preferred_subject: 'auto', always_diagrams: true })
+        let loadedProfile = data || { nickname: null, avatar_url: null, streak_count: 0, response_style: 'balanced', preferred_subject: 'auto', always_diagrams: true }
+        const prefs = await supabase.from('profiles').select('theme_preference, accent_color, enter_to_send').eq('user_id', session.user.id).maybeSingle()
+        if (!prefs.error) {
+          const themePref = ['dark', 'light', 'system'].includes(prefs.data?.theme_preference) ? prefs.data.theme_preference : themePreference
+          const accentPref = prefs.data?.accent_color || accentColor
+          const enterPref = typeof prefs.data?.enter_to_send === 'boolean' ? prefs.data.enter_to_send : enterToSend
+          loadedProfile = { ...loadedProfile, theme_preference: themePref, accent_color: accentPref, enter_to_send: enterPref }
+          setThemePreference(themePref)
+          setAccentColor(accentPref)
+          setEnterToSend(enterPref)
+          if (!prefs.data || prefs.data.theme_preference == null || prefs.data.accent_color == null || prefs.data.enter_to_send == null) {
+            await supabase.from('profiles').upsert({ user_id: session.user.id, theme_preference: themePref, accent_color: accentPref, enter_to_send: enterPref })
+          }
+        }
+        setProfile(loadedProfile)
         if (!data?.nickname) setShowNicknamePrompt(true)
         if (data?.preferred_subject && data.preferred_subject !== 'auto') {
           setSubject((prev) => prev || data.preferred_subject)
@@ -603,6 +622,9 @@ function Dashboard({ session, splashDone = true }) {
 
   async function handleSavePreference(field, value) {
     setProfile((prev) => ({ ...(prev || {}), [field]: value }))
+    if (field === 'theme_preference') setThemePreference(value)
+    if (field === 'accent_color') setAccentColor(value)
+    if (field === 'enter_to_send') setEnterToSend(value)
     try {
       await supabase.from('profiles').upsert({ user_id: session.user.id, [field]: value })
     } catch (e) {
@@ -1883,16 +1905,16 @@ function Dashboard({ session, splashDone = true }) {
         session={session}
         theme={theme}
         themePreference={themePreference}
-        setThemePreference={setThemePreference}
+        setThemePreference={(value) => handleSavePreference('theme_preference', value)}
         accentColor={accentColor}
-        setAccentColor={setAccentColor}
+        setAccentColor={(value) => handleSavePreference('accent_color', value)}
         profile={profile}
         onSaveNickname={handleSaveNickname}
         onSavePreference={handleSavePreference}
         onAvatarChange={handleAvatarChange}
         avatarInputRef={avatarInputRef}
         enterToSend={enterToSend}
-        setEnterToSend={setEnterToSend}
+        setEnterToSend={(value) => handleSavePreference('enter_to_send', value)}
         onDeleteAccount={handleDeleteAccount}
         onBack={() => setView('main')}
         onReplayTour={handleReplayTour}
