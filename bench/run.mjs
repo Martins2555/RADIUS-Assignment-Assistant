@@ -14,21 +14,23 @@ const all = JSON.parse(fs.readFileSync(new URL('./questions.json', import.meta.u
 const limit = Number(process.env.BENCH_LIMIT) || all.length
 // A limited run takes questions evenly from every topic.
 const questions = [...all].sort((a, b) => a.id.split('-').at(-1) - b.id.split('-').at(-1)).slice(0, limit)
-const model = process.env.BENCH_MODEL || academicModels(process.env)[0]
+// Like the app: hard questions use the strong model, the rest the fast one.
+const modelFor = (q) => process.env.BENCH_MODEL || (isHardAcademic({ text: q.question }) ? academicModels(process.env)[0] : 'gemini-3.5-flash-lite')
+const model = process.env.BENCH_MODEL || 'same choice as the app'
 const delay = Number(process.env.BENCH_DELAY_MS ?? 6000)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function ask(q) {
   const keys = Object.keys(q.answers).map((k) => `${k}=<number>`).join('; ')
-  const hard = isHardAcademic({ text: q.question, mode: 'calculative' })
+  const hard = isHardAcademic({ text: q.question })
   const body = JSON.stringify({
     system_instruction: { parts: [{ text: `Solve the student's question correctly, showing brief working. Finish with one final line exactly like this, plain numbers only, no units, at least 4 significant figures: ANSWER: ${keys}\n${verifiedFacts(q.question)}` }] },
     contents: [{ role: 'user', parts: [{ text: q.question }] }],
-    generationConfig: { maxOutputTokens: 16384, thinkingConfig: { thinkingLevel: academicThinking(hard, process.env) } },
+    generationConfig: { maxOutputTokens: 16384, thinkingConfig: { thinkingLevel: hard ? academicThinking(process.env) : 'low' } },
   })
   for (let tries = 0; tries < 4; tries++) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(120000) })
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelFor(q)}:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(120000) })
       const data = await res.json().catch(() => null)
       if (res.ok) return { text: (data?.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('') }
       if (res.status !== 429 && res.status < 500) return { error: `${res.status} ${data?.error?.message || ''}`.slice(0, 200) }
