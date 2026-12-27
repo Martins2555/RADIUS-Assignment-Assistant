@@ -9,6 +9,7 @@ vi.mock('../api/_supabase.js', () => ({
   }),
 }))
 for (const k of ['GEMINI_API_KEY', 'GROQ_API_KEY', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY']) process.env[k] = 'k'
+process.env.SECOND_CHECK = 'on'
 process.env.VITE_SUPABASE_URL = 'http://x'
 const { default: handler } = await import('../api/generate.js')
 
