@@ -4,6 +4,8 @@ import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract
 import { parseLoose } from '../src/jsonLoose.js'
 import { splitReplyTag } from '../src/replyTag.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
+import { isAcademic, isHardAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
+import { SOLVE_RULES, secondCheck, needsSecondCheck, startBlindSolve } from './_secondCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
 import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
@@ -109,6 +111,7 @@ DIAGRAM block (language "diagram"), pick the "type" that fits:
 16. Engine cycle on a P-V diagram: {\"type\":\"pv\",\"cycle\":\"otto\",\"r\":8}: cycle is otto, diesel, brayton or carnot. Optional: \"r\" (compression ratio, or pressure ratio for brayton), \"rc\" (cut-off ratio for diesel), \"gamma\" (default 1.4), \"th\" and \"tl\" in kelvin (carnot). The drawing is schematic and prints the efficiency formula, and the efficiency for the numbers you give.
 17. Fatigue S-N curve: {\"type\":\"sn\",\"material\":\"steel\"} or \"aluminium\" (no endurance limit). Optional numbers \"su\", \"se\" (steel), \"sf\" (aluminium) and \"unit\".
 18. Pulley systems: {\"type\":\"pulley\",\"kind\":\"atwood\",\"m1\":2,\"m2\":5} draws two masses over a fixed pulley. Other kinds: \"table\" (mass m1 on a table pulled by a hanging mass m2; optional "mu" for friction), \"incline\" (m1 on a slope of "angle" degrees joined over a pulley to a hanging m2; optional "mu") and \"tackle\" (block and tackle: "n" supporting strands, optional "load", "effort" and "efficiency" as a percent). Masses are in kg, "g" defaults to 9.8. It works out the acceleration, the tension and the friction itself, draws the arrows and prints the answers, so make the working agree with it. Leave out any number the student did not give; never invent masses. Use it for every pulley, Atwood machine or block and tackle question.\n19. Anything else (only if none of the types above can show it): a block with the language "svg" containing one complete <svg> element, written like this: start with <svg viewBox="0 0 380 H"> where H is at most 420; use only svg, g, path, line, polyline, polygon, rect, circle, ellipse, text, tspan, defs and marker; no scripts, images, styles or classes. For every colour use only the words "TEXT" (lines and text), "MUTED" (secondary or hidden lines) and "ACCENT" (the highlighted part), or "none", for example stroke="TEXT" fill="none" or fill="ACCENT". Put arrowhead markers in <defs> with fill="TEXT". Text must be at least 11 px (font-size="12") and every label must stay inside the viewBox, clear of lines and of other labels. Keep it simple and exact, and double-check coordinates. Use this "svg" block only when none of the types above fits (try "sketch" first).
+20. Structure (trusses, frames, linkages, force systems, any layout with real coordinates): {"type":"structure","title":"Truss","points":{"A":[0,0],"B":[2,4],"C":[4,0]},"members":[["A","B"],["B","C"],["A","C"]],"supports":[["A","pin"],["C","roller"]],"loads":[["B",0,-30,"30 kN"]],"unit":"kN","lengthUnit":"m","solve":true}. Points are real coordinates with y upward. A load is [joint, horizontal force, vertical force, label], downward is negative. With "solve":true (pin-jointed determinate trusses only) it calculates every member force and reaction itself and prints them, so your working must agree. Leave "solve" out for anything else; a member may then carry a third item as its label. Always use it for trusses.
 
 ${GRAPH_SPEC_HELP}`
 
@@ -141,6 +144,7 @@ function diagramRulesFor(question) {
   if (/\b(miller|crystal|lattice|unit cell)\b/i.test(q)) add([1])
   if (/\b(free.?body|fbd|force diagram|forces on|inclined plane)\b/i.test(q)) add([2])
   if (/\b(beam|cantilever|truss|shear force|bending moment|support reaction|udl)\b/i.test(q)) add([3, 11])
+  if (/\b(truss|frame|linkage|joints?|members?|coordinates?)\b/i.test(q)) add([20])
   if (/\b(stress.?strain|yield point|ultimate tensile|elastic limit)\b/i.test(q)) add([14])
   if (/\b(mohr|principal stress|maximum shear)\b/i.test(q)) add([15])
   if (/\b(otto|diesel|carnot|brayton|p.?v cycle)\b/i.test(q)) add([16])
@@ -151,7 +155,7 @@ function diagramRulesFor(question) {
   if (/\b(computer architecture|computer network|network topology|cpu|microprocessor|microcontroller|concept map|mind map|entity relationship|database schema)\b/i.test(q)) add([11])
   // If the question requested a drawing but no specific recipe matched, use
   // the generic sketch and safe-SVG fallback—not the entire catalogue.
-  if (!groups.length) add([9, 19])
+  if (!groups.length) add([9, 19, 20])
   const unique = [...new Set(groups)]
   return `${DIAGRAM_COMMON}\n\n${DIAGRAM_CATALOG_HEAD}\n${unique.join('\n')}`
 }
@@ -825,7 +829,10 @@ export default async function handler(req, res) {
   const imageList = Array.isArray(images) ? images.slice(0, MAX_FILES_PER_MESSAGE) : []
   // Questions about RADIUS itself get the full app guide, never the short prompt.
   const selfMsg = tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isSelfConversation(rawAssignmentText, history)
-  const lightMsg = !selfMsg && tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isLightMessage(rawAssignmentText)
+  // Real study work goes to the stronger models with more thinking time. A continuation is judged by the question it continues.
+  const askedText = rawAssignmentText || [...(Array.isArray(history) ? history : [])].reverse().find((h) => h && h.role === 'user' && typeof h.content === 'string')?.content || ''
+  const academic = isAcademic({ text: askedText, tool, mode, hasFiles: imageList.length > 0, action, selfMsg })
+  const lightMsg = !academic && !selfMsg && tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isLightMessage(rawAssignmentText)
 
   if (!assignmentText && imageList.length === 0 && !action) {
     return res.status(400).json({ error: 'Assignment text or at least one file is required' })
@@ -1009,7 +1016,8 @@ Uploads: chat supports photos, PDFs and PowerPoint .pptx files (slide text is ex
 Write any maths with $...$ and $$...$$. Never use the long dash character. Never draw with text characters.
 ${nicknameLine}
 Today's date is ${todayText}. ${styleLine}`
-  const systemInstruction = lightMsg ? leanSystemInstruction : fullSystemInstruction
+  const solving = academic && (mode === 'calculative' || effTool === 'verify') && effTool !== 'graph'
+  const systemInstruction = lightMsg ? leanSystemInstruction : solving ? `${fullSystemInstruction}\n\n${SOLVE_RULES}` : fullSystemInstruction
 
   const contents = []
 
@@ -1150,7 +1158,8 @@ Today's date is ${todayText}. ${styleLine}`
   // The bigger limit is only a ceiling: short answers still stop as soon as they are finished, so
   // nothing gets slower for normal questions.
   const bigJob = String(assignmentText || '').length > 2500 || imageList.length >= 3 || (hasFiles && mode === 'calculative')
-  const OUT_TOKENS = lightMsg ? 1200 : bigJob || effTool === 'code' ? 16384 : 8192
+  // Thinking counts towards this limit, so study work needs the bigger one.
+  const OUT_TOKENS = lightMsg ? 1200 : academic || bigJob || effTool === 'code' ? 16384 : 8192
   // Long, complicated maths or science gets more thinking time so the answer is worked out properly.
   // Everything else keeps the quick 'low' setting. Set THINK_HARD=low in Vercel to turn this off.
   const hardThink =
@@ -1159,6 +1168,8 @@ Today's date is ${todayText}. ${styleLine}`
     // Code and answer-checking replies always get the longer thinking time, because a wrong line of code
     // or a missed error is worse than a slightly slower reply.
     (effTool === 'code' || effTool === 'verify' || ((effTool === 'graph' || mode === 'calculative') && (bigJob || String(assignmentText || '').length > 450)))
+  const academicHard = academic && isHardAcademic({ text: askedText, tool: effTool, mode, hasFiles: imageList.length > 0, bigJob })
+  const strongLevel = academic ? academicThinking(academicHard, process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
   const thinkFallback = new Set() // models that refused the higher setting
   const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
@@ -1170,9 +1181,11 @@ Today's date is ${todayText}. ${styleLine}`
       thinkingConfig: { thinkingLevel: level },
       maxOutputTokens: OUT_TOKENS,
     },
+    // Calculations are run as real code. The plain "low" body has no tools, so a model that refuses them still answers.
+    ...(solving && level !== 'low' ? { tools: [{ code_execution: {} }] } : {}),
   })
   const geminiBodyGemini3 = buildGemini3Body('low')
-  const geminiBodyHard = hardThink ? buildGemini3Body(process.env.THINK_HARD || 'medium') : null
+  const geminiBodyHard = strongLevel ? buildGemini3Body(strongLevel) : null
   // Gemini 2.5 does not accept thinkingLevel, so it gets the same request without it.
   const geminiBodyOlder = (() => {
     const o = JSON.parse(geminiBodyGemini3)
@@ -1180,7 +1193,7 @@ Today's date is ${todayText}. ${styleLine}`
     return JSON.stringify(o)
   })()
   const geminiBodyFor = (model) => {
-    const base = model.startsWith('gemini-3') ? (geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
+    const base = takesThinkingLevel(model) ? (geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
     if (!carry) return base
     const o = JSON.parse(base)
     o.contents = [...o.contents, { role: 'model', parts: [{ text: carry }] }, { role: 'user', parts: [{ text: CONTINUE_NOTE }] }]
@@ -1206,7 +1219,7 @@ Today's date is ${todayText}. ${styleLine}`
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: geminiBodyFor(model),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(academic ? Math.max(5000, Math.min(45000, DEADLINE - Date.now() - 1500)) : 25000),
       }
     )
     const data = await response.json().catch(() => null)
@@ -1262,7 +1275,7 @@ Today's date is ${todayText}. ${styleLine}`
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
   const extraBody = (provider) => {
     if (provider.name !== 'groq') return {}
-    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: 'low' }
+    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: academic ? 'medium' : 'low' }
     // Qwen on Groq: think a little but never return the thinking text (it would show up as <think> in the reply).
     if (/qwen/.test(provider.model)) return { reasoning_effort: 'low', reasoning_format: 'hidden' }
     return {}
@@ -1352,9 +1365,12 @@ Today's date is ${todayText}. ${styleLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    const firstWait = Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
+    // Study work may think for longer before its first word, but still hands over in time.
+    const firstWait = academic
+      ? Math.min(academicFirstWait(model === geminiPrimary, academicHard), Math.max(2500, DEADLINE - 16000 - Date.now()))
+      : Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
-    const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
+    const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), academic ? Math.max(IDLE_MS, 25000) : IDLE_MS) }
     try {
       return await tryGeminiStreamInner(model, ac, touch)
     } finally {
@@ -1397,6 +1413,8 @@ Today's date is ${todayText}. ${styleLine}`
       if (um) usage = um
       if (um && um.cachedContentTokenCount != null) console.log(`Prompt cache: ${um.cachedContentTokenCount} of ${um.promptTokenCount} tokens re-used`)
       const parts = json?.candidates?.[0]?.content?.parts || []
+      // Running code is progress too, even though no words arrive while it runs.
+      if (parts.some((p) => p.executableCode || p.codeExecutionResult)) touch()
       const piece = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('')
       if (piece) {
         touch()
@@ -1519,7 +1537,7 @@ Today's date is ${todayText}. ${styleLine}`
   const fastLane =
     process.env.FAST_LANE !== 'false' &&
     process.env.GROQ_API_KEY &&
-    tool === 'chat' && !action && (mode !== 'calculative' || lightMsg) &&
+    !academic && tool === 'chat' && !action && (mode !== 'calculative' || lightMsg) &&
     !hasFiles
   // Instant answer for plain greetings and thanks: no AI call, no waiting.
   const instantText = lightMsg && !carry ? instantReply(rawAssignmentText, { firstTurn: isFirstTurn, nickname: safeNickname }) : null
@@ -1538,7 +1556,7 @@ Today's date is ${todayText}. ${styleLine}`
     attempts.push({ label: `groq:${groq.model}`, retryOnBusy: false, run: compatRun(groq) })
   }
   if (geminiKey) {
-    let order = lightMsg ? ['gemini-3.5-flash-lite', ...GEMINI_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')] : GEMINI_MODELS
+    let order = academic ? academicModels(process.env) : lightMsg ? ['gemini-3.5-flash-lite', ...GEMINI_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')] : GEMINI_MODELS
     if (shortPlain) order = [...order.filter((m) => !recentlySilent(m)), ...order.filter((m) => recentlySilent(m))]
     geminiPrimary = order[0]
     for (const model of order) {
@@ -1565,12 +1583,14 @@ Today's date is ${todayText}. ${styleLine}`
   // During a recent Gemini overload, start text-only requests with Groq and
   // the other text backups. Gemini remains last-resort, and attachments always
   // keep Gemini first because several backup models cannot read them.
-  const geminiCoolingAtStart = !hasFiles && isGeminiCooling()
+  // Study work never skips the strong models just because one of them was busy: each has its own quota.
+  const geminiCoolingAtStart = !academic && !hasFiles && isGeminiCooling()
   if (geminiCoolingAtStart) attempts.splice(0, attempts.length, ...orderTextAttempts(attempts, true))
   const firstGeminiAttempt = attempts.find((a) => a.label.startsWith('gemini:'))
   let geminiCooldownTriggered = false
   let geminiLastChanceQueued = false
   const queueGeminiLastChance = () => {
+    if (academic) return
     coolGemini()
     geminiCooldownTriggered = true
     if (firstGeminiAttempt && !geminiLastChanceQueued) {
@@ -1578,6 +1598,11 @@ Today's date is ${todayText}. ${styleLine}`
       geminiLastChanceQueued = true
     }
   }
+
+  // The second opinion starts now, so it runs alongside the answer instead of after it.
+  const blind = geminiKey && needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, env: process.env })
+    ? startBlindSolve({ key: geminiKey, models: academicModels(process.env).slice(1, 3), question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
+    : null
 
   try {
     let text = null
@@ -1638,7 +1663,7 @@ Today's date is ${todayText}. ${styleLine}`
         if (result.status === 429) sawRateLimit = true
         if (result.status === 503) sawOverload = true
         if (attempt.label.startsWith('gemini:') && !attempt.lastResort && geminiNeedsCooldown(result)) queueGeminiLastChance()
-        if (result.status === 400 && hardThink && attempt.label.startsWith('gemini:')) {
+        if (result.status === 400 && strongLevel && attempt.label.startsWith('gemini:')) {
           const m = attempt.label.slice('gemini:'.length)
           if (!thinkFallback.has(m)) { thinkFallback.add(m); if (i < maxTries - 1) continue }
         }
@@ -1793,6 +1818,12 @@ Today's date is ${todayText}. ${styleLine}`
           console.log(`Arithmetic check flagged ${slips.length} line(s): ${slips[0].line}`)
         }
       } catch (e) { console.error('Arithmetic check failed:', e?.message) }
+    }
+
+    if (blind && !wasPartial) {
+      const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
+      text += `\n\n${note}`
+      trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
     }
 
     // With DEBUG_ERRORS=true in Vercel, each reply ends with the provider that wrote it.
