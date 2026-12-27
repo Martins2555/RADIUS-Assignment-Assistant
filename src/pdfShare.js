@@ -192,7 +192,25 @@ export async function layoutPages(tree, { pictures = [], mathImage }) {
     } else if (n.type === 'list') {
       let number = n.start || 1
       for (const item of n.children) {
-        room(BODY * 2)
+        // Reserve room for the item's first paragraph (or drawing) BEFORE drawing
+        // the bullet, so the bullet is never stranded alone at the bottom of a page
+        // while its text starts on the next one. Empty items draw nothing at all.
+        let need = BODY * 2
+        let empty = false
+        const first = (item.children || [])[0]
+        if (first?.type === 'paragraph') {
+          const only = first.children?.length === 1 && first.children[0].type === 'text' && /^RADIUSDRAWING(\d+)END$/.exec(first.children[0].value.trim())
+          if (only) {
+            const pic = pictures[Number(only[1])]
+            if (pic) need = (await picture(pic, width - 40, (W - 2 * M) / 600)).h + 10
+          } else {
+            const lines = wrap(await tokens(first.children, {}, width - 40), width - 40)
+            if (!lines.length) empty = true
+            else need = heightOf(lines) + BODY + 14
+          }
+        } else if (!item.children?.length) empty = true
+        if (empty) { if (n.ordered) number++; continue }
+        room(Math.min(need, H - 2 * M))
         ctx.font = fontOf({})
         ctx.fillStyle = '#111827'
         ctx.fillText(n.ordered ? `${number++}.` : '\u2022', x + 4, y + BODY)

@@ -2444,6 +2444,35 @@ function structure(spec, p) {
   const unit = String(spec.unit || 'kN')
   let body = spec.title ? T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text }) : ''
   let labels = ''
+  // Member labels used to sit at every midpoint, so crossing members put theirs in
+  // exactly the same place. Now each label tries a few spots along its member and
+  // keeps the first clear one (away from joints and labels already placed).
+  const placed = []
+  const boxFor = (text, x, y) => {
+    const w = String(text).replace(/<[^>]*>/g, '').length * 6.8 + 8
+    return { x1: x - w / 2, y1: y - 11, x2: x + w / 2, y2: y + 3 }
+  }
+  const hitsPlaced = (b) => placed.some((p) => !(b.x2 + 2 < p.x1 || p.x2 + 2 < b.x1 || b.y2 + 2 < p.y1 || p.y2 + 2 < b.y1))
+  names.forEach((n) => { const [x, y] = P(n); placed.push(boxFor(n, x - 11, y - 6)) })
+  const labelAt = (text, A, B) => {
+    const dx = B[0] - A[0]
+    const dy = B[1] - A[1]
+    const len = Math.hypot(dx, dy) || 1
+    const nx = -dy / len
+    const ny = dx / len
+    let best = null
+    for (const f of [0.5, 0.36, 0.64, 0.24, 0.76, 0.16, 0.84]) {
+      for (const off of [0, -12, 12, -20, 20]) {
+        const x = clamp(A[0] + dx * f + nx * off, 26, W - 26)
+        const y = clamp(A[1] + dy * f + ny * off, 16, H - 12)
+        const b = boxFor(text, x, y)
+        const score = (hitsPlaced(b) ? 1000 : 0) + Math.abs(f - 0.5) * 40 + Math.abs(off)
+        if (!best || score < best.score) best = { x, y, b, score }
+      }
+    }
+    placed.push(best.b)
+    return [best.x, best.y]
+  }
   ;(spec.members || []).slice(0, 80).forEach(([a, b, label], i) => {
     if (!names.includes(a) || !names.includes(b)) return
     const [A, B] = [P(a), P(b)]
@@ -2451,7 +2480,10 @@ function structure(spec, p) {
     const comp = f !== null && f < -1e-6
     body += line(A[0], A[1], B[0], B[1], f === null ? p.text : comp ? p.accent : p.text, 2.6, comp ? '7 4' : undefined)
     const text = f === null ? label : Math.abs(f) < 1e-6 ? '0' : `${fmt(Math.abs(f))} ${comp ? 'C' : 'T'}`
-    if (text) labels += T((A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 3, String(text), { size: 11, weight: 600, fill: p.text, halo: p.bg })
+    if (text) {
+      const [lx, ly] = labelAt(String(text), A, B)
+      labels += T(lx, ly - 3, String(text), { size: 11, weight: 600, fill: p.text, halo: p.bg })
+    }
   })
   ;(spec.supports || []).forEach(([n, kind]) => {
     if (!names.includes(n)) return

@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { smartTitle, splitStudy, buildHistory, extractFilesFromContent, cleanStreamText } from '../src/helpers.js'
+import { smartTitle, splitStudy, buildHistory, extractFilesFromContent, cleanStreamText, userFacingError } from '../src/helpers.js'
 
 test('smartTitle cleans chatty leads and adds a short prefix for tool chats', () => {
   assert.equal(smartTitle('Please solve question 1: Find the derivative of x^2'), 'The derivative of x^2')
@@ -73,4 +73,17 @@ test('extractFilesFromContent pulls only storage-backed attachments and caps at 
   const many = Array.from({ length: 20 }, (_, i) => `![img](${base}/img${i}.png?token=x)`).join(' ')
   assert.equal(extractFilesFromContent(many).length, 15)
   assert.deepEqual(extractFilesFromContent(''), [])
+})
+
+test('userFacingError turns raw browser fetch failures into plain reconnect words', () => {
+  assert.match(userFacingError(new TypeError('Failed to fetch')), /connection problem/i)
+  assert.match(userFacingError(new Error('TypeError: Failed to fetch')), /tap Retry/)
+  assert.equal(userFacingError(new Error('Load failed'), 'Try again.'), 'Try again.')
+  assert.equal(userFacingError(new TypeError('Failed to fetch'), 'Custom fallback.'), 'Custom fallback.')
+  // Real server messages already say what to do, so they pass through untouched.
+  assert.equal(
+    userFacingError(new Error('RADIUS is briefly overloaded. Please try again in a few seconds.')),
+    'RADIUS is briefly overloaded. Please try again in a few seconds.'
+  )
+  assert.equal(userFacingError(null), 'Connection problem. Check your internet connection and tap Retry.')
 })

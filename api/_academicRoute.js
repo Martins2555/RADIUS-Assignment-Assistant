@@ -30,6 +30,15 @@ export function isHardAcademic({ text = '' } = {}) {
   return t.length > 450 || HARD_RE.test(t) || (t.match(TASK_RE) || []).length >= 3
 }
 
+// A stricter "this really needs the strong model" test, used for the longer
+// first-word wait. Stricter than isHardAcademic so ordinary study questions
+// keep the snappier handover.
+export function isStrongAcademic({ text = '' } = {}) {
+  const t = String(text)
+  const tasks = (t.match(TASK_RE) || []).length
+  return HARD_RE.test(t) || t.length > 900 || (t.length > 300 && tasks >= 2) || tasks >= 4
+}
+
 export function academicModels(env = {}) {
   const list = String(env.ACADEMIC_MODELS_ORDER || DEFAULT_ACADEMIC_MODELS).split(',').map((m) => m.trim()).filter(Boolean)
   return list.length ? list : DEFAULT_ACADEMIC_MODELS.split(',')
@@ -39,10 +48,12 @@ export function academicThinking(env = {}) {
   return env.THINK_HARD || 'medium'
 }
 
-// How long to wait for the first word (milliseconds). The strong model, one quick
-// Gemini and then the backup must all fit inside 20 seconds.
-export function academicFirstWait(isPrimary) {
-  return isPrimary ? 11000 : 5000
+// How long to wait for the first word (milliseconds). Hard questions give the
+// strong model a little longer to start thinking, and hand over faster after it,
+// so primary + quick Gemini + backup still fit inside about 20 seconds.
+export function academicFirstWait(isPrimary, hard = false) {
+  if (isPrimary) return hard ? 14000 : 11000
+  return hard ? 2500 : 5000
 }
 
 // Gemini models that accept a thinking level.

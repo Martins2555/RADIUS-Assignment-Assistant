@@ -30,6 +30,16 @@ export function needsSecondCheck({ academic, tool, mode, text = '', hasFiles = f
   return hasFiles || (String(text).match(/\d+(?:\.\d+)?/g) || []).length >= 2
 }
 
+// Models tried, in order, for the blind second solve. Strong-but-fast first,
+// then the quick lite model as the safety net. Override in Vercel with
+// SECOND_CHECK_MODELS if quotas change.
+export const DEFAULT_SECOND_CHECK_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']
+
+export function secondCheckModels(env = {}) {
+  const list = String(env.SECOND_CHECK_MODELS || '').split(',').map((m) => m.trim()).filter(Boolean)
+  return list.length ? list : DEFAULT_SECOND_CHECK_MODELS
+}
+
 // Solves the question again without seeing the first answer. Start it early so it runs
 // alongside the main reply. It resolves to '' if it cannot finish.
 export function startBlindSolve({ key, models, question, files = [], ms = 40000 }) {

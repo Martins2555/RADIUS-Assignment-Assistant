@@ -36,6 +36,17 @@ export const STOP_MARKER = '<!--STOPPED-->'
 
 export const visibleRows = (rows) => (rows || []).filter((m) => m.content !== STOP_MARKER)
 
+// Turns a thrown error into words a student can act on. Browsers throw a bare
+// "TypeError: Failed to fetch" for any connection problem; showing that raw
+// helps nobody, so network-style failures become a plain reconnect message.
+// Messages from our own server already say what to do, so they pass through.
+export function userFacingError(err, fallback = 'Connection problem. Check your internet connection and tap Retry.') {
+  const msg = (err && typeof err.message === 'string' ? err.message : String(err || '')).trim()
+  if (!msg) return fallback
+  if ((typeof TypeError !== 'undefined' && err instanceof TypeError) || /^typeerror:/i.test(msg) || /failed to fetch|load failed|network/i.test(msg)) return fallback
+  return msg
+}
+
 export function splitStudy(content) {
   let raw = content || ''
   let sources = []

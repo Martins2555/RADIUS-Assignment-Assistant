@@ -4,7 +4,7 @@ import outlines from '../src/countryOutlines.js'
 import { renderDiagram, DIAGRAM_TYPES, getCountryMapViewport } from '../src/diagrams.js'
 import { loadRegionCollection } from 'react-svg-worldmap-regions'
 import { wantsDrawing, finalizeDrawings } from '../src/drawingExtract.js'
-import { runProviderFallback, coolGemini, isGeminiCooling, orderTextAttempts } from '../api/_providerRouting.js'
+import { runProviderFallback, coolGemini, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs, FALLBACK_RESERVE_MS } from '../api/_providerRouting.js'
 
 // The generation module creates a Supabase client during import; tests never make
 // requests, but provide harmless local config so its pure prompt helpers load.
@@ -123,4 +123,29 @@ test('simulated Gemini 503 cools the provider and Groq supplies the text answer'
   assert.equal(isGeminiCooling(), true)
   const route = orderTextAttempts([{ label: 'gemini:flash' }, { label: 'groq:fast' }], true)
   assert.deepEqual(route.map((x) => x.label), ['groq:fast', 'gemini:flash'])
+})
+
+test('late in a request, remaining Gemini attempts give way so backups still get tried', () => {
+  const attempts = [
+    { label: 'gemini:gemini-helium' },
+    { label: 'gemini:gemini-3.8-flash' },
+    { label: 'groq:openai/gpt-oss-120b' },
+    { label: 'mistral:mistral-small-latest' },
+    { label: 'gemini:gemini-helium:last-resort', lastResort: true },
+  ]
+  // A backup is still waiting after the second Gemini attempt...
+  assert.equal(hasPendingFallback(attempts, 2), true)
+  // ...but after the last backup, only the Gemini last-resort remains.
+  assert.equal(hasPendingFallback(attempts, 4), false)
+  assert.equal(shouldReserveFallbackTime({ remainingMs: FALLBACK_RESERVE_MS, hasFallback: true }), true)
+  assert.equal(shouldReserveFallbackTime({ remainingMs: FALLBACK_RESERVE_MS + 1, hasFallback: true }), false)
+  assert.equal(shouldReserveFallbackTime({ remainingMs: 1000, hasFallback: false }), false)
+  assert.equal(shouldReserveFallbackTime({ remainingMs: Number.NaN, hasFallback: true }), false)
+})
+
+test('backup first-word wait is sized by time left, not by an already-passed slot', () => {
+  assert.equal(compatFirstWaitMs(60000), 8000)
+  assert.equal(compatFirstWaitMs(12000), 8000)
+  assert.equal(compatFirstWaitMs(6000), 4500)
+  assert.equal(compatFirstWaitMs(2000), 2500)
 })

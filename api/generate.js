@@ -4,8 +4,8 @@ import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract
 import { parseLoose } from '../src/jsonLoose.js'
 import { splitReplyTag } from '../src/replyTag.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
-import { isAcademic, isHardAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
-import { SOLVE_RULES, secondCheck, needsSecondCheck, startBlindSolve } from './_secondCheck.js'
+import { isAcademic, isHardAcademic, isStrongAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
+import { SOLVE_RULES, secondCheck, needsSecondCheck, secondCheckModels, startBlindSolve } from './_secondCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
 import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
@@ -19,7 +19,7 @@ import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
-import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts } from './_providerRouting.js'
+import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -1161,6 +1161,8 @@ Today's date is ${todayText}. ${styleLine}`
     // or a missed error is worse than a slightly slower reply.
     (effTool === 'code' || effTool === 'verify' || ((effTool === 'graph' || mode === 'calculative') && (bigJob || String(assignmentText || '').length > 450)))
   const strongLevel = academic ? academicThinking(process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
+  // Really hard assignments get the strong model a little longer to produce its first word.
+  const academicHard = academic && isStrongAcademic({ text: assignmentText })
   const thinkFallback = new Set() // models that refused the higher setting
   const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
@@ -1359,7 +1361,7 @@ Today's date is ${todayText}. ${styleLine}`
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
     // Study work may think for longer before its first word, but still hands over in time.
     const firstWait = academic
-      ? Math.min(academicFirstWait(model === geminiPrimary), Math.max(2500, DEADLINE - 32000 - Date.now()))
+      ? Math.min(academicFirstWait(model === geminiPrimary, academicHard), Math.max(2500, DEADLINE - 32000 - Date.now()))
       : Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), academic ? Math.max(IDLE_MS, 25000) : IDLE_MS) }
@@ -1435,8 +1437,9 @@ Today's date is ${todayText}. ${styleLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    // A backup reached late on a study question still gets a fair chance to start.
-    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : academic ? Math.max(4000, Math.min(8000, DEADLINE - 32000 - Date.now())) : Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
+    // A backup reached late still gets a fair chance to start: size its first-word
+    // wait from the time actually left, not from a "first word due by" clock.
+    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : compatFirstWaitMs(DEADLINE - Date.now()))
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
       const baseMessages = provider.messages || chatMessages
@@ -1593,7 +1596,7 @@ Today's date is ${todayText}. ${styleLine}`
 
   // The second opinion starts now, so it runs alongside the answer instead of after it.
   const blind = geminiKey && needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, env: process.env })
-    ? startBlindSolve({ key: geminiKey, models: ['gemini-3.8-flash', 'gemini-3.7-flash'], question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
+    ? startBlindSolve({ key: geminiKey, models: secondCheckModels(process.env), question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
 
   try {
@@ -1605,7 +1608,8 @@ Today's date is ${todayText}. ${styleLine}`
     let geminiSilent = 0
     let skippedGemini = false
     const carryAtStart = carry.length
-    for (const attempt of attempts) {
+    for (let attemptIdx = 0; attemptIdx < attempts.length; attemptIdx++) {
+      const attempt = attempts[attemptIdx]
       if (DEADLINE - Date.now() < 5000) { trail.push('out of time'); break }
       const isGeminiAttempt = attempt.label.startsWith('gemini:')
       // After one throttled or timed-out Gemini attempt, go straight to backups;
@@ -1617,6 +1621,14 @@ Today's date is ${todayText}. ${styleLine}`
       // Two models in a row that never said a word means Gemini is slow right now.
       if (isGeminiAttempt && geminiSilent >= 2 && !attempt.lastResort) {
         if (!skippedGemini) { trail.push('gemini skipped'); skippedGemini = true }
+        continue
+      }
+      // Keep the last seconds for the fast backups: when Gemini is overloaded
+      // (503s / silent thinking models), sequential attempts can consume the
+      // whole deadline and the backups — which often answer in under a second
+      // — are never reached ("out of time" in the request logs).
+      if (isGeminiAttempt && !attempt.lastResort && shouldReserveFallbackTime({ remainingMs: DEADLINE - Date.now(), hasFallback: hasPendingFallback(attempts, attemptIdx + 1) })) {
+        if (!skippedGemini) { trail.push('gemini skipped; backups first'); skippedGemini = true }
         continue
       }
       const maxTries = attempt.retryOnBusy ? 2 : 1
@@ -1835,7 +1847,9 @@ Today's date is ${todayText}. ${styleLine}`
       text += '\n\n**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.'
     } else if (blind && !trussSolved && !wasPartial) {
       const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
-      text += `\n\n${note}`
+      // "Could not finish" is logged for diagnosis but not shown: a warning that
+      // says nothing about the answer only confuses students. Agree/disagree lines stay.
+      if (note && !note.startsWith('**Not double-checked:**')) text += `\n\n${note}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
     }
 

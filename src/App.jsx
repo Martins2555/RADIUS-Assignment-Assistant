@@ -7,7 +7,7 @@ import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { diagramComponents, stripDiagrams } from './DiagramBlock.jsx'
 import { getPalette } from './theme.js'
-import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows, smartTitle } from './helpers.js'
+import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows, smartTitle, userFacingError } from './helpers.js'
 import { closeOpenSyntax } from './closeSyntax.js'
 import { LibraryScreen } from './study.jsx'
 import { styles } from './styles.js'
@@ -886,7 +886,8 @@ export function Dashboard({ session, splashDone = true }) {
       showToast('Saved to My Uploads')
     } catch (e) {
       console.error('Save upload failed:', e)
-      setError(`Couldn't save that file: ${e.message}`)
+      const saveMsg = userFacingError(e, '')
+      setError(saveMsg ? `Couldn't save that file: ${saveMsg}` : "Couldn't save that file — check your connection and try again.")
     }
     setSavingFile(null)
   }
@@ -1305,7 +1306,7 @@ export function Dashboard({ session, splashDone = true }) {
         }
       } else {
         removePlaceholder()
-        setError(err.message || 'Network error. Please try again.')
+        setError(userFacingError(err))
         setRetryPayload(payload)
       }
     }
@@ -1563,7 +1564,7 @@ export function Dashboard({ session, splashDone = true }) {
       if (err.name !== 'AbortError') {
         setAssignmentText(userText)
         setReplyTo(replySnapshot)
-        setError(err.message || 'Network error. Please try again.')
+        setError(userFacingError(err, 'Connection problem. Check your internet connection and send again — your text is back in the box.'))
       }
     }
     abortControllerRef.current = null
@@ -1705,7 +1706,7 @@ export function Dashboard({ session, splashDone = true }) {
       setHintLevel(level)
       setTempCards((prev) => [...prev, { id: `hint-${Date.now()}`, kind: 'hint', title: `Hint ${level} of 3`, content: text }])
     } catch (e) {
-      setError(e.message || 'Could not get a hint. Try again.')
+      setError(userFacingError(e, 'Could not get a hint. Check your connection and try again.'))
     }
     setTempBusy(false)
   }
@@ -1721,7 +1722,7 @@ export function Dashboard({ session, splashDone = true }) {
       const text = splitStudy(data.result).text
       setTempCards((prev) => [...prev, { id: `sum-${Date.now()}`, kind: 'summary', title: wholeProject ? `Summary: ${activeProject?.name || 'project'}` : 'Summary', content: text }])
     } catch (e) {
-      setError(e.message || 'Could not make the summary. Try again.')
+      setError(userFacingError(e, 'Could not make the summary. Check your connection and try again.'))
     }
     setTempBusy(false)
   }
@@ -1737,7 +1738,7 @@ export function Dashboard({ session, splashDone = true }) {
       if (!deck) throw new Error('The quiz could not be built this time. Try again.')
       setQuizOverlay((prev) => (prev ? { ...prev, status: 'ready', deck } : prev))
     } catch (e) {
-      setQuizOverlay((prev) => (prev ? { ...prev, status: 'error', error: e.message || 'Something went wrong.' } : prev))
+      setQuizOverlay((prev) => (prev ? { ...prev, status: 'error', error: userFacingError(e, 'Something went wrong. Check your connection and try again.') } : prev))
     }
   }
 
