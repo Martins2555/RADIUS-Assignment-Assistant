@@ -44,3 +44,29 @@ export async function runProviderFallback(attempts, { cooling = false, onGeminiC
   }
   return { ok: false, provider: null }
 }
+
+// Seconds kept free at the end of a request for the fast non-Gemini backups.
+// Sequential Gemini attempts (503s, silent thinking models) can otherwise eat
+// the whole deadline — request logs show failures that end "out of time" with
+// the backups never even tried — so remaining Gemini attempts are skipped
+// once only this much time is left and a backup is still waiting its turn.
+export const FALLBACK_RESERVE_MS = 12000
+
+export function hasPendingFallback(attempts, fromIndex = 0) {
+  return (attempts || []).slice(fromIndex).some(
+    (a) => a && typeof a.label === 'string' && !a.label.startsWith('gemini:') && !a.lastResort
+  )
+}
+
+export function shouldReserveFallbackTime({ remainingMs, hasFallback, reserveMs = FALLBACK_RESERVE_MS } = {}) {
+  return !!hasFallback && Number.isFinite(remainingMs) && remainingMs <= reserveMs
+}
+
+// How long a backup provider may stay silent before its first word. Sized from
+// the time actually left, not from a "first word due by" clock that is already
+// in the past when a backup is reached late — late backups get a fair few
+// seconds instead of the bare floor.
+export function compatFirstWaitMs(remainingMs, capMs = 8000) {
+  const left = Number.isFinite(remainingMs) ? remainingMs : capMs
+  return Math.max(2500, Math.min(capMs, left - 1500))
+}

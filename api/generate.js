@@ -17,7 +17,7 @@ import { cleanSearchQuery, looksFactual } from './_factCheck.js'
 import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
 import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
-import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts } from './_providerRouting.js'
+import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -1445,7 +1445,7 @@ Today's date is ${todayText}. ${styleLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
+    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : compatFirstWaitMs(DEADLINE - Date.now()))
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
       const baseMessages = provider.messages || chatMessages
@@ -1612,7 +1612,8 @@ Today's date is ${todayText}. ${styleLine}`
 
     let geminiSilent = 0
     let skippedGemini = false
-    for (const attempt of attempts) {
+    for (let attemptIdx = 0; attemptIdx < attempts.length; attemptIdx++) {
+      const attempt = attempts[attemptIdx]
       if (DEADLINE - Date.now() < 5000) { trail.push('out of time'); break }
       const isGeminiAttempt = attempt.label.startsWith('gemini:')
       // After one throttled or timed-out Gemini attempt, go straight to backups;
@@ -1624,6 +1625,14 @@ Today's date is ${todayText}. ${styleLine}`
       // Two models in a row that never said a word means Gemini is slow right now.
       if (isGeminiAttempt && geminiSilent >= 2 && !attempt.lastResort) {
         if (!skippedGemini) { trail.push('gemini skipped'); skippedGemini = true }
+        continue
+      }
+      // Keep the last seconds for the fast backups: when Gemini is overloaded
+      // (503s / silent thinking models), sequential attempts can consume the
+      // whole deadline and the backups — which often answer in under a second
+      // — are never reached ("out of time" in the request logs).
+      if (isGeminiAttempt && !attempt.lastResort && shouldReserveFallbackTime({ remainingMs: DEADLINE - Date.now(), hasFallback: hasPendingFallback(attempts, attemptIdx + 1) })) {
+        if (!skippedGemini) { trail.push('gemini skipped; backups first'); skippedGemini = true }
         continue
       }
       const maxTries = attempt.retryOnBusy ? 2 : 1
