@@ -1,0 +1,32 @@
+name: Accuracy test
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'Model to test (blank = strongest)'
+        required: false
+      limit:
+        description: 'How many questions (1 to 100)'
+        required: false
+        default: '20'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node bench/run.mjs
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BENCH_MODEL: ${{ inputs.model }}
+          BENCH_LIMIT: ${{ inputs.limit }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accuracy-results
+          path: bench/results.json
