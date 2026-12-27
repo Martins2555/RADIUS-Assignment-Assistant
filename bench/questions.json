@@ -1,0 +1,1428 @@
+[
+ {
+  "id": "truss-1",
+  "topic": "truss",
+  "params": [
+   30,
+   20
+  ],
+  "question": "A pin-jointed truss has joints A(0,0), B(2,4), C(4,0), D(6,4), E(8,0) in metres and members AB, BC, CD, DE, AC, CE, BD. It has a pin at A and a roller at E. A load of 30 kN acts downward at C and 20 kN downward at D. Find the reaction at A (kN) and the force magnitudes in members DE and BC (kN).",
+  "answers": {
+   "RA": 20,
+   "DE": 33.54101966249684,
+   "BC": 22.360679774997898
+  }
+ },
+ {
+  "id": "truss-2",
+  "topic": "truss",
+  "params": [
+   40,
+   10
+  ],
+  "question": "A pin-jointed truss has joints A(0,0), B(2,4), C(4,0), D(6,4), E(8,0) in metres and members AB, BC, CD, DE, AC, CE, BD. It has a pin at A and a roller at E. A load of 40 kN acts downward at C and 10 kN downward at D. Find the reaction at A (kN) and the force magnitudes in members DE and BC (kN).",
+  "answers": {
+   "RA": 22.5,
+   "DE": 30.74593469062211,
+   "BC": 25.155764746872634
+  }
+ },
+ {
+  "id": "truss-3",
+  "topic": "truss",
+  "params": [
+   24,
+   36
+  ],
+  "question": "A pin-jointed truss has joints A(0,0), B(2,4), C(4,0), D(6,4), E(8,0) in metres and members AB, BC, CD, DE, AC, CE, BD. It has a pin at A and a roller at E. A load of 24 kN acts downward at C and 36 kN downward at D. Find the reaction at A (kN) and the force magnitudes in members DE and BC (kN).",
+  "answers": {
+   "RA": 21,
+   "DE": 43.6033255612459,
+   "BC": 23.47871376374779
+  }
+ },
+ {
+  "id": "truss-4",
+  "topic": "truss",
+  "params": [
+   50,
+   30
+  ],
+  "question": "A pin-jointed truss has joints A(0,0), B(2,4), C(4,0), D(6,4), E(8,0) in metres and members AB, BC, CD, DE, AC, CE, BD. It has a pin at A and a roller at E. A load of 50 kN acts downward at C and 30 kN downward at D. Find the reaction at A (kN) and the force magnitudes in members DE and BC (kN).",
+  "answers": {
+   "RA": 32.5,
+   "DE": 53.106614465620005,
+   "BC": 36.33610463437159
+  }
+ },
+ {
+  "id": "truss-5",
+  "topic": "truss",
+  "params": [
+   12,
+   48
+  ],
+  "question": "A pin-jointed truss has joints A(0,0), B(2,4), C(4,0), D(6,4), E(8,0) in metres and members AB, BC, CD, DE, AC, CE, BD. It has a pin at A and a roller at E. A load of 12 kN acts downward at C and 48 kN downward at D. Find the reaction at A (kN) and the force magnitudes in members DE and BC (kN).",
+  "answers": {
+   "RA": 18,
+   "DE": 46.95742752749558,
+   "BC": 20.12461179749811
+  }
+ },
+ {
+  "id": "beam-1",
+  "topic": "beam",
+  "params": [
+   10,
+   20,
+   4,
+   2
+  ],
+  "question": "A simply supported beam AB of span 10 m carries a point load of 20 kN at 4 m from A and a uniform load of 2 kN/m over the whole span. Find the reactions at A and B in kN.",
+  "answers": {
+   "RA": 22,
+   "RB": 18
+  }
+ },
+ {
+  "id": "beam-2",
+  "topic": "beam",
+  "params": [
+   8,
+   12,
+   2,
+   3
+  ],
+  "question": "A simply supported beam AB of span 8 m carries a point load of 12 kN at 2 m from A and a uniform load of 3 kN/m over the whole span. Find the reactions at A and B in kN.",
+  "answers": {
+   "RA": 21,
+   "RB": 15
+  }
+ },
+ {
+  "id": "beam-3",
+  "topic": "beam",
+  "params": [
+   6,
+   30,
+   4,
+   0
+  ],
+  "question": "A simply supported beam AB of span 6 m carries a point load of 30 kN at 4 m from A. Find the reactions at A and B in kN.",
+  "answers": {
+   "RA": 10,
+   "RB": 20
+  }
+ },
+ {
+  "id": "beam-4",
+  "topic": "beam",
+  "params": [
+   12,
+   15,
+   9,
+   1.5
+  ],
+  "question": "A simply supported beam AB of span 12 m carries a point load of 15 kN at 9 m from A and a uniform load of 1.5 kN/m over the whole span. Find the reactions at A and B in kN.",
+  "answers": {
+   "RA": 12.75,
+   "RB": 20.25
+  }
+ },
+ {
+  "id": "beam-5",
+  "topic": "beam",
+  "params": [
+   5,
+   25,
+   1,
+   4
+  ],
+  "question": "A simply supported beam AB of span 5 m carries a point load of 25 kN at 1 m from A and a uniform load of 4 kN/m over the whole span. Find the reactions at A and B in kN.",
+  "answers": {
+   "RA": 30,
+   "RB": 15
+  }
+ },
+ {
+  "id": "cantilever-1",
+  "topic": "cantilever",
+  "params": [
+   3,
+   10,
+   2
+  ],
+  "question": "A cantilever of length 3 m carries a point load of 10 kN at the free end and a uniform load of 2 kN/m over its whole length. Find the shear force (kN) and bending moment magnitude (kNm) at the fixed end.",
+  "answers": {
+   "V": 16,
+   "M": 39
+  }
+ },
+ {
+  "id": "cantilever-2",
+  "topic": "cantilever",
+  "params": [
+   2,
+   15,
+   4
+  ],
+  "question": "A cantilever of length 2 m carries a point load of 15 kN at the free end and a uniform load of 4 kN/m over its whole length. Find the shear force (kN) and bending moment magnitude (kNm) at the fixed end.",
+  "answers": {
+   "V": 23,
+   "M": 38
+  }
+ },
+ {
+  "id": "cantilever-3",
+  "topic": "cantilever",
+  "params": [
+   4,
+   8,
+   1.5
+  ],
+  "question": "A cantilever of length 4 m carries a point load of 8 kN at the free end and a uniform load of 1.5 kN/m over its whole length. Find the shear force (kN) and bending moment magnitude (kNm) at the fixed end.",
+  "answers": {
+   "V": 14,
+   "M": 44
+  }
+ },
+ {
+  "id": "cantilever-4",
+  "topic": "cantilever",
+  "params": [
+   2.5,
+   20,
+   6
+  ],
+  "question": "A cantilever of length 2.5 m carries a point load of 20 kN at the free end and a uniform load of 6 kN/m over its whole length. Find the shear force (kN) and bending moment magnitude (kNm) at the fixed end.",
+  "answers": {
+   "V": 35,
+   "M": 68.75
+  }
+ },
+ {
+  "id": "cantilever-5",
+  "topic": "cantilever",
+  "params": [
+   5,
+   5,
+   3
+  ],
+  "question": "A cantilever of length 5 m carries a point load of 5 kN at the free end and a uniform load of 3 kN/m over its whole length. Find the shear force (kN) and bending moment magnitude (kNm) at the fixed end.",
+  "answers": {
+   "V": 20,
+   "M": 62.5
+  }
+ },
+ {
+  "id": "axial-1",
+  "topic": "axial",
+  "params": [
+   50,
+   500,
+   2,
+   200
+  ],
+  "question": "A bar of length 2 m and cross-sectional area 500 mm^2 carries an axial tensile load of 50 kN. E = 200 GPa. Find the stress (MPa) and elongation (mm).",
+  "answers": {
+   "stress": 100,
+   "elongation": 1
+  }
+ },
+ {
+  "id": "axial-2",
+  "topic": "axial",
+  "params": [
+   120,
+   800,
+   3,
+   200
+  ],
+  "question": "A bar of length 3 m and cross-sectional area 800 mm^2 carries an axial tensile load of 120 kN. E = 200 GPa. Find the stress (MPa) and elongation (mm).",
+  "answers": {
+   "stress": 150,
+   "elongation": 2.25
+  }
+ },
+ {
+  "id": "axial-3",
+  "topic": "axial",
+  "params": [
+   30,
+   300,
+   1.5,
+   70
+  ],
+  "question": "A bar of length 1.5 m and cross-sectional area 300 mm^2 carries an axial tensile load of 30 kN. E = 70 GPa. Find the stress (MPa) and elongation (mm).",
+  "answers": {
+   "stress": 100,
+   "elongation": 2.142857142857143
+  }
+ },
+ {
+  "id": "axial-4",
+  "topic": "axial",
+  "params": [
+   75,
+   600,
+   4,
+   110
+  ],
+  "question": "A bar of length 4 m and cross-sectional area 600 mm^2 carries an axial tensile load of 75 kN. E = 110 GPa. Find the stress (MPa) and elongation (mm).",
+  "answers": {
+   "stress": 125,
+   "elongation": 4.545454545454546
+  }
+ },
+ {
+  "id": "axial-5",
+  "topic": "axial",
+  "params": [
+   200,
+   1500,
+   2.5,
+   210
+  ],
+  "question": "A bar of length 2.5 m and cross-sectional area 1500 mm^2 carries an axial tensile load of 200 kN. E = 210 GPa. Find the stress (MPa) and elongation (mm).",
+  "answers": {
+   "stress": 133.33333333333334,
+   "elongation": 1.5873015873015872
+  }
+ },
+ {
+  "id": "torsion-1",
+  "topic": "torsion",
+  "params": [
+   2,
+   50
+  ],
+  "question": "A solid circular shaft of diameter 50 mm transmits a torque of 2 kNm. Find the maximum shear stress in MPa.",
+  "answers": {
+   "tau": 81.48733086305042
+  }
+ },
+ {
+  "id": "torsion-2",
+  "topic": "torsion",
+  "params": [
+   5,
+   60
+  ],
+  "question": "A solid circular shaft of diameter 60 mm transmits a torque of 5 kNm. Find the maximum shear stress in MPa.",
+  "answers": {
+   "tau": 117.89255043844099
+  }
+ },
+ {
+  "id": "torsion-3",
+  "topic": "torsion",
+  "params": [
+   0.8,
+   30
+  ],
+  "question": "A solid circular shaft of diameter 30 mm transmits a torque of 0.8 kNm. Find the maximum shear stress in MPa.",
+  "answers": {
+   "tau": 150.90246456120448
+  }
+ },
+ {
+  "id": "torsion-4",
+  "topic": "torsion",
+  "params": [
+   12,
+   80
+  ],
+  "question": "A solid circular shaft of diameter 80 mm transmits a torque of 12 kNm. Find the maximum shear stress in MPa.",
+  "answers": {
+   "tau": 119.36620731892151
+  }
+ },
+ {
+  "id": "torsion-5",
+  "topic": "torsion",
+  "params": [
+   3.5,
+   45
+  ],
+  "question": "A solid circular shaft of diameter 45 mm transmits a torque of 3.5 kNm. Find the maximum shear stress in MPa.",
+  "answers": {
+   "tau": 195.61430591267245
+  }
+ },
+ {
+  "id": "bending-1",
+  "topic": "bending",
+  "params": [
+   10,
+   50,
+   100
+  ],
+  "question": "A rectangular beam section 50 mm wide and 100 mm deep carries a bending moment of 10 kNm about the axis parallel to its width. Find the second moment of area (mm^4) and maximum bending stress (MPa).",
+  "answers": {
+   "I": 4166666.6666666665,
+   "sigma": 120
+  }
+ },
+ {
+  "id": "bending-2",
+  "topic": "bending",
+  "params": [
+   25,
+   80,
+   160
+  ],
+  "question": "A rectangular beam section 80 mm wide and 160 mm deep carries a bending moment of 25 kNm about the axis parallel to its width. Find the second moment of area (mm^4) and maximum bending stress (MPa).",
+  "answers": {
+   "I": 27306666.666666668,
+   "sigma": 73.2421875
+  }
+ },
+ {
+  "id": "bending-3",
+  "topic": "bending",
+  "params": [
+   4,
+   40,
+   60
+  ],
+  "question": "A rectangular beam section 40 mm wide and 60 mm deep carries a bending moment of 4 kNm about the axis parallel to its width. Find the second moment of area (mm^4) and maximum bending stress (MPa).",
+  "answers": {
+   "I": 720000,
+   "sigma": 166.66666666666666
+  }
+ },
+ {
+  "id": "bending-4",
+  "topic": "bending",
+  "params": [
+   60,
+   100,
+   250
+  ],
+  "question": "A rectangular beam section 100 mm wide and 250 mm deep carries a bending moment of 60 kNm about the axis parallel to its width. Find the second moment of area (mm^4) and maximum bending stress (MPa).",
+  "answers": {
+   "I": 130208333.33333333,
+   "sigma": 57.6
+  }
+ },
+ {
+  "id": "bending-5",
+  "topic": "bending",
+  "params": [
+   15,
+   75,
+   150
+  ],
+  "question": "A rectangular beam section 75 mm wide and 150 mm deep carries a bending moment of 15 kNm about the axis parallel to its width. Find the second moment of area (mm^4) and maximum bending stress (MPa).",
+  "answers": {
+   "I": 21093750,
+   "sigma": 53.333333333333336
+  }
+ },
+ {
+  "id": "buckling-1",
+  "topic": "buckling",
+  "params": [
+   40,
+   2,
+   200
+  ],
+  "question": "A solid circular column of diameter 40 mm and length 2 m is pinned at both ends. E = 200 GPa. Find the Euler critical load in kN.",
+  "answers": {
+   "Pcr": 62.01255336059964
+  }
+ },
+ {
+  "id": "buckling-2",
+  "topic": "buckling",
+  "params": [
+   60,
+   3,
+   200
+  ],
+  "question": "A solid circular column of diameter 60 mm and length 3 m is pinned at both ends. E = 200 GPa. Find the Euler critical load in kN.",
+  "answers": {
+   "Pcr": 139.5282450613492
+  }
+ },
+ {
+  "id": "buckling-3",
+  "topic": "buckling",
+  "params": [
+   25,
+   1.2,
+   70
+  ],
+  "question": "A solid circular column of diameter 25 mm and length 1.2 m is pinned at both ends. E = 70 GPa. Find the Euler critical load in kN.",
+  "answers": {
+   "Pcr": 9.199521245409592
+  }
+ },
+ {
+  "id": "buckling-4",
+  "topic": "buckling",
+  "params": [
+   80,
+   5,
+   210
+  ],
+  "question": "A solid circular column of diameter 80 mm and length 5 m is pinned at both ends. E = 210 GPa. Find the Euler critical load in kN.",
+  "answers": {
+   "Pcr": 166.68974343329182
+  }
+ },
+ {
+  "id": "buckling-5",
+  "topic": "buckling",
+  "params": [
+   50,
+   4,
+   110
+  ],
+  "question": "A solid circular column of diameter 50 mm and length 4 m is pinned at both ends. E = 110 GPa. Find the Euler critical load in kN.",
+  "answers": {
+   "Pcr": 20.817202361041137
+  }
+ },
+ {
+  "id": "projectile-1",
+  "topic": "projectile",
+  "params": [
+   20,
+   30
+  ],
+  "question": "A projectile is launched from level ground at 20 m/s at 30 degrees above the horizontal. Ignore air resistance and take g = 9.81 m/s^2. Find the range and maximum height in metres.",
+  "answers": {
+   "range": 35.311943069701876,
+   "height": 5.096839959225279
+  }
+ },
+ {
+  "id": "projectile-2",
+  "topic": "projectile",
+  "params": [
+   35,
+   45
+  ],
+  "question": "A projectile is launched from level ground at 35 m/s at 45 degrees above the horizontal. Ignore air resistance and take g = 9.81 m/s^2. Find the range and maximum height in metres.",
+  "answers": {
+   "range": 124.87257900101936,
+   "height": 31.218144750254833
+  }
+ },
+ {
+  "id": "projectile-3",
+  "topic": "projectile",
+  "params": [
+   50,
+   60
+  ],
+  "question": "A projectile is launched from level ground at 50 m/s at 60 degrees above the horizontal. Ignore air resistance and take g = 9.81 m/s^2. Find the range and maximum height in metres.",
+  "answers": {
+   "range": 220.69964418563674,
+   "height": 95.565749235474
+  }
+ },
+ {
+  "id": "projectile-4",
+  "topic": "projectile",
+  "params": [
+   12,
+   15
+  ],
+  "question": "A projectile is launched from level ground at 12 m/s at 15 degrees above the horizontal. Ignore air resistance and take g = 9.81 m/s^2. Find the range and maximum height in metres.",
+  "answers": {
+   "range": 7.339449541284401,
+   "height": 0.4916498943690324
+  }
+ },
+ {
+  "id": "projectile-5",
+  "topic": "projectile",
+  "params": [
+   28,
+   75
+  ],
+  "question": "A projectile is launched from level ground at 28 m/s at 75 degrees above the horizontal. Ignore air resistance and take g = 9.81 m/s^2. Find the range and maximum height in metres.",
+  "answers": {
+   "range": 39.95922528032619,
+   "height": 37.28246474431702
+  }
+ },
+ {
+  "id": "incline-1",
+  "topic": "incline",
+  "params": [
+   10,
+   30,
+   0.2
+  ],
+  "question": "A 10 kg block slides down a plane inclined at 30 degrees with coefficient of kinetic friction 0.2. Take g = 9.81 m/s^2. Find the acceleration (m/s^2) and the friction force (N).",
+  "answers": {
+   "a": 3.205858157774931,
+   "friction": 16.99141842225069
+  }
+ },
+ {
+  "id": "incline-2",
+  "topic": "incline",
+  "params": [
+   5,
+   45,
+   0.3
+  ],
+  "question": "A 5 kg block slides down a plane inclined at 45 degrees with coefficient of kinetic friction 0.3. Take g = 9.81 m/s^2. Find the acceleration (m/s^2) and the friction force (N).",
+  "answers": {
+   "a": 4.855702266408021,
+   "friction": 10.405076285160048
+  }
+ },
+ {
+  "id": "incline-3",
+  "topic": "incline",
+  "params": [
+   20,
+   37,
+   0.15
+  ],
+  "question": "A 20 kg block slides down a plane inclined at 37 degrees with coefficient of kinetic friction 0.15. Take g = 9.81 m/s^2. Find the acceleration (m/s^2) and the friction force (N).",
+  "answers": {
+   "a": 4.7286132240870025,
+   "friction": 23.50384306069183
+  }
+ },
+ {
+  "id": "incline-4",
+  "topic": "incline",
+  "params": [
+   8,
+   60,
+   0.5
+  ],
+  "question": "A 8 kg block slides down a plane inclined at 60 degrees with coefficient of kinetic friction 0.5. Take g = 9.81 m/s^2. Find the acceleration (m/s^2) and the friction force (N).",
+  "answers": {
+   "a": 6.043209211125343,
+   "friction": 19.620000000000005
+  }
+ },
+ {
+  "id": "incline-5",
+  "topic": "incline",
+  "params": [
+   15,
+   25,
+   0.1
+  ],
+  "question": "A 15 kg block slides down a plane inclined at 25 degrees with coefficient of kinetic friction 0.1. Take g = 9.81 m/s^2. Find the acceleration (m/s^2) and the friction force (N).",
+  "answers": {
+   "a": 3.256797208593308,
+   "friction": 13.336319086244304
+  }
+ },
+ {
+  "id": "gas-1",
+  "topic": "gas",
+  "params": [
+   2,
+   300,
+   0.05
+  ],
+  "question": "2 mol of an ideal gas is held at 300 K in a volume of 0.05 m^3. Take R = 8.314 J/(mol K). Find the pressure in kPa.",
+  "answers": {
+   "P": 99.76799999999999
+  }
+ },
+ {
+  "id": "gas-2",
+  "topic": "gas",
+  "params": [
+   5,
+   350,
+   0.1
+  ],
+  "question": "5 mol of an ideal gas is held at 350 K in a volume of 0.1 m^3. Take R = 8.314 J/(mol K). Find the pressure in kPa.",
+  "answers": {
+   "P": 145.495
+  }
+ },
+ {
+  "id": "gas-3",
+  "topic": "gas",
+  "params": [
+   0.5,
+   273,
+   0.0112
+  ],
+  "question": "0.5 mol of an ideal gas is held at 273 K in a volume of 0.0112 m^3. Take R = 8.314 J/(mol K). Find the pressure in kPa.",
+  "answers": {
+   "P": 101.32687500000002
+  }
+ },
+ {
+  "id": "gas-4",
+  "topic": "gas",
+  "params": [
+   10,
+   500,
+   0.25
+  ],
+  "question": "10 mol of an ideal gas is held at 500 K in a volume of 0.25 m^3. Take R = 8.314 J/(mol K). Find the pressure in kPa.",
+  "answers": {
+   "P": 166.28
+  }
+ },
+ {
+  "id": "gas-5",
+  "topic": "gas",
+  "params": [
+   3,
+   400,
+   0.02
+  ],
+  "question": "3 mol of an ideal gas is held at 400 K in a volume of 0.02 m^3. Take R = 8.314 J/(mol K). Find the pressure in kPa.",
+  "answers": {
+   "P": 498.8399999999999
+  }
+ },
+ {
+  "id": "carnot-1",
+  "topic": "carnot",
+  "params": [
+   600,
+   300,
+   1000
+  ],
+  "question": "A Carnot engine operates between 600 K and 300 K and receives 1000 kJ of heat. Find the thermal efficiency in percent, the work output (kJ) and the heat rejected (kJ).",
+  "answers": {
+   "efficiency": 50,
+   "W": 500,
+   "Qc": 500
+  }
+ },
+ {
+  "id": "carnot-2",
+  "topic": "carnot",
+  "params": [
+   800,
+   350,
+   500
+  ],
+  "question": "A Carnot engine operates between 800 K and 350 K and receives 500 kJ of heat. Find the thermal efficiency in percent, the work output (kJ) and the heat rejected (kJ).",
+  "answers": {
+   "efficiency": 56.25,
+   "W": 281.25,
+   "Qc": 218.75
+  }
+ },
+ {
+  "id": "carnot-3",
+  "topic": "carnot",
+  "params": [
+   450,
+   290,
+   1200
+  ],
+  "question": "A Carnot engine operates between 450 K and 290 K and receives 1200 kJ of heat. Find the thermal efficiency in percent, the work output (kJ) and the heat rejected (kJ).",
+  "answers": {
+   "efficiency": 35.55555555555555,
+   "W": 426.66666666666663,
+   "Qc": 773.3333333333334
+  }
+ },
+ {
+  "id": "carnot-4",
+  "topic": "carnot",
+  "params": [
+   1200,
+   400,
+   750
+  ],
+  "question": "A Carnot engine operates between 1200 K and 400 K and receives 750 kJ of heat. Find the thermal efficiency in percent, the work output (kJ) and the heat rejected (kJ).",
+  "answers": {
+   "efficiency": 66.66666666666667,
+   "W": 500.00000000000006,
+   "Qc": 250
+  }
+ },
+ {
+  "id": "carnot-5",
+  "topic": "carnot",
+  "params": [
+   500,
+   280,
+   900
+  ],
+  "question": "A Carnot engine operates between 500 K and 280 K and receives 900 kJ of heat. Find the thermal efficiency in percent, the work output (kJ) and the heat rejected (kJ).",
+  "answers": {
+   "efficiency": 43.99999999999999,
+   "W": 395.99999999999994,
+   "Qc": 504
+  }
+ },
+ {
+  "id": "bernoulli-1",
+  "topic": "bernoulli",
+  "params": [
+   100,
+   50,
+   2,
+   300
+  ],
+  "question": "Water (density 1000 kg/m^3) flows steadily through a horizontal pipe that narrows from 100 mm to 50 mm diameter. Upstream the velocity is 2 m/s and the pressure is 300 kPa. Neglect losses. Find the downstream velocity (m/s) and pressure (kPa).",
+  "answers": {
+   "v2": 8,
+   "P2": 270
+  }
+ },
+ {
+  "id": "bernoulli-2",
+  "topic": "bernoulli",
+  "params": [
+   80,
+   40,
+   1.5,
+   250
+  ],
+  "question": "Water (density 1000 kg/m^3) flows steadily through a horizontal pipe that narrows from 80 mm to 40 mm diameter. Upstream the velocity is 1.5 m/s and the pressure is 250 kPa. Neglect losses. Find the downstream velocity (m/s) and pressure (kPa).",
+  "answers": {
+   "v2": 6,
+   "P2": 233.125
+  }
+ },
+ {
+  "id": "bernoulli-3",
+  "topic": "bernoulli",
+  "params": [
+   150,
+   75,
+   1,
+   200
+  ],
+  "question": "Water (density 1000 kg/m^3) flows steadily through a horizontal pipe that narrows from 150 mm to 75 mm diameter. Upstream the velocity is 1 m/s and the pressure is 200 kPa. Neglect losses. Find the downstream velocity (m/s) and pressure (kPa).",
+  "answers": {
+   "v2": 4,
+   "P2": 192.5
+  }
+ },
+ {
+  "id": "bernoulli-4",
+  "topic": "bernoulli",
+  "params": [
+   60,
+   30,
+   1.2,
+   180
+  ],
+  "question": "Water (density 1000 kg/m^3) flows steadily through a horizontal pipe that narrows from 60 mm to 30 mm diameter. Upstream the velocity is 1.2 m/s and the pressure is 180 kPa. Neglect losses. Find the downstream velocity (m/s) and pressure (kPa).",
+  "answers": {
+   "v2": 4.8,
+   "P2": 169.2
+  }
+ },
+ {
+  "id": "bernoulli-5",
+  "topic": "bernoulli",
+  "params": [
+   200,
+   120,
+   2.5,
+   400
+  ],
+  "question": "Water (density 1000 kg/m^3) flows steadily through a horizontal pipe that narrows from 200 mm to 120 mm diameter. Upstream the velocity is 2.5 m/s and the pressure is 400 kPa. Neglect losses. Find the downstream velocity (m/s) and pressure (kPa).",
+  "answers": {
+   "v2": 6.9444444444444455,
+   "P2": 379.01234567901236
+  }
+ },
+ {
+  "id": "reynolds-1",
+  "topic": "reynolds",
+  "params": [
+   1000,
+   2,
+   0.05,
+   0.001
+  ],
+  "question": "A fluid of density 1000 kg/m^3 and dynamic viscosity 0.001 Pa s flows at 2 m/s in a pipe of diameter 0.05 m. Find the Reynolds number.",
+  "answers": {
+   "Re": 100000
+  }
+ },
+ {
+  "id": "reynolds-2",
+  "topic": "reynolds",
+  "params": [
+   850,
+   1.5,
+   0.1,
+   0.01
+  ],
+  "question": "A fluid of density 850 kg/m^3 and dynamic viscosity 0.01 Pa s flows at 1.5 m/s in a pipe of diameter 0.1 m. Find the Reynolds number.",
+  "answers": {
+   "Re": 12750
+  }
+ },
+ {
+  "id": "reynolds-3",
+  "topic": "reynolds",
+  "params": [
+   1.2,
+   10,
+   0.3,
+   0.000018
+  ],
+  "question": "A fluid of density 1.2 kg/m^3 and dynamic viscosity 0.000018 Pa s flows at 10 m/s in a pipe of diameter 0.3 m. Find the Reynolds number.",
+  "answers": {
+   "Re": 199999.99999999997
+  }
+ },
+ {
+  "id": "reynolds-4",
+  "topic": "reynolds",
+  "params": [
+   1260,
+   0.5,
+   0.04,
+   1.4
+  ],
+  "question": "A fluid of density 1260 kg/m^3 and dynamic viscosity 1.4 Pa s flows at 0.5 m/s in a pipe of diameter 0.04 m. Find the Reynolds number.",
+  "answers": {
+   "Re": 18
+  }
+ },
+ {
+  "id": "reynolds-5",
+  "topic": "reynolds",
+  "params": [
+   998,
+   0.8,
+   0.025,
+   0.001
+  ],
+  "question": "A fluid of density 998 kg/m^3 and dynamic viscosity 0.001 Pa s flows at 0.8 m/s in a pipe of diameter 0.025 m. Find the Reynolds number.",
+  "answers": {
+   "Re": 19960.000000000004
+  }
+ },
+ {
+  "id": "circuit-1",
+  "topic": "circuit",
+  "params": [
+   12,
+   2,
+   6,
+   3
+  ],
+  "question": "A 12 V battery supplies a 2 ohm resistor in series with a parallel pair of 6 ohm and 3 ohm resistors. Find the total current (A) and the current in the 6 ohm resistor (A).",
+  "answers": {
+   "I": 3,
+   "I2": 1
+  }
+ },
+ {
+  "id": "circuit-2",
+  "topic": "circuit",
+  "params": [
+   24,
+   4,
+   12,
+   4
+  ],
+  "question": "A 24 V battery supplies a 4 ohm resistor in series with a parallel pair of 12 ohm and 4 ohm resistors. Find the total current (A) and the current in the 12 ohm resistor (A).",
+  "answers": {
+   "I": 3.4285714285714284,
+   "I2": 0.8571428571428571
+  }
+ },
+ {
+  "id": "circuit-3",
+  "topic": "circuit",
+  "params": [
+   9,
+   1,
+   10,
+   15
+  ],
+  "question": "A 9 V battery supplies a 1 ohm resistor in series with a parallel pair of 10 ohm and 15 ohm resistors. Find the total current (A) and the current in the 10 ohm resistor (A).",
+  "answers": {
+   "I": 1.2857142857142858,
+   "I2": 0.7714285714285716
+  }
+ },
+ {
+  "id": "circuit-4",
+  "topic": "circuit",
+  "params": [
+   36,
+   5,
+   20,
+   30
+  ],
+  "question": "A 36 V battery supplies a 5 ohm resistor in series with a parallel pair of 20 ohm and 30 ohm resistors. Find the total current (A) and the current in the 20 ohm resistor (A).",
+  "answers": {
+   "I": 2.1176470588235294,
+   "I2": 1.2705882352941178
+  }
+ },
+ {
+  "id": "circuit-5",
+  "topic": "circuit",
+  "params": [
+   48,
+   8,
+   24,
+   8
+  ],
+  "question": "A 48 V battery supplies a 8 ohm resistor in series with a parallel pair of 24 ohm and 8 ohm resistors. Find the total current (A) and the current in the 24 ohm resistor (A).",
+  "answers": {
+   "I": 3.4285714285714284,
+   "I2": 0.8571428571428571
+  }
+ },
+ {
+  "id": "integral-1",
+  "topic": "integral",
+  "params": [
+   3,
+   2,
+   1,
+   0,
+   2
+  ],
+  "question": "Evaluate the definite integral of (3x^2 + 2x + 1) dx from x = 0 to x = 2.",
+  "answers": {
+   "value": 14
+  }
+ },
+ {
+  "id": "integral-2",
+  "topic": "integral",
+  "params": [
+   1,
+   -4,
+   3,
+   1,
+   3
+  ],
+  "question": "Evaluate the definite integral of (1x^2 - 4x + 3) dx from x = 1 to x = 3.",
+  "answers": {
+   "value": -1.3333333333333333
+  }
+ },
+ {
+  "id": "integral-3",
+  "topic": "integral",
+  "params": [
+   6,
+   0,
+   -2,
+   -1,
+   2
+  ],
+  "question": "Evaluate the definite integral of (6x^2 + 0x - 2) dx from x = -1 to x = 2.",
+  "answers": {
+   "value": 12
+  }
+ },
+ {
+  "id": "integral-4",
+  "topic": "integral",
+  "params": [
+   2,
+   5,
+   0,
+   0,
+   4
+  ],
+  "question": "Evaluate the definite integral of (2x^2 + 5x + 0) dx from x = 0 to x = 4.",
+  "answers": {
+   "value": 82.66666666666666
+  }
+ },
+ {
+  "id": "integral-5",
+  "topic": "integral",
+  "params": [
+   4,
+   -1,
+   7,
+   2,
+   5
+  ],
+  "question": "Evaluate the definite integral of (4x^2 - 1x + 7) dx from x = 2 to x = 5.",
+  "answers": {
+   "value": 166.5
+  }
+ },
+ {
+  "id": "derivative-1",
+  "topic": "derivative",
+  "params": [
+   2,
+   1,
+   1
+  ],
+  "question": "Let f(x) = x^2 e^(1x). Find f'(x) evaluated at x = 1.",
+  "answers": {
+   "value": 8.154845485377136
+  }
+ },
+ {
+  "id": "derivative-2",
+  "topic": "derivative",
+  "params": [
+   3,
+   2,
+   0.5
+  ],
+  "question": "Let f(x) = x^3 e^(2x). Find f'(x) evaluated at x = 0.5.",
+  "answers": {
+   "value": 2.718281828459045
+  }
+ },
+ {
+  "id": "derivative-3",
+  "topic": "derivative",
+  "params": [
+   2,
+   -1,
+   2
+  ],
+  "question": "Let f(x) = x^2 e^(-1x). Find f'(x) evaluated at x = 2.",
+  "answers": {
+   "value": 0
+  }
+ },
+ {
+  "id": "derivative-4",
+  "topic": "derivative",
+  "params": [
+   4,
+   0.5,
+   1.5
+  ],
+  "question": "Let f(x) = x^4 e^(0.5x). Find f'(x) evaluated at x = 1.5.",
+  "answers": {
+   "value": 33.93815651632194
+  }
+ },
+ {
+  "id": "derivative-5",
+  "topic": "derivative",
+  "params": [
+   1,
+   3,
+   1
+  ],
+  "question": "Let f(x) = x^1 e^(3x). Find f'(x) evaluated at x = 1.",
+  "answers": {
+   "value": 80.34214769275067
+  }
+ },
+ {
+  "id": "quadratic-1",
+  "topic": "quadratic",
+  "params": [
+   1,
+   -5,
+   6
+  ],
+  "question": "Solve 1x^2 + (-5)x + (6) = 0. Give the smaller and the larger root.",
+  "answers": {
+   "small": 2,
+   "large": 3
+  }
+ },
+ {
+  "id": "quadratic-2",
+  "topic": "quadratic",
+  "params": [
+   2,
+   -7,
+   3
+  ],
+  "question": "Solve 2x^2 + (-7)x + (3) = 0. Give the smaller and the larger root.",
+  "answers": {
+   "small": 0.5,
+   "large": 3
+  }
+ },
+ {
+  "id": "quadratic-3",
+  "topic": "quadratic",
+  "params": [
+   1,
+   2,
+   -15
+  ],
+  "question": "Solve 1x^2 + (2)x + (-15) = 0. Give the smaller and the larger root.",
+  "answers": {
+   "small": -5,
+   "large": 3
+  }
+ },
+ {
+  "id": "quadratic-4",
+  "topic": "quadratic",
+  "params": [
+   3,
+   -10,
+   -8
+  ],
+  "question": "Solve 3x^2 + (-10)x + (-8) = 0. Give the smaller and the larger root.",
+  "answers": {
+   "small": -0.6666666666666666,
+   "large": 4
+  }
+ },
+ {
+  "id": "quadratic-5",
+  "topic": "quadratic",
+  "params": [
+   4,
+   -4,
+   -3
+  ],
+  "question": "Solve 4x^2 + (-4)x + (-3) = 0. Give the smaller and the larger root.",
+  "answers": {
+   "small": -0.5,
+   "large": 1.5
+  }
+ },
+ {
+  "id": "simultaneous-1",
+  "topic": "simultaneous",
+  "params": [
+   2,
+   1,
+   -1
+  ],
+  "question": "Solve the system: 2x + y - z = 6; -3x - y + 2z = -9; -2x + y + 2z = -5.",
+  "answers": {
+   "x": 2,
+   "y": 1,
+   "z": -1
+  }
+ },
+ {
+  "id": "simultaneous-2",
+  "topic": "simultaneous",
+  "params": [
+   3,
+   -2,
+   4
+  ],
+  "question": "Solve the system: 2x + y - z = 0; -3x - y + 2z = 1; -2x + y + 2z = 0.",
+  "answers": {
+   "x": 3,
+   "y": -2,
+   "z": 4
+  }
+ },
+ {
+  "id": "simultaneous-3",
+  "topic": "simultaneous",
+  "params": [
+   -1,
+   5,
+   2
+  ],
+  "question": "Solve the system: 2x + y - z = 1; -3x - y + 2z = 2; -2x + y + 2z = 11.",
+  "answers": {
+   "x": -1,
+   "y": 5,
+   "z": 2
+  }
+ },
+ {
+  "id": "simultaneous-4",
+  "topic": "simultaneous",
+  "params": [
+   4,
+   0,
+   -3
+  ],
+  "question": "Solve the system: 2x + y - z = 11; -3x - y + 2z = -18; -2x + y + 2z = -14.",
+  "answers": {
+   "x": 4,
+   "y": 0,
+   "z": -3
+  }
+ },
+ {
+  "id": "simultaneous-5",
+  "topic": "simultaneous",
+  "params": [
+   1.5,
+   2.5,
+   3
+  ],
+  "question": "Solve the system: 2x + y - z = 2.5; -3x - y + 2z = -1; -2x + y + 2z = 5.5.",
+  "answers": {
+   "x": 1.5,
+   "y": 2.5,
+   "z": 3
+  }
+ },
+ {
+  "id": "statistics-1",
+  "topic": "statistics",
+  "params": [
+   [
+    4,
+    8,
+    6,
+    5,
+    3,
+    7
+   ]
+  ],
+  "question": "Find the mean and the sample standard deviation of the data: 4, 8, 6, 5, 3, 7.",
+  "answers": {
+   "mean": 5.5,
+   "sd": 1.8708286933869707
+  }
+ },
+ {
+  "id": "statistics-2",
+  "topic": "statistics",
+  "params": [
+   [
+    12,
+    15,
+    11,
+    19,
+    13
+   ]
+  ],
+  "question": "Find the mean and the sample standard deviation of the data: 12, 15, 11, 19, 13.",
+  "answers": {
+   "mean": 14,
+   "sd": 3.1622776601683795
+  }
+ },
+ {
+  "id": "statistics-3",
+  "topic": "statistics",
+  "params": [
+   [
+    2.5,
+    3.5,
+    4,
+    5,
+    10
+   ]
+  ],
+  "question": "Find the mean and the sample standard deviation of the data: 2.5, 3.5, 4, 5, 10.",
+  "answers": {
+   "mean": 5,
+   "sd": 2.9368350311176825
+  }
+ },
+ {
+  "id": "statistics-4",
+  "topic": "statistics",
+  "params": [
+   [
+    45,
+    50,
+    55,
+    60,
+    65,
+    70,
+    90
+   ]
+  ],
+  "question": "Find the mean and the sample standard deviation of the data: 45, 50, 55, 60, 65, 70, 90.",
+  "answers": {
+   "mean": 62.142857142857146,
+   "sd": 14.960264830861913
+  }
+ },
+ {
+  "id": "statistics-5",
+  "topic": "statistics",
+  "params": [
+   [
+    101,
+    98,
+    103,
+    97,
+    101,
+    100,
+    99,
+    105
+   ]
+  ],
+  "question": "Find the mean and the sample standard deviation of the data: 101, 98, 103, 97, 101, 100, 99, 105.",
+  "answers": {
+   "mean": 100.5,
+   "sd": 2.6186146828319083
+  }
+ },
+ {
+  "id": "lens-1",
+  "topic": "lens",
+  "params": [
+   10,
+   30
+  ],
+  "question": "An object is 30 cm from a thin converging lens of focal length 10 cm. Find the image distance (cm) and the magnitude of the magnification.",
+  "answers": {
+   "v": 14.999999999999996,
+   "m": 0.4999999999999999
+  }
+ },
+ {
+  "id": "lens-2",
+  "topic": "lens",
+  "params": [
+   15,
+   45
+  ],
+  "question": "An object is 45 cm from a thin converging lens of focal length 15 cm. Find the image distance (cm) and the magnitude of the magnification.",
+  "answers": {
+   "v": 22.500000000000004,
+   "m": 0.5000000000000001
+  }
+ },
+ {
+  "id": "lens-3",
+  "topic": "lens",
+  "params": [
+   20,
+   50
+  ],
+  "question": "An object is 50 cm from a thin converging lens of focal length 20 cm. Find the image distance (cm) and the magnitude of the magnification.",
+  "answers": {
+   "v": 33.33333333333333,
+   "m": 0.6666666666666665
+  }
+ },
+ {
+  "id": "lens-4",
+  "topic": "lens",
+  "params": [
+   12,
+   18
+  ],
+  "question": "An object is 18 cm from a thin converging lens of focal length 12 cm. Find the image distance (cm) and the magnitude of the magnification.",
+  "answers": {
+   "v": 36,
+   "m": 2
+  }
+ },
+ {
+  "id": "lens-5",
+  "topic": "lens",
+  "params": [
+   8,
+   40
+  ],
+  "question": "An object is 40 cm from a thin converging lens of focal length 8 cm. Find the image distance (cm) and the magnitude of the magnification.",
+  "answers": {
+   "v": 10,
+   "m": 0.25
+  }
+ }
+]
