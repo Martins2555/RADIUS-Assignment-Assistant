@@ -31,6 +31,7 @@ const examples = {
   mohr: { sx: 80, sy: 20, txy: 30 },
   pv: { cycle: 'otto' },
   sn: { material: 'steel' },
+  structure: { points: { A: [0, 0], B: [2, 3], C: [4, 0] }, members: [['A', 'B'], ['B', 'C'], ['A', 'C']], supports: [['A', 'pin'], ['C', 'roller']], loads: [['B', 0, -10]], solve: true },
   pulley: { kind: 'atwood', m1: 2, m2: 3 },
 }
 
