@@ -8,6 +8,7 @@ import 'katex/dist/katex.min.css'
 import { diagramComponents, stripDiagrams } from './DiagramBlock.jsx'
 import { getPalette } from './theme.js'
 import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows, smartTitle } from './helpers.js'
+import { closeOpenSyntax } from './closeSyntax.js'
 import { LibraryScreen } from './study.jsx'
 import { styles } from './styles.js'
 import { DialogHost, askConfirm } from './dialogs.jsx'
@@ -1224,7 +1225,7 @@ export function Dashboard({ session, splashDone = true }) {
       // instead of throwing it away.
       if (!alreadySaved && roundNo > 0 && (err.name !== 'AbortError' || stalled) && cleanStreamText(streamText).length > 200) {
         try {
-          await finish(cleanStreamText(streamText) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._', 'assignment')
+          await finish(closeOpenSyntax(cleanStreamText(streamText)) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._', 'assignment')
         } catch (e) { /* best-effort */ }
         clearInterval(watchdog)
         document.removeEventListener('visibilitychange', onReturn)
