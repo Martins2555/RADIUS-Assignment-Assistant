@@ -974,10 +974,10 @@ export function Dashboard({ session, splashDone = true }) {
     let lastActivity = Date.now()
     let stalled = false
     // If the phone was asleep and the connection quietly died, nothing arrives
-    // any more. After 40 silent seconds with the app open, give up on it and
+    // any more. After 56 silent seconds (hard questions can think for a while) with the app open, give up on it and
     // fetch the saved answer from the chat instead.
     const watchdog = setInterval(() => {
-      if (document.visibilityState === 'visible' && Date.now() - lastActivity > 40000) {
+      if (document.visibilityState === 'visible' && Date.now() - lastActivity > 56000) {
         stalled = true
         try { controller.abort() } catch (e) { /* ignore */ }
       }

@@ -7,7 +7,7 @@ import { findMapRegion, countryMatches } from './mapRegions.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley', 'structure']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -2373,11 +2373,125 @@ function pulley(spec, p) {
   return wrap(W, H, body)
 }
 
+// ---------------------------------------------------------------------------
+// Structure: anything laid out on real coordinates (trusses, frames, force systems,
+// geometry). y points up and the drawing is scaled to fit. With "solve": true it
+// works out a statically determinate pin-jointed truss itself, so the forces shown
+// are calculated here and never copied from the AI.
+// ---------------------------------------------------------------------------
+export function solveTruss(spec) {
+  const names = Object.keys(spec.points || {})
+  const at = (n) => (spec.points[n] || []).map(Number)
+  const members = spec.members || []
+  const reactions = []
+  ;(spec.supports || []).forEach(([n, kind]) => {
+    if (kind === 'pin') reactions.push([n, 0], [n, 1])
+    else reactions.push([n, kind === 'roller_x' ? 0 : 1])
+  })
+  const size = names.length * 2
+  if (!size || members.length + reactions.length !== size) return null
+  const A = Array.from({ length: size }, () => new Array(size + 1).fill(0))
+  const row = (n, axis) => names.indexOf(n) * 2 + axis
+  for (let c = 0; c < members.length; c++) {
+    const [a, b] = members[c]
+    if (!names.includes(a) || !names.includes(b)) return null
+    const d = [at(b)[0] - at(a)[0], at(b)[1] - at(a)[1]]
+    const L = Math.hypot(d[0], d[1])
+    if (!(L > 0)) return null
+    for (let k = 0; k < 2; k++) { A[row(a, k)][c] += d[k] / L; A[row(b, k)][c] -= d[k] / L }
+  }
+  for (let i = 0; i < reactions.length; i++) {
+    const [n, axis] = reactions[i]
+    if (!names.includes(n)) return null
+    A[row(n, axis)][members.length + i] = 1
+  }
+  for (const [n, fx, fy] of spec.loads || []) {
+    if (!names.includes(n) || !Number.isFinite(Number(fx)) || !Number.isFinite(Number(fy))) return null
+    A[row(n, 0)][size] -= Number(fx)
+    A[row(n, 1)][size] -= Number(fy)
+  }
+  for (let c = 0; c < size; c++) {
+    let best = c
+    for (let r = c + 1; r < size; r++) if (Math.abs(A[r][c]) > Math.abs(A[best][c])) best = r
+    if (Math.abs(A[best][c]) < 1e-9) return null // a mechanism: no single answer
+    ;[A[c], A[best]] = [A[best], A[c]]
+    for (let r = 0; r < size; r++) {
+      if (r === c) continue
+      const f = A[r][c] / A[c][c]
+      for (let k = c; k <= size; k++) A[r][k] -= f * A[c][k]
+    }
+  }
+  const x = A.map((r, i) => r[size] / r[i])
+  return {
+    members: members.map(([a, b], i) => ({ name: a + b, force: x[i] })),
+    reactions: reactions.map(([n, axis], i) => ({ joint: n, axis, value: x[members.length + i] })),
+  }
+}
+
+function structure(spec, p) {
+  const names = Object.keys(spec.points || {}).filter((n) => (spec.points[n] || []).slice(0, 2).every((v) => Number.isFinite(Number(v))))
+  if (names.length < 2) throw new Error('A structure needs at least two points.')
+  const xs = names.map((n) => Number(spec.points[n][0]))
+  const ys = names.map((n) => Number(spec.points[n][1]))
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const s = Math.min(260 / (x1 - x0 || 1), 220 / (y1 - y0 || 1))
+  const W = 380
+  const top = 84
+  const H = Math.round((y1 - y0) * s) + top + 96
+  const P = (n) => [(W - (x1 - x0) * s) / 2 + (Number(spec.points[n][0]) - x0) * s, top + (y1 - Number(spec.points[n][1])) * s]
+  const solved = spec.solve ? solveTruss(spec) : null
+  if (spec.solve && !solved) throw new Error('This truss cannot be solved as given.')
+  const unit = String(spec.unit || 'kN')
+  let body = spec.title ? T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text }) : ''
+  let labels = ''
+  ;(spec.members || []).slice(0, 80).forEach(([a, b, label], i) => {
+    if (!names.includes(a) || !names.includes(b)) return
+    const [A, B] = [P(a), P(b)]
+    const f = solved ? solved.members[i].force : null
+    const comp = f !== null && f < -1e-6
+    body += line(A[0], A[1], B[0], B[1], f === null ? p.text : comp ? p.accent : p.text, 2.6, comp ? '7 4' : undefined)
+    const text = f === null ? label : Math.abs(f) < 1e-6 ? '0' : `${fmt(Math.abs(f))} ${comp ? 'C' : 'T'}`
+    if (text) labels += T((A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 3, String(text), { size: 11, weight: 600, fill: p.text, halo: p.bg })
+  })
+  ;(spec.supports || []).forEach(([n, kind]) => {
+    if (!names.includes(n)) return
+    const [x, y] = P(n)
+    body += `<path d="M${r1(x)} ${r1(y)}l-9 15h18Z" fill="none" stroke="${p.sub}" stroke-width="1.6"/>`
+    if (kind !== 'pin') body += line(x - 10, y + 20, x + 10, y + 20, p.sub, 1.6)
+  })
+  const force = (n, fx, fy, label, color) => {
+    const L = Math.hypot(fx, fy)
+    if (!names.includes(n) || !(L > 0)) return
+    const [x, y] = P(n)
+    const [ux, uy] = [fx / L, -fy / L]
+    // Downward and sideways forces are drawn pulling away from the joint or pushing into it, whichever stays clear.
+    const out = uy > 0.5 ? y > top + (y1 - y0) * s - 1 : uy < -0.5 ? false : ux > 0
+    const [sx, sy] = out ? [x + ux * 7, y + uy * 7] : [x - ux * 45, y - uy * 45]
+    body += arrow(sx, sy, sx + ux * 38, sy + uy * 38, color)
+    if (label) labels += T(out ? sx + ux * 38 + 24 : sx + 24, out ? sy + uy * 38 : sy + 8, String(label), { size: 11, weight: 600, fill: color, halo: p.bg })
+  }
+  ;(spec.loads || []).slice(0, 24).forEach(([n, fx, fy, label]) => force(n, Number(fx), Number(fy), label || `${fmt(Math.hypot(fx, fy))} ${unit}`, p.accent))
+  names.forEach((n) => {
+    const [x, y] = P(n)
+    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="3.5" fill="${p.text}"/>`
+    labels += T(x - 11, y - 6, n.slice(0, 6), { size: 13, weight: 700, fill: p.text, halo: p.bg })
+  })
+  let foot = H - 40
+  if (solved) {
+    const list = solved.reactions.map((r) => `${r.joint}${r.axis ? 'y' : 'x'} = ${fmt(Math.abs(r.value) < 1e-6 ? 0 : r.value)}`).join(',  ')
+    labels += T(W / 2, foot, `Reactions (${unit}): ${list}`, { size: 11, fill: p.text })
+    labels += T(W / 2, foot + 16, 'T = tension, C = compression (dashed)', { size: 11, fill: p.sub })
+  }
+  labels += T(W / 2, H - 6, `Width ${fmt(x1 - x0)} ${spec.lengthUnit || 'm'}, height ${fmt(y1 - y0)} ${spec.lengthUnit || 'm'}`, { size: 11, fill: p.sub })
+  return wrap(W, H, body + labels)
+}
+
 export function inferType(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return ''
   const t = String(o.type || '').toLowerCase()
   if (t) return t
   if (o.curves || o.series || o.functions) return 'graph'
+  if (o.points && o.members) return 'structure'
   if (o.parts || o.components || o.source) return 'circuit'
   if (o.supports || o.loads) return 'beam'
   if (Array.isArray(o.forces)) return 'fbd'
@@ -2443,6 +2557,8 @@ export function renderDiagram(spec, p, context = {}) {
       return snCurve(spec, p)
     case 'pulley':
       return pulley(spec, p)
+    case 'structure':
+      return structure(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }

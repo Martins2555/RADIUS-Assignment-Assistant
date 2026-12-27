@@ -61,7 +61,8 @@ export function normalizeSpec(spec) {
   const o = { ...spec }
   if (typeof o.type === 'string') {
     let t = o.type.trim().toLowerCase().replace(/[\s-]+/g, '_')
-    if (/^(miller|miller_plane|miller_planes|miller_indices|crystal_plane|crystal|unit_cell|plane|lattice_plane)$/.test(t)) t = 'miller_plane'
+    if (/^(truss|truss_diagram|frame|structure_diagram)$/.test(t)) t = 'structure'
+    else if (/^(miller|miller_plane|miller_planes|miller_indices|crystal_plane|crystal|unit_cell|plane|lattice_plane)$/.test(t)) t = 'miller_plane'
     else if (/^(fbd|free_body|free_body_diagram|force_diagram|forces)$/.test(t)) t = 'fbd'
     else if (/^(beam|beam_diagram|loaded_beam|simply_supported_beam|cantilever|cantilever_beam)$/.test(t)) t = 'beam'
     else if (/^(circuit|circuit_diagram|electric_circuit)$/.test(t)) t = 'circuit'
