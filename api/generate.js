@@ -831,7 +831,8 @@ export default async function handler(req, res) {
   const selfMsg = tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isSelfConversation(rawAssignmentText, history)
   // Real study work goes to the stronger models with more thinking time. A continuation is judged by the question it continues.
   const askedText = rawAssignmentText || [...(Array.isArray(history) ? history : [])].reverse().find((h) => h && h.role === 'user' && typeof h.content === 'string')?.content || ''
-  const academic = isAcademic({ text: askedText, tool, mode, hasFiles: imageList.length > 0, action, selfMsg })
+  const academic = isAcademic({ text: askedText, tool, mode, hasFiles: imageList.length > 0, action, selfMsg }) && isHardAcademic({ text: askedText })
+  // Everything else takes the fast route, exactly as before.
   const lightMsg = !academic && !selfMsg && tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isLightMessage(rawAssignmentText)
 
   if (!assignmentText && imageList.length === 0 && !action) {
@@ -1168,8 +1169,7 @@ Today's date is ${todayText}. ${styleLine}`
     // Code and answer-checking replies always get the longer thinking time, because a wrong line of code
     // or a missed error is worse than a slightly slower reply.
     (effTool === 'code' || effTool === 'verify' || ((effTool === 'graph' || mode === 'calculative') && (bigJob || String(assignmentText || '').length > 450)))
-  const academicHard = academic && isHardAcademic({ text: askedText, tool: effTool, mode, hasFiles: imageList.length > 0, bigJob })
-  const strongLevel = academic ? academicThinking(academicHard, process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
+  const strongLevel = academic ? academicThinking(process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
   const thinkFallback = new Set() // models that refused the higher setting
   const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
@@ -1193,7 +1193,8 @@ Today's date is ${todayText}. ${styleLine}`
     return JSON.stringify(o)
   })()
   const geminiBodyFor = (model) => {
-    const base = takesThinkingLevel(model) ? (geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
+    // The small model is the quick safety net: no long thinking and no code, so it can answer in time.
+    const base = takesThinkingLevel(model) ? (academic && /lite/.test(model) ? geminiBodyGemini3 : geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
     if (!carry) return base
     const o = JSON.parse(base)
     o.contents = [...o.contents, { role: 'model', parts: [{ text: carry }] }, { role: 'user', parts: [{ text: CONTINUE_NOTE }] }]
@@ -1275,7 +1276,7 @@ Today's date is ${todayText}. ${styleLine}`
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
   const extraBody = (provider) => {
     if (provider.name !== 'groq') return {}
-    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: academic ? 'medium' : 'low' }
+    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: 'low' }
     // Qwen on Groq: think a little but never return the thinking text (it would show up as <think> in the reply).
     if (/qwen/.test(provider.model)) return { reasoning_effort: 'low', reasoning_format: 'hidden' }
     return {}
@@ -1367,7 +1368,7 @@ Today's date is ${todayText}. ${styleLine}`
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
     // Study work may think for longer before its first word, but still hands over in time.
     const firstWait = academic
-      ? Math.min(academicFirstWait(model === geminiPrimary, academicHard), Math.max(2500, DEADLINE - 16000 - Date.now()))
+      ? Math.min(academicFirstWait(model === geminiPrimary), Math.max(2500, DEADLINE - 32000 - Date.now()))
       : Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), academic ? Math.max(IDLE_MS, 25000) : IDLE_MS) }
@@ -1413,8 +1414,6 @@ Today's date is ${todayText}. ${styleLine}`
       if (um) usage = um
       if (um && um.cachedContentTokenCount != null) console.log(`Prompt cache: ${um.cachedContentTokenCount} of ${um.promptTokenCount} tokens re-used`)
       const parts = json?.candidates?.[0]?.content?.parts || []
-      // Running code is progress too, even though no words arrive while it runs.
-      if (parts.some((p) => p.executableCode || p.codeExecutionResult)) touch()
       const piece = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('')
       if (piece) {
         touch()
@@ -1445,7 +1444,8 @@ Today's date is ${todayText}. ${styleLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
-    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
+    // A backup reached late on a study question still gets a fair chance to start.
+    let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : academic ? Math.max(4000, Math.min(8000, DEADLINE - 32000 - Date.now())) : Math.min(8000, Math.max(2500, FIRST_WORD_BY - Date.now())))
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
       const baseMessages = provider.messages || chatMessages
@@ -1601,7 +1601,7 @@ Today's date is ${todayText}. ${styleLine}`
 
   // The second opinion starts now, so it runs alongside the answer instead of after it.
   const blind = geminiKey && needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, env: process.env })
-    ? startBlindSolve({ key: geminiKey, models: academicModels(process.env).slice(1, 3), question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
+    ? startBlindSolve({ key: geminiKey, models: ['gemini-3.8-flash', 'gemini-3.7-flash'], question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
 
   try {
@@ -1820,7 +1820,9 @@ Today's date is ${todayText}. ${styleLine}`
       } catch (e) { console.error('Arithmetic check failed:', e?.message) }
     }
 
-    if (blind && !wasPartial) {
+    if (solving && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
+      text += '\n\n**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.'
+    } else if (blind && !wasPartial) {
       const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
       text += `\n\n${note}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
