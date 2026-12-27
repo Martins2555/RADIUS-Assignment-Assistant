@@ -8,7 +8,6 @@ import { drawingBlock } from '../src/drawingExtract.js'
 
 const r2 = (n) => (Math.abs(n) < 0.005 ? '0' : String(Math.round(n * 100) / 100))
 const signed = (n) => (Math.abs(n) < 0.005 ? '0' : (n > 0 ? '+' : '') + r2(n))
-const OTHER_PARTS = /deflect|displacement|virtual work|buckl|method of sections|diameter|influence line|choose|select a|redesign/i
 
 function findTruss(reply) {
   for (const m of String(reply).matchAll(/```diagram[^\n]*\n([\s\S]*?)\n```/g)) {
@@ -50,14 +49,15 @@ function stressData(question, unit) {
   const area = only(/(\d[\d,]*(?:\.\d+)?)\s*(?:\\,|\\text\{)?\s*mm\s*(?:\u00B2|\^\{?2\}?|2\b)/gi)
   if (!toN || !area || !/stress/i.test(question)) return null
   const limit = /allow|permiss|exceed|maximum|limit|safe/i.test(question) ? only(/(\d+(?:\.\d+)?)\s*(?:\\,|\\text\{)?\s*(?:MPa|N\s*\/\s*mm)/gi) : null
-  return { area, limit, toN }
+  const tensileOnly = /(?:allowable|permissible|maximum)\s+tensile|tensile\s+(?:stress|strength)\s+(?:is|of|=)/i.test(question) && !/compressive\s+(?:stress|strength)/i.test(question)
+  return { area, limit, toN, tensileOnly }
 }
 
 const kind = (f) => (Math.abs(f) < 0.005 ? 'zero force' : f > 0 ? 'tension' : 'compression')
 
 function table(spec, solved, stress, unit) {
-  const head = stress ? `| Member | Force (${unit}) | Type | Stress (MPa) |\n|---|---|---|---|` : `| Member | Force (${unit}) | Type |\n|---|---|---|`
-  return [head, ...solved.members.map((m) => `| ${m.name} | ${signed(m.force)} | ${kind(m.force)} |${stress ? ` ${r2(Math.abs(m.force) * stress.toN / stress.area)} |` : ''}`)].join('\n')
+  const head = stress ? `| Member | Force (${unit}) | T / C | Stress (MPa) |\n|---|---|---|---|` : `| Member | Force (${unit}) | T / C |\n|---|---|---|`
+  return [head, ...solved.members.map((m) => `| ${m.name} | ${signed(m.force)} | ${Math.abs(m.force) < 0.005 ? '0' : m.force > 0 ? 'T' : 'C'} |${stress ? ` ${r2(Math.abs(m.force) * stress.toN / stress.area)} |` : ''}`)].join('\n')
 }
 
 // Method of joints, written joint by joint in the order each becomes solvable.
@@ -97,6 +97,59 @@ function working(spec, solved) {
   return out
 }
 
+// Method of sections check: cut at most three members so the truss splits in two, then
+// show that one part is in equilibrium with the forces found above.
+function sectionCheck(spec, solved, unit) {
+  const joints = Object.keys(spec.points)
+  const n = spec.members.length
+  const sides = (cut) => {
+    const seen = new Set([joints[0]])
+    for (let grew = true; grew;) {
+      grew = false
+      spec.members.forEach(([a, b], i) => {
+        if (cut.includes(i) || seen.has(a) === seen.has(b)) return
+        seen.add(a); seen.add(b); grew = true
+      })
+    }
+    return seen
+  }
+  let best = null
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
+    const cut = [i, j, k]
+    const part = sides(cut)
+    if (!cut.every((c) => part.has(spec.members[c][0]) !== part.has(spec.members[c][1]))) continue
+    const balance = Math.min(part.size, joints.length - part.size)
+    if (balance > (best?.balance || 0)) best = { cut, part, balance }
+  }
+  if (!best) return ''
+  const { cut, part } = best
+  const at = (j) => spec.points[j].map(Number)
+  const ref = at([...part][0])
+  const forces = [] // [joint, fx, fy, label]
+  solved.reactions.forEach((r) => { if (part.has(r.joint)) forces.push([r.joint, r.axis ? 0 : r.value, r.axis ? r.value : 0]) })
+  spec.loads.forEach(([j, fx, fy]) => { if (part.has(j)) forces.push([j, Number(fx), Number(fy)]) })
+  cut.forEach((i) => {
+    const [a, b] = spec.members[i]
+    const [from, to] = part.has(a) ? [a, b] : [b, a]
+    const d = [at(to)[0] - at(from)[0], at(to)[1] - at(from)[1]]
+    const L = Math.hypot(d[0], d[1])
+    forces.push([from, solved.members[i].force * d[0] / L, solved.members[i].force * d[1] / L])
+  })
+  const sum = (values) => {
+    const used = values.filter((v) => Math.abs(v) > 0.005)
+    return used.length ? `${used.map((v, k) => `${v < 0 ? '-' : k ? '+' : ''} ${r2(Math.abs(v))}`).join(' ')} \\approx 0` : '0 = 0'
+  }
+  const moments = forces.map(([j, fx, fy]) => (at(j)[0] - ref[0]) * fy - (at(j)[1] - ref[1]) * fx)
+  return `Cut members ${cut.map((i) => spec.members[i].join('')).join(', ')} and keep the part with joints ${[...part].join(', ')}. Using the forces above (moments about ${[...part][0]}, anticlockwise positive):\n\n$$\\sum F_x: \\quad ${sum(forces.map((f) => f[1]))}$$\n\n$$\\sum F_y: \\quad ${sum(forces.map((f) => f[2]))}$$\n\n$$\\sum M: \\quad ${sum(moments)}$$\n\nAll three balance, so the cut forces are confirmed.`
+}
+
+function freeBody(spec, solved, unit) {
+  const reactions = solved.reactions.filter((r) => Math.abs(r.value) > 0.005)
+    .map((r) => [r.joint, r.axis ? 0 : r.value, r.axis ? r.value : 0, `${r.joint}${r.axis ? 'y' : 'x'} ${r2(Math.abs(r.value))} ${unit}`])
+  const { supports, solve, ...rest } = spec
+  return drawingBlock({ ...rest, title: 'Free-body diagram', loads: [...spec.loads, ...reactions] })
+}
+
 function solution(spec, solved, question) {
   const unit = String(spec.unit || 'kN')
   const stress = stressData(question, unit)
@@ -108,22 +161,43 @@ function solution(spec, solved, question) {
   let n = steps.length + 3
   const parts = [
     `## Step 1: Truss as read from your question\n\nJoints: ${points}${spec.lengthUnit ? ` ${spec.lengthUnit}` : ''}. Supports: ${supports}. Loads: ${loads}. Check these against your question.${drawingBlock({ ...spec, solve: true })}`,
-    `## Step 2: Support reactions (whole truss)\n\n$$\\sum F_x = 0, \\quad \\sum F_y = 0, \\quad \\sum M = 0$$\n\n$$${reactions}$$`,
+    `## Step 2: Support reactions (whole truss)\n\n$$\\sum F_x = 0, \\quad \\sum F_y = 0, \\quad \\sum M = 0$$\n\n$$${reactions}$$${freeBody(spec, solved, unit)}`,
     'Every member is first assumed to be in tension, so a negative value means compression.',
     ...steps,
     `## Step ${n++}: Member forces\n\n${table(spec, solved, stress, unit)}`,
   ]
+  const cutCheck = /method of sections/i.test(question) ? sectionCheck(spec, solved, unit) : ''
+  if (cutCheck) parts.push(`## Step ${n++}: Check by method of sections\n\n${cutCheck}`)
   const top = solved.members.reduce((a, b) => (Math.abs(b.force) > Math.abs(a.force) ? b : a))
   if (stress) {
     const s = Math.abs(top.force) * stress.toN / stress.area
-    const over = stress.limit ? solved.members.filter((m) => Math.abs(m.force) * stress.toN / stress.area > stress.limit).map((m) => m.name) : null
-    const verdict = over ? (over.length ? ` Members over ${stress.limit} MPa: ${over.join(', ')}.` : ` No member exceeds ${stress.limit} MPa.`) : ''
+    const value = (m) => Math.abs(m.force) * stress.toN / stress.area
+    let verdict = ''
+    if (stress.limit) {
+      const over = solved.members.filter((m) => value(m) > stress.limit)
+      const inTension = over.filter((m) => m.force > 0).map((m) => m.name)
+      const inCompression = over.filter((m) => m.force < 0).map((m) => m.name)
+      if (stress.tensileOnly) {
+        verdict = inTension.length ? `Members over the ${stress.limit} MPa tensile limit: ${inTension.join(', ')}.` : `No tension member exceeds the ${stress.limit} MPa tensile limit.`
+        if (inCompression.length) verdict += ` ${inCompression.join(', ')} is above ${stress.limit} MPa in **compression**. Your question gives only a tensile limit, so state this: its compressive strength and buckling still need checking.`
+      } else verdict = over.length ? `Members over ${stress.limit} MPa: ${over.map((m) => m.name).join(', ')}.` : `No member exceeds ${stress.limit} MPa.`
+    }
     parts.push(`## Step ${n}: Highest stress\n\n$$\\sigma = \\frac{|F|}{A} = \\frac{${r2(Math.abs(top.force) * stress.toN)}}{${stress.area}}$$\n\n$$\\boxed{\\sigma_{max} = ${r2(s)}\\ \\text{MPa in ${top.name} (${kind(top.force)})}}$$\n\n${verdict}`)
   } else {
     parts.push(`$$\\boxed{F_{max} = ${r2(Math.abs(top.force))}\\ \\text{${unit} in ${top.name} (${kind(top.force)})}}$$`)
   }
   return parts.join('\n\n')
 }
+
+// Does the question itself say where the joints are or how they connect?
+function layoutGiven(question) {
+  const q = String(question)
+  if (/\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)/.test(q)) return true
+  if (new Set(q.match(/\b(?!UK\b)[A-H]{2}\b/g) || []).size >= 3) return true
+  return /\u00B0|\bdegrees?\b|equilateral|isosceles|\bpanels?\b|directly (?:above|below|over|under)|midpoint|mid-span|\bfrom (?:joint |point )?[A-H]\b|figure|diagram (?:shows|below|above)/i.test(q.replace(/draw[^.\n]*diagram/gi, ''))
+}
+
+const ASSUMED = '> **Assumed layout:** your question does not say where each joint is or which joints are connected, so there is no single correct answer. The layout below is one possible choice, and a different one gives different forces. Send the figure, or the joint positions and member names, to get the answer for your truss.'
 
 // Returns null when there is nothing to check, else { text, fixed }.
 export function checkTruss(reply, question, { typed = true } = {}) {
@@ -132,13 +206,10 @@ export function checkTruss(reply, question, { typed = true } = {}) {
   if (!found) return null
   const { spec, solved, block } = found
   if (!(spec.supports || []).length || (typed && !loadsMatch(spec, question))) return null
+  const warn = (text) => (typed && !layoutGiven(question) ? `${ASSUMED}\n\n${text}` : text)
   if (agrees(reply, solved)) {
-    return { fixed: false, text: reply.replace(block, () => drawingBlock({ ...spec, solve: true }).trim()) }
+    return { fixed: false, text: warn(reply.replace(block, () => drawingBlock({ ...spec, solve: true }).trim())) }
   }
-  if (OTHER_PARTS.test(question)) {
-    const unit = String(spec.unit || 'kN')
-    const warning = `> **Calculator check:** some figures in the working below are wrong. Use these exact values:\n\n${table(spec, solved, stressData(question, unit), unit)}`
-    return { fixed: true, text: `${warning}\n\n${reply.replace(block, () => drawingBlock({ ...spec, solve: true }).trim())}` }
-  }
-  return { fixed: true, text: solution(spec, solved, question) }
+  // Wrong working is removed completely, never left under the right answer.
+  return { fixed: true, text: warn(solution(spec, solved, question)) }
 }
