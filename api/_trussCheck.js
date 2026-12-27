@@ -32,12 +32,68 @@ function loadsMatch(spec, question) {
   })
 }
 
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const closeTo = (got, want) => Math.abs(got - want) <= Math.max(0.06, Math.abs(want) * 0.006)
+
+// Signed values the reply explicitly assigns to one member (e.g. F_DE = -33.54,
+// | DE | 33.54 | C |, "force in BC is 22.36 kN tension"). A correct number that
+// merely appears somewhere else in the prose does NOT count: that is how a wrong
+// working used to pass the old checker.
+function memberAssignments(prose, name) {
+  const names = [...new Set([name, [...name].reverse().join('')])].map(escRe).join('|')
+  const num = '([+-]?\\d[\\d,]*(?:\\.\\d+)?)'
+  const pats = [
+    new RegExp(`F(?:_\\{?|\\s*)(?:${names})\\}?\\s*=\\s*${num}([^0-9\\n]{0,30})`, 'gi'),
+    new RegExp(`\\|\\s*(?:${names})\\s*\\|\\s*${num}\\s*(?:\\|([^|\\n]{0,30}))?`, 'gi'),
+    new RegExp(`(?:member\\s+|force\\s+in\\s+|force\\s+for\\s+)?\\b(?:${names})\\b\\s*(?:=|:|is|carries|has(?:\\s+a\\s+force\\s+of)?)\\s*${num}([^0-9\\n]{0,30})`, 'gi'),
+    new RegExp(`\\b(?:${names})\\b\\s+${num}\\s*(?:kN|N)?\\s*(tension|compression|T|C)\\b`, 'gi'),
+  ]
+  const out = []
+  for (const re of pats) {
+    for (const m of prose.matchAll(re)) {
+      let v = Number(m[1].replace(/,/g, ''))
+      if (!Number.isFinite(v)) continue
+      const tail = m[2] || ''
+      const explicitSign = /^[+-]/.test(m[1].trim())
+      if (!explicitSign && v > 0 && /compression|\bC\b/.test(tail)) v = -v
+      out.push({ value: v, signed: explicitSign || /tension|compression/.test(tail) || /\b[TC]\b/.test(tail) })
+    }
+  }
+  return out
+}
+
+function reactionAssignments(prose, joint, axis) {
+  const j = escRe(joint)
+  const a = axis ? 'y' : 'x'
+  const num = '([+-]?\\d[\\d,]*(?:\\.\\d+)?)'
+  const pats = [
+    new RegExp(`(?:R(?:_\\{?)?)?\\b${j}(?:_\\{?)?${a}\\}?\\s*=\\s*${num}`, 'gi'),
+    new RegExp(`\\|\\s*${j}${a}\\s*\\|\\s*${num}`, 'gi'),
+    new RegExp(`\\b${j}${a.toUpperCase()}\\b\\s*=?\\s*${num}`, 'g'),
+  ]
+  const out = []
+  for (const re of pats) for (const m of prose.matchAll(re)) {
+    const v = Number(m[1].replace(/,/g, ''))
+    if (Number.isFinite(v)) out.push({ value: v, signed: true })
+  }
+  return out
+}
+
 function agrees(reply, solved) {
-  const prose = String(reply).replace(/```[\s\S]*?```/g, ' ')
-  const nums = (prose.match(/\d+(?:\.\d+)?/g) || []).map(Number)
-  return [...solved.members.map((m) => m.force), ...solved.reactions.map((r) => r.value)]
-    .filter((v) => Math.abs(v) > 0.005)
-    .every((v) => nums.some((n) => Math.abs(n - Math.abs(v)) <= Math.abs(v) * 0.005 + 0.006))
+  const prose = String(reply).replace(/```[\s\S]*?```/g, ' ').replace(/[\u2212\u2013]/g, '-')
+  const memberOk = solved.members
+    .filter((m) => Math.abs(m.force) > 0.005)
+    .every((m) => {
+      const got = memberAssignments(prose, m.name)
+      return got.length > 0 && got.every((g) => (g.signed ? closeTo(g.value, m.force) : closeTo(Math.abs(g.value), Math.abs(m.force))))
+    })
+  if (!memberOk) return false
+  return solved.reactions
+    .filter((r) => Math.abs(r.value) > 0.005)
+    .every((r) => {
+      const got = reactionAssignments(prose, r.joint, r.axis)
+      return got.length > 0 && got.every((g) => closeTo(g.value, r.value))
+    })
 }
 
 function stressData(question, unit) {
@@ -207,8 +263,11 @@ export function checkTruss(reply, question, { typed = true } = {}) {
   const { spec, solved, block } = found
   if (!(spec.supports || []).length || (typed && !loadsMatch(spec, question))) return null
   const warn = (text) => (typed && !layoutGiven(question) ? `${ASSUMED}\n\n${text}` : text)
-  if (agrees(reply, solved)) {
-    return { fixed: false, text: warn(reply.replace(block, () => drawingBlock({ ...spec, solve: true }).trim())) }
+  // If the question itself does not fix the layout, the invented layout is part of
+  // the answer: always use the code-written solution, which lists the exact joints,
+  // supports and loads it solved, instead of keeping AI prose around a guessed truss.
+  if (warn(reply) === reply && agrees(reply, solved)) {
+    return { fixed: false, text: reply.replace(block, () => drawingBlock({ ...spec, solve: true }).trim()) }
   }
   // Wrong working is removed completely, never left under the right answer.
   return { fixed: true, text: warn(solution(spec, solved, question)) }

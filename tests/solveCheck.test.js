@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { solveTruss, renderDiagram } from '../src/diagrams.js'
-import { noteFor, needsSecondCheck, secondCheck, NOTES } from '../api/_secondCheck.js'
+import { noteFor, needsSecondCheck, secondCheckModels, secondCheck, NOTES } from '../api/_secondCheck.js'
+import { checkTruss } from '../api/_trussCheck.js'
+import { auditArithmetic, arithmeticNote } from '../api/_mathGuard.js'
 
 const truss = {
   type: 'structure', solve: true,
@@ -24,6 +26,50 @@ describe('exact truss drawing', () => {
     for (const s of ['33.5 C', '22.4 T', 'Ey = 30']) expect(svg).toContain(s)
     expect(() => renderDiagram({ ...truss, members: truss.members.slice(1) }, palette)).toThrow()
   })
+  it('keeps labels for crossing members from landing on the same spot', () => {
+    const cross = {
+      type: 'structure',
+      points: { A: [0, 0], B: [4, 0], C: [4, 3], D: [0, 3] },
+      members: [['A', 'C', 'one'], ['B', 'D', 'two'], ['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A']],
+      supports: [['A', 'pin'], ['B', 'roller']],
+      loads: [],
+    }
+    const svg = renderDiagram(cross, palette).svg
+    const pos = {}
+    for (const m of svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*>(one|two)<\/text>/g)) pos[m[3]] = [m[1], m[2]]
+    expect(pos.one).toBeTruthy()
+    expect(pos.two).toBeTruthy()
+    expect(pos.one).not.toEqual(pos.two)
+  })
+})
+
+describe('truss gate', () => {
+  const block = '```diagram\n' + JSON.stringify(truss) + '\n```'
+  const layoutQ = 'A pin-jointed truss has joints A(0,0), B(2,4), C(4,0), D(6,4), E(8,0) in metres and members AB, BC, CD, DE, AC, CE, BD. Pin at A, roller at E, 30 kN down at C and 20 kN down at D. Find every member force.'
+  const correctAssignments = 'F_{AB} = -22.36 kN, F_{BC} = 22.36 kN, F_{CD} = 11.18 kN, F_{DE} = -33.54 kN, F_{AC} = 10 kN, F_{CE} = 15 kN, F_{BD} = -20 kN. A_y = 20 kN and E_y = 30 kN.'
+
+  it('keeps AI working only when every member and reaction is explicitly assigned correctly', () => {
+    const reply = `Here is the working. ${correctAssignments}\n\n${block}`
+    const out = checkTruss(reply, layoutQ)
+    expect(out.fixed).toBe(false)
+    expect(out.text).toContain('Here is the working')
+  })
+
+  it('rejects a reply whose correct numbers merely appear somewhere while assignments are wrong', () => {
+    const reply = 'The numbers 22.36, 33.54, 11.18, 10, 15, 20 and 30 all appear in my working. F_{DE} = 10 kN (tension). F_{BC} = 33.54 kN (compression). A_y = 30 kN, E_y = 20 kN.\n\n' + block
+    const out = checkTruss(reply, layoutQ)
+    expect(out.fixed).toBe(true)
+    expect(out.text).toContain('| DE | -33.54 | C |')
+    expect(out.text).toContain('Truss as read from your question')
+  })
+
+  it('always code-solves and labels the assumption when the question does not give the layout', () => {
+    const reply = `My assumed truss gives ${correctAssignments}\n\n${block}`
+    const out = checkTruss(reply, 'Determine the force in every member of a truss with span 8 m and loads of 30 kN and 20 kN.')
+    expect(out.fixed).toBe(true)
+    expect(out.text).toContain('Assumed layout')
+    expect(out.text).toContain('Joints: A(0, 0)')
+  })
 })
 
 describe('second check', () => {
@@ -38,6 +84,20 @@ describe('second check', () => {
     expect(noteFor('{"verdict":"agree"}')).toBe(NOTES.agree)
     expect(noteFor('{"verdict":"disagree","differences":"DE differs"}')).toContain('DE differs')
     for (const bad of ['', 'agree', '{"verdict":"unclear"}', '{broken']) expect(noteFor(bad)).toBe(NOTES.none)
+  })
+  it('second-solve models default to 3.8, 3.6, lite and can be overridden', () => {
+    expect(secondCheckModels({})).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])
+    expect(secondCheckModels({ SECOND_CHECK_MODELS: 'gemini-3.8-flash, gemini-3.5-flash-lite' })).toEqual(['gemini-3.8-flash', 'gemini-3.5-flash-lite'])
+    expect(secondCheckModels({ SECOND_CHECK_MODELS: ' , ' })).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])
+  })
+  it('arithmetic warnings say what to do in plain words', () => {
+    const slips = auditArithmetic('$$2 + 3 = 6$$')
+    expect(slips).toHaveLength(1)
+    const note = arithmeticNote(slips)
+    expect(note).toContain('Check one line')
+    expect(note).toContain('works out to 5')
+    expect(note).toContain('Regenerate below the answer')
+    expect(arithmeticNote([])).toBe('')
   })
   it('says so when the second solution does not arrive', async () => {
     vi.stubGlobal('fetch', vi.fn())

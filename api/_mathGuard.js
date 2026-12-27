@@ -431,8 +431,9 @@ export function arithmeticNote(slips) {
   if (!slips || !slips.length) return ''
   const s = slips[0]
   const plain = !/[()]{2}/.test(s.line) && s.line.length <= 40
+  const fix = sig(Number(s.computed), 4)
   const detail = plain
-    ? `${s.line.replace(/\s*\*\s*/g, ' \u00D7 ')} works out to ${sig(Number(s.computed), 4)}`
-    : `one line says ${s.stated} but its own numbers give ${sig(Number(s.computed), 4)}`
-  return `\n\n_Quick check: ${detail}${slips.length > 1 ? ' (and one more step to check)' : ''}. If the final answer looks off, tap Regenerate._`
+    ? `${s.line.replace(/\s*\*\s*/g, ' \u00D7 ')} works out to ${fix}`
+    : `it says ${s.stated}, but its own numbers give ${fix}`
+  return `\n\n_Check one line${slips.length > 1 ? ` (${slips.length} steps to check)` : ''}: ${detail}. Use ${fix}, or tap Regenerate below the answer for a fresh working._`
 }

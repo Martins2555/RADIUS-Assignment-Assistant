@@ -4,8 +4,8 @@ import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract
 import { parseLoose } from '../src/jsonLoose.js'
 import { splitReplyTag } from '../src/replyTag.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
-import { isAcademic, isHardAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
-import { SOLVE_RULES, secondCheck, needsSecondCheck, startBlindSolve } from './_secondCheck.js'
+import { isAcademic, isHardAcademic, isStrongAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
+import { SOLVE_RULES, secondCheck, needsSecondCheck, secondCheckModels, startBlindSolve } from './_secondCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
 import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
@@ -1161,6 +1161,8 @@ Today's date is ${todayText}. ${styleLine}`
     // or a missed error is worse than a slightly slower reply.
     (effTool === 'code' || effTool === 'verify' || ((effTool === 'graph' || mode === 'calculative') && (bigJob || String(assignmentText || '').length > 450)))
   const strongLevel = academic ? academicThinking(process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
+  // Really hard assignments get the strong model a little longer to produce its first word.
+  const academicHard = academic && isStrongAcademic({ text: assignmentText })
   const thinkFallback = new Set() // models that refused the higher setting
   const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
@@ -1359,7 +1361,7 @@ Today's date is ${todayText}. ${styleLine}`
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
     // Study work may think for longer before its first word, but still hands over in time.
     const firstWait = academic
-      ? Math.min(academicFirstWait(model === geminiPrimary), Math.max(2500, DEADLINE - 32000 - Date.now()))
+      ? Math.min(academicFirstWait(model === geminiPrimary, academicHard), Math.max(2500, DEADLINE - 32000 - Date.now()))
       : Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), academic ? Math.max(IDLE_MS, 25000) : IDLE_MS) }
@@ -1594,7 +1596,7 @@ Today's date is ${todayText}. ${styleLine}`
 
   // The second opinion starts now, so it runs alongside the answer instead of after it.
   const blind = geminiKey && needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, env: process.env })
-    ? startBlindSolve({ key: geminiKey, models: ['gemini-3.8-flash', 'gemini-3.7-flash'], question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
+    ? startBlindSolve({ key: geminiKey, models: secondCheckModels(process.env), question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
 
   try {
@@ -1845,7 +1847,9 @@ Today's date is ${todayText}. ${styleLine}`
       text += '\n\n**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.'
     } else if (blind && !trussSolved && !wasPartial) {
       const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
-      text += `\n\n${note}`
+      // "Could not finish" is logged for diagnosis but not shown: a warning that
+      // says nothing about the answer only confuses students. Agree/disagree lines stay.
+      if (note && !note.startsWith('**Not double-checked:**')) text += `\n\n${note}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
     }
 
