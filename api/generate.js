@@ -18,6 +18,7 @@ import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
 import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
+import { checkTruss } from './_trussCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1748,6 +1749,20 @@ Today's date is ${todayText}. ${styleLine}`
       }
     } catch (e) { console.error('Drawing clean-up failed:', e?.message) }
 
+    // Truss gate: the forces are solved by code from the drawing's geometry. Wrong AI figures
+    // are replaced, and then the backup-model warning and second opinion are not needed.
+    let trussSolved = false
+    if (!action && !wasPartial && ['chat', 'pastq', 'verify'].includes(effTool)) {
+      try {
+        const truss = checkTruss(text, guardQuestion, { typed: !hasFiles })
+        if (truss) {
+          text = truss.text
+          trussSolved = true
+          trail.push(truss.fixed ? 'truss:corrected' : 'truss:agreed')
+        }
+      } catch (e) { console.error('Truss check failed:', e?.message) }
+    }
+
     // Graph quality gate: fix what code can fix, ask the model once about the rest.
     if (/```graph/.test(text)) {
       try {
@@ -1816,9 +1831,9 @@ Today's date is ${todayText}. ${styleLine}`
       } catch (e) { console.error('Arithmetic check failed:', e?.message) }
     }
 
-    if (solving && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
+    if (solving && !trussSolved && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
       text += '\n\n**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.'
-    } else if (blind && !wasPartial) {
+    } else if (blind && !trussSolved && !wasPartial) {
       const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
       text += `\n\n${note}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
