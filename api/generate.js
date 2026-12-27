@@ -17,6 +17,7 @@ import { cleanSearchQuery, looksFactual } from './_factCheck.js'
 import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
 import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
+import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -37,6 +38,9 @@ const supabaseAuth = createClient(
 // ---------------------------------------------------------------------------
 const OPENAI_COMPAT_PROVIDERS = [
   { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b' },
+  // Groq counts its free limits per model, so these two add capacity on the same key.
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL_2 || 'qwen/qwen3.8-27b' },
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL_3 || 'openai/gpt-oss-20b' },
   { name: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', keyEnv: 'MISTRAL_API_KEY', model: process.env.MISTRAL_MODEL || 'mistral-small-latest' },
   { name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', keyEnv: 'CEREBRAS_API_KEY', model: process.env.CEREBRAS_MODEL || 'llama-3.3-70b' },
   { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_MODEL || 'openrouter/free' },
@@ -305,20 +309,6 @@ async function aiGraphFix({ models, question, items, deadline, need = items.leng
     console.error('Graph fix error:', e?.message)
     return null
   }
-}
-
-// A reply that breaks off can stop in the middle of a formula or code block.
-// Close it so the note after it is not swallowed (and painted as a maths error).
-function closeOpenSyntax(t) {
-  let out = String(t || '')
-  if ((out.match(/^\s*```/gm) || []).length % 2 === 1) out += '\n```'
-  const noCode = out.replace(/```[\s\S]*?```/g, '')
-  if ((noCode.match(/\$\$/g) || []).length % 2 === 1) out += '\n$$'
-  else {
-    const singles = noCode.replace(/\$\$/g, '').replace(/\\\$/g, '')
-    if ((singles.match(/\$/g) || []).length % 2 === 1) out += '$'
-  }
-  return out
 }
 
 // The flashcards/quiz JSON carries LaTeX such as \frac and \Delta. In JSON a backslash must be
@@ -1574,7 +1564,8 @@ Today's date is ${todayText}. ${styleLine}`
   }
   if (!hasFiles) {
     for (const provider of OPENAI_COMPAT_PROVIDERS) {
-      if (process.env[provider.keyEnv] && !(fastLane && provider.name === 'groq')) {
+      // The fast lane has already queued the first Groq model; the other Groq models still follow.
+      if (process.env[provider.keyEnv] && !(fastLane && provider === OPENAI_COMPAT_PROVIDERS[0])) {
         attempts.push({ label: `${provider.name}:${provider.model}`, retryOnBusy: false, run: compatRun(provider) })
       }
     }
@@ -1612,6 +1603,7 @@ Today's date is ${todayText}. ${styleLine}`
 
     let geminiSilent = 0
     let skippedGemini = false
+    const carryAtStart = carry.length
     for (const attempt of attempts) {
       if (DEADLINE - Date.now() < 5000) { trail.push('out of time'); break }
       const isGeminiAttempt = attempt.label.startsWith('gemini:')
@@ -1680,6 +1672,10 @@ Today's date is ${todayText}. ${styleLine}`
       if (budgetHit && carry.length >= 200) { moreNeeded = true; break }
     }
 
+    // Every model stopped early (usually its length limit) but this request did add to the
+    // answer: carry on in a new request instead of handing the student half an answer.
+    if (text === null && carry.length >= 200 && carry.length > carryAtStart) moreNeeded = true
+
     if (CONT_SECRET && text === null && moreNeeded && wantStream && !clientGone && contPart < 4) {
       const part = contPart + 1
       const ts = Date.now()
@@ -1695,7 +1691,7 @@ Today's date is ${todayText}. ${styleLine}`
       // Every attempt was cut off. A partial answer beats an error, but say so.
       if (carry.length > bestPartial.length) bestPartial = carry
       wasPartial = true
-      text = closeOpenSyntax(bestPartial.trimEnd()) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._'
+      text = closeOpenSyntax(bestPartial.trimEnd())
       console.error('Serving partial reply after all attempts were incomplete, chars:', bestPartial.length)
     }
 
@@ -1920,6 +1916,9 @@ Today's date is ${todayText}. ${styleLine}`
         trail.push(`words:${fixed.count}${fixed.ok ? 'ok' : 'off'}x${fixed.tries}`)
       } catch (e) { console.error('Word count fix failed:', e?.message) }
     }
+
+    // Added last, after the drawing and number checks, so none of them can pull it into a code box.
+    if (wasPartial) text = closeOpenSyntax(text.trimEnd()) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._'
 
     // Only show sources the answer actually used (cited as [1], [2]...). They
     // go out as a hidden marker; the app shows them as small site logos.
