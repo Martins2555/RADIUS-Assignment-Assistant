@@ -346,12 +346,42 @@ export function Dashboard({ session, splashDone = true }) {
     navigator.clipboard?.writeText(stripDiagrams(text || ''))
   }
 
-  function handleShareText(text) {
+  // Share sends the reply as a PDF file. Phones that cannot share files get the text instead.
+  const sharingRef = useRef(false)
+  function shareAsText(text) {
     const clean = stripDiagrams(text || '')
     if (navigator.share) {
       navigator.share({ title: 'RADIUS', text: clean }).catch(() => {})
     } else {
       navigator.clipboard?.writeText(clean)
+    }
+  }
+  async function handleShareText(text) {
+    let canShareFiles = false
+    try {
+      canShareFiles = !!navigator.canShare?.({ files: [new File(['%PDF'], 'radius.pdf', { type: 'application/pdf' })] })
+    } catch (e) { /* older browser */ }
+    if (!canShareFiles) return shareAsText(text)
+    if (sharingRef.current) return
+    sharingRef.current = true
+    try {
+      showToast('Preparing PDF...')
+      const { buildReplyPdf } = await import('./pdfShare.js')
+      const file = await buildReplyPdf(text)
+      try {
+        await navigator.share({ files: [file] })
+      } catch (e) {
+        if (e?.name !== 'NotAllowedError') throw e
+        // A long reply took too long to draw, so the phone wants one more tap.
+        if (await askConfirm({ title: 'Your PDF is ready', message: file.name, confirmText: 'Share' })) await navigator.share({ files: [file] })
+      }
+    } catch (e) {
+      if (e?.name !== 'AbortError') {
+        console.error('PDF share failed:', e)
+        showToast('Could not share the PDF. Use Download, then Save as PDF.')
+      }
+    } finally {
+      sharingRef.current = false
     }
   }
 
