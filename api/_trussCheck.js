@@ -21,6 +21,38 @@ function findTruss(reply) {
   return null
 }
 
+// A joint lying part-way along a member, or two members on top of each other, is not a real truss.
+function overlaps(spec) {
+  const at = (n) => (spec.points?.[n] || []).map(Number)
+  return (spec.members || []).some(([a, b]) => {
+    const [p, q] = [at(a), at(b)]
+    const d = [q[0] - p[0], q[1] - p[1]]
+    const L2 = d[0] * d[0] + d[1] * d[1]
+    return L2 > 0 && Object.keys(spec.points).some((n) => {
+      if (n === a || n === b) return false
+      const v = [at(n)[0] - p[0], at(n)[1] - p[1]]
+      const t = (v[0] * d[0] + v[1] * d[1]) / L2
+      return t > 0.001 && t < 0.999 && Math.abs(v[0] * d[1] - v[1] * d[0]) / L2 < 0.001
+    })
+  })
+}
+
+// A truss drawing that cannot be right: overlapping members, or no single solution.
+function findBrokenTruss(reply) {
+  for (const m of String(reply).matchAll(/```diagram[^\n]*\n([\s\S]*?)\n```/g)) {
+    try {
+      const spec = parseLoose(m[1])
+      if (spec?.type !== 'structure' || !(spec.loads || []).length || !(spec.supports || []).length || (spec.members || []).length < 3) continue
+      if (overlaps(spec) || !solveTruss(spec)) return { spec, block: m[0] }
+    } catch (e) { /* not a drawing we can read */ }
+  }
+  return null
+}
+
+const BROKEN = '**RADIUS could not solve this truss.** The layout the AI drew is not a valid truss (members overlap, or the forces have no single solution), so its figures have been removed rather than shown to you.\n\nYour question does not fix where each joint is. Send the figure, or add the positions and members to your question in this form:\n\n```\nJoints: A(x,y), B(x,y), C(x,y) ...\nMembers: AB, BC, AC ...\n```\n\nYou can also tap Regenerate below the answer for a new attempt.'
+
+const UNCHECKED = '> **Not checked, do not rely on these figures:** the truss drawn below is not one RADIUS can solve (members overlap, or the forces have no single solution). Compare the drawing with your question before using any value.'
+
 // Every load in the drawing must be a number the student actually typed. This stops a
 // misread drawing from replacing an answer.
 function loadsMatch(spec, question) {
@@ -258,6 +290,13 @@ const ASSUMED = '> **Assumed layout:** your question does not say where each joi
 // Returns null when there is nothing to check, else { text, fixed }.
 export function checkTruss(reply, question, { typed = true } = {}) {
   if (!/\btruss/i.test(`${question}\n${reply}`)) return null
+  const broken = /indeterminate/i.test(question) ? null : findBrokenTruss(reply)
+  if (broken) {
+    if (typed && !loadsMatch(broken.spec, question)) return null
+    // Layout invented by the AI: its working is worthless. Otherwise keep it, clearly flagged.
+    if (typed && !layoutGiven(question)) return { fixed: true, text: BROKEN }
+    return { fixed: false, kept: true, text: `${UNCHECKED}\n\n${reply}` }
+  }
   const found = findTruss(reply)
   if (!found) return null
   const { spec, solved, block } = found

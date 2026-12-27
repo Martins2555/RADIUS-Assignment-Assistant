@@ -1769,8 +1769,8 @@ Today's date is ${todayText}. ${styleLine}`
         const truss = checkTruss(text, guardQuestion, { typed: !hasFiles })
         if (truss) {
           text = truss.text
-          trussSolved = true
-          trail.push(truss.fixed ? 'truss:corrected' : 'truss:agreed')
+          trussSolved = !truss.kept // a flagged, unsolved answer keeps its other warnings
+          trail.push(truss.kept ? 'truss:unsolved' : truss.fixed ? 'truss:corrected' : 'truss:agreed')
         }
       } catch (e) { console.error('Truss check failed:', e?.message) }
     }
