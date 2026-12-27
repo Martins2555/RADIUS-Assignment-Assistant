@@ -25,7 +25,7 @@ async function call({ key, model, parts, code, level, ms }) {
 }
 
 export function needsSecondCheck({ academic, tool, mode, text = '', hasFiles = false, action = null, isContinuation = false, env = {} }) {
-  if (env.SECOND_CHECK === 'off' || !academic || action || isContinuation) return false
+  if (env.SECOND_CHECK !== 'on' || !academic || action || isContinuation) return false
   if (!['chat', 'pastq', 'verify', 'project'].includes(tool) || mode !== 'calculative') return false
   return hasFiles || (String(text).match(/\d+(?:\.\d+)?/g) || []).length >= 2
 }

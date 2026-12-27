@@ -28,9 +28,9 @@ describe('exact truss drawing', () => {
 
 describe('second check', () => {
   it('only runs for real calculation questions', () => {
-    const base = { academic: true, tool: 'chat', mode: 'calculative', text: 'loads of 30 and 20 kN' }
+    const base = { academic: true, tool: 'chat', mode: 'calculative', text: 'loads of 30 and 20 kN', env: { SECOND_CHECK: 'on' } }
     expect(needsSecondCheck(base)).toBe(true)
-    expect(needsSecondCheck({ ...base, env: { SECOND_CHECK: 'off' } })).toBe(false)
+    expect(needsSecondCheck({ ...base, env: {} })).toBe(false) // off unless switched on
     expect(needsSecondCheck({ ...base, text: 'what is a truss' })).toBe(false)
     expect(needsSecondCheck({ ...base, isContinuation: true })).toBe(false)
   })

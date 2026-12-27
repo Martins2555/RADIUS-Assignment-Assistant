@@ -3,7 +3,7 @@
 
 // Newest and strongest first. Each model has its own quota, so the later ones are
 // safety nets. Change the order in Vercel with ACADEMIC_MODELS_ORDER.
-const DEFAULT_ACADEMIC_MODELS = 'gemini-helium,gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash-lite'
+const DEFAULT_ACADEMIC_MODELS = 'gemini-helium,gemini-3.5-flash-lite'
 
 const SMALL_TALK_RE = /^(?:(?:hi|hii+|hello|hey|yo|good (?:morning|afternoon|evening|day|night)|how are you(?: doing)?|how far|how you dey|what'?s up|sup|thanks?(?: you)?|thank you(?: (?:so|very) much)?|ok(?:ay)?|alright|cool|nice|great|bye|goodbye|see you)(?:\s+(?:there|radius|bro|sir|man))?[\s,.!?]*)+$/i
 
@@ -12,7 +12,9 @@ const ACADEMIC_RE = /\b(what (?:is|are|was|were|causes?|happens)|who (?:is|was|i
 // Something that looks like maths, even in Non-Calculative mode.
 const MATHS_RE = /\d\s*[-+*/^=×÷]\s*[\dxyz(]|[=∫∑√^]|\$|\\(?:frac|int|sum|sqrt)|\b\d+(?:\.\d+)?\s*(?:kn|n|kg|g|m|mm|cm|km|s|pa|kpa|mpa|gpa|j|kj|w|kw|v|a|ohms?|Ω|hz|mol|k|°c)\b/i
 
-const HARD_RE = /\b(prove|derive|truss|differential equation|integra\w+|differentiat\w+|matri(?:x|ces)|eigen\w+|laplace|fourier|method of|deflection|shear force|bending moment|mohr|entropy|reynolds|bernoulli|optimi[sz]\w+)\b/i
+// Only very complex work is worth making a student wait for.
+const HARD_RE = /\b(prove|derivation|derive|truss(?:es)?|method of (?:joints|sections)|differential equations?|eigen\w+|laplace|fourier|mohr'?s? circle|deflection|shear force and bending moment|critically (?:analy[sz]e|evaluate|discuss|examine)|in[- ]depth|comprehensive)\b/i
+const TASK_RE = /\b(calculate|determine|find|derive|compute|show that|sketch|draw)\b/gi
 
 export function isAcademic({ text = '', tool = 'chat', mode = '', hasFiles = false, action = null, selfMsg = false } = {}) {
   if (selfMsg) return false
@@ -23,12 +25,9 @@ export function isAcademic({ text = '', tool = 'chat', mode = '', hasFiles = fal
   return ACADEMIC_RE.test(t) || MATHS_RE.test(t) || t.length > 200
 }
 
-export function isHardAcademic({ text = '', tool = 'chat', mode = '', hasFiles = false, bigJob = false } = {}) {
+export function isHardAcademic({ text = '' } = {}) {
   const t = String(text)
-  if (bigJob || tool === 'code' || tool === 'verify' || tool === 'graph') return true
-  if (hasFiles && mode === 'calculative') return true
-  if (t.length > 450 || HARD_RE.test(t)) return true
-  return mode === 'calculative' && (t.match(/\d+(?:\.\d+)?/g) || []).length >= 4
+  return t.length > 450 || HARD_RE.test(t) || (t.match(TASK_RE) || []).length >= 3
 }
 
 export function academicModels(env = {}) {
@@ -36,15 +35,14 @@ export function academicModels(env = {}) {
   return list.length ? list : DEFAULT_ACADEMIC_MODELS.split(',')
 }
 
-export function academicThinking(hard, env = {}) {
-  if (env.THINK_HARD === 'low') return 'low'
-  return hard ? env.THINK_HARD || 'high' : 'medium'
+export function academicThinking(env = {}) {
+  return env.THINK_HARD || 'medium'
 }
 
-// How long to wait for the first word (milliseconds). The first model gets the most.
-export function academicFirstWait(isPrimary, hard) {
-  if (!isPrimary) return 10000
-  return hard ? 24000 : 16000
+// How long to wait for the first word (milliseconds). The strong model, one quick
+// Gemini and then the backup must all fit inside 20 seconds.
+export function academicFirstWait(isPrimary) {
+  return isPrimary ? 11000 : 5000
 }
 
 // Gemini models that accept a thinking level.

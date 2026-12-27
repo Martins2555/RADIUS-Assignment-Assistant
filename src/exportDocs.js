@@ -107,7 +107,7 @@ export async function svgToPng(svg, width, height, scale = 4, background = null)
   }
 }
 
-async function mathImage(tex, display) {
+export async function mathImage(tex, display) {
   try {
     const s = await texToSvg(tex, display)
     if (!s) return null
@@ -119,7 +119,7 @@ async function mathImage(tex, display) {
 }
 
 // ---------------------------------------------------------------- word
-async function parseMarkdown(text) {
+export async function parseMarkdown(text) {
   const [{ unified }, { default: remarkParse }, { default: remarkGfm }, { default: remarkMath }] = await Promise.all([
     import('unified'),
     import('remark-parse'),
@@ -130,7 +130,7 @@ async function parseMarkdown(text) {
 }
 
 // Each fenced drawing becomes a numbered marker; the picture is made later.
-async function pullDrawings(text) {
+export async function pullDrawings(text) {
   const items = []
   const body = String(text || '').replace(DRAWING_RE, (m, kind, source) => {
     items.push({ kind, source })

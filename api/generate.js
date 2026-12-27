@@ -17,6 +17,8 @@ import { cleanSearchQuery, looksFactual } from './_factCheck.js'
 import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
 import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
+import { closeOpenSyntax } from '../src/closeSyntax.js'
+import { checkTruss } from './_trussCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -37,6 +39,9 @@ const supabaseAuth = createClient(
 // ---------------------------------------------------------------------------
 const OPENAI_COMPAT_PROVIDERS = [
   { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b' },
+  // Groq counts its free limits per model, so these two add capacity on the same key.
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL_2 || 'qwen/qwen3.8-27b' },
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL_3 || 'openai/gpt-oss-20b' },
   { name: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', keyEnv: 'MISTRAL_API_KEY', model: process.env.MISTRAL_MODEL || 'mistral-small-latest' },
   { name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', keyEnv: 'CEREBRAS_API_KEY', model: process.env.CEREBRAS_MODEL || 'llama-3.3-70b' },
   { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_MODEL || 'openrouter/free' },
@@ -305,20 +310,6 @@ async function aiGraphFix({ models, question, items, deadline, need = items.leng
     console.error('Graph fix error:', e?.message)
     return null
   }
-}
-
-// A reply that breaks off can stop in the middle of a formula or code block.
-// Close it so the note after it is not swallowed (and painted as a maths error).
-function closeOpenSyntax(t) {
-  let out = String(t || '')
-  if ((out.match(/^\s*```/gm) || []).length % 2 === 1) out += '\n```'
-  const noCode = out.replace(/```[\s\S]*?```/g, '')
-  if ((noCode.match(/\$\$/g) || []).length % 2 === 1) out += '\n$$'
-  else {
-    const singles = noCode.replace(/\$\$/g, '').replace(/\\\$/g, '')
-    if ((singles.match(/\$/g) || []).length % 2 === 1) out += '$'
-  }
-  return out
 }
 
 // The flashcards/quiz JSON carries LaTeX such as \frac and \Delta. In JSON a backslash must be
@@ -831,7 +822,8 @@ export default async function handler(req, res) {
   const selfMsg = tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isSelfConversation(rawAssignmentText, history)
   // Real study work goes to the stronger models with more thinking time. A continuation is judged by the question it continues.
   const askedText = rawAssignmentText || [...(Array.isArray(history) ? history : [])].reverse().find((h) => h && h.role === 'user' && typeof h.content === 'string')?.content || ''
-  const academic = isAcademic({ text: askedText, tool, mode, hasFiles: imageList.length > 0, action, selfMsg })
+  const academic = isAcademic({ text: askedText, tool, mode, hasFiles: imageList.length > 0, action, selfMsg }) && isHardAcademic({ text: askedText })
+  // Everything else takes the fast route, exactly as before.
   const lightMsg = !academic && !selfMsg && tool === 'chat' && !action && imageList.length === 0 && !isContinuation && isLightMessage(rawAssignmentText)
 
   if (!assignmentText && imageList.length === 0 && !action) {
@@ -1168,8 +1160,7 @@ Today's date is ${todayText}. ${styleLine}`
     // Code and answer-checking replies always get the longer thinking time, because a wrong line of code
     // or a missed error is worse than a slightly slower reply.
     (effTool === 'code' || effTool === 'verify' || ((effTool === 'graph' || mode === 'calculative') && (bigJob || String(assignmentText || '').length > 450)))
-  const academicHard = academic && isHardAcademic({ text: askedText, tool: effTool, mode, hasFiles: imageList.length > 0, bigJob })
-  const strongLevel = academic ? academicThinking(academicHard, process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
+  const strongLevel = academic ? academicThinking(process.env) : hardThink ? process.env.THINK_HARD || 'medium' : null
   const thinkFallback = new Set() // models that refused the higher setting
   const buildGemini3Body = (level) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
@@ -1193,7 +1184,8 @@ Today's date is ${todayText}. ${styleLine}`
     return JSON.stringify(o)
   })()
   const geminiBodyFor = (model) => {
-    const base = takesThinkingLevel(model) ? (geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
+    // The small model is the quick safety net: no long thinking and no code, so it can answer in time.
+    const base = takesThinkingLevel(model) ? (academic && /lite/.test(model) ? geminiBodyGemini3 : geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
     if (!carry) return base
     const o = JSON.parse(base)
     o.contents = [...o.contents, { role: 'model', parts: [{ text: carry }] }, { role: 'user', parts: [{ text: CONTINUE_NOTE }] }]
@@ -1275,7 +1267,7 @@ Today's date is ${todayText}. ${styleLine}`
   // Reasoning models on Groq accept an effort setting; keep it low so replies stay fast.
   const extraBody = (provider) => {
     if (provider.name !== 'groq') return {}
-    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: academic ? 'medium' : 'low' }
+    if (/gpt-oss/.test(provider.model)) return { reasoning_effort: 'low' }
     // Qwen on Groq: think a little but never return the thinking text (it would show up as <think> in the reply).
     if (/qwen/.test(provider.model)) return { reasoning_effort: 'low', reasoning_format: 'hidden' }
     return {}
@@ -1367,7 +1359,7 @@ Today's date is ${todayText}. ${styleLine}`
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
     // Study work may think for longer before its first word, but still hands over in time.
     const firstWait = academic
-      ? Math.min(academicFirstWait(model === geminiPrimary, academicHard), Math.max(2500, DEADLINE - 16000 - Date.now()))
+      ? Math.min(academicFirstWait(model === geminiPrimary), Math.max(2500, DEADLINE - 32000 - Date.now()))
       : Math.min(heavyRequest && (model === geminiPrimary || imageList.length > 0) ? FIRST_TOKEN_PRIMARY_MS : FIRST_TOKEN_MS, Math.max(2500, FIRST_WORD_BY - Date.now()))
     let timer = setTimeout(() => ac.abort(), firstWait)
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), academic ? Math.max(IDLE_MS, 25000) : IDLE_MS) }
@@ -1413,8 +1405,6 @@ Today's date is ${todayText}. ${styleLine}`
       if (um) usage = um
       if (um && um.cachedContentTokenCount != null) console.log(`Prompt cache: ${um.cachedContentTokenCount} of ${um.promptTokenCount} tokens re-used`)
       const parts = json?.candidates?.[0]?.content?.parts || []
-      // Running code is progress too, even though no words arrive while it runs.
-      if (parts.some((p) => p.executableCode || p.codeExecutionResult)) touch()
       const piece = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('')
       if (piece) {
         touch()
@@ -1445,6 +1435,8 @@ Today's date is ${todayText}. ${styleLine}`
     const ac = new AbortController()
     const budget = Math.max(4000, Math.min(45000, DEADLINE - Date.now() - 1500))
     const overall = setTimeout(() => { budgetHit = true; ac.abort() }, budget)
+    // A backup reached late still gets a fair chance to start: size its first-word
+    // wait from the time actually left, not from a "first word due by" clock.
     let timer = setTimeout(() => ac.abort(), provider.messages ? 10000 : compatFirstWaitMs(DEADLINE - Date.now()))
     const touch = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), IDLE_MS) }
     try {
@@ -1574,7 +1566,8 @@ Today's date is ${todayText}. ${styleLine}`
   }
   if (!hasFiles) {
     for (const provider of OPENAI_COMPAT_PROVIDERS) {
-      if (process.env[provider.keyEnv] && !(fastLane && provider.name === 'groq')) {
+      // The fast lane has already queued the first Groq model; the other Groq models still follow.
+      if (process.env[provider.keyEnv] && !(fastLane && provider === OPENAI_COMPAT_PROVIDERS[0])) {
         attempts.push({ label: `${provider.name}:${provider.model}`, retryOnBusy: false, run: compatRun(provider) })
       }
     }
@@ -1601,7 +1594,7 @@ Today's date is ${todayText}. ${styleLine}`
 
   // The second opinion starts now, so it runs alongside the answer instead of after it.
   const blind = geminiKey && needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, env: process.env })
-    ? startBlindSolve({ key: geminiKey, models: academicModels(process.env).slice(1, 3), question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
+    ? startBlindSolve({ key: geminiKey, models: ['gemini-3.8-flash', 'gemini-3.7-flash'], question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
 
   try {
@@ -1612,6 +1605,7 @@ Today's date is ${todayText}. ${styleLine}`
 
     let geminiSilent = 0
     let skippedGemini = false
+    const carryAtStart = carry.length
     for (let attemptIdx = 0; attemptIdx < attempts.length; attemptIdx++) {
       const attempt = attempts[attemptIdx]
       if (DEADLINE - Date.now() < 5000) { trail.push('out of time'); break }
@@ -1689,6 +1683,10 @@ Today's date is ${todayText}. ${styleLine}`
       if (budgetHit && carry.length >= 200) { moreNeeded = true; break }
     }
 
+    // Every model stopped early (usually its length limit) but this request did add to the
+    // answer: carry on in a new request instead of handing the student half an answer.
+    if (text === null && carry.length >= 200 && carry.length > carryAtStart) moreNeeded = true
+
     if (CONT_SECRET && text === null && moreNeeded && wantStream && !clientGone && contPart < 4) {
       const part = contPart + 1
       const ts = Date.now()
@@ -1704,7 +1702,7 @@ Today's date is ${todayText}. ${styleLine}`
       // Every attempt was cut off. A partial answer beats an error, but say so.
       if (carry.length > bestPartial.length) bestPartial = carry
       wasPartial = true
-      text = closeOpenSyntax(bestPartial.trimEnd()) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._'
+      text = closeOpenSyntax(bestPartial.trimEnd())
       console.error('Serving partial reply after all attempts were incomplete, chars:', bestPartial.length)
     }
 
@@ -1760,6 +1758,20 @@ Today's date is ${todayText}. ${styleLine}`
         if (spec) text = text.trimEnd() + drawingBlock(spec)
       }
     } catch (e) { console.error('Drawing clean-up failed:', e?.message) }
+
+    // Truss gate: the forces are solved by code from the drawing's geometry. Wrong AI figures
+    // are replaced, and then the backup-model warning and second opinion are not needed.
+    let trussSolved = false
+    if (!action && !wasPartial && ['chat', 'pastq', 'verify'].includes(effTool)) {
+      try {
+        const truss = checkTruss(text, guardQuestion, { typed: !hasFiles })
+        if (truss) {
+          text = truss.text
+          trussSolved = true
+          trail.push(truss.fixed ? 'truss:corrected' : 'truss:agreed')
+        }
+      } catch (e) { console.error('Truss check failed:', e?.message) }
+    }
 
     // Graph quality gate: fix what code can fix, ask the model once about the rest.
     if (/```graph/.test(text)) {
@@ -1829,7 +1841,9 @@ Today's date is ${todayText}. ${styleLine}`
       } catch (e) { console.error('Arithmetic check failed:', e?.message) }
     }
 
-    if (blind && !wasPartial) {
+    if (solving && !trussSolved && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
+      text += '\n\n**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.'
+    } else if (blind && !trussSolved && !wasPartial) {
       const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
       text += `\n\n${note}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
@@ -1927,6 +1941,9 @@ Today's date is ${todayText}. ${styleLine}`
         trail.push(`words:${fixed.count}${fixed.ok ? 'ok' : 'off'}x${fixed.tries}`)
       } catch (e) { console.error('Word count fix failed:', e?.message) }
     }
+
+    // Added last, after the drawing and number checks, so none of them can pull it into a code box.
+    if (wasPartial) text = closeOpenSyntax(text.trimEnd()) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._'
 
     // Only show sources the answer actually used (cited as [1], [2]...). They
     // go out as a hidden marker; the app shows them as small site logos.
