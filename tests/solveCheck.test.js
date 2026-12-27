@@ -105,3 +105,27 @@ describe('second check', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+describe('impossible truss layouts', () => {
+  const bad = {
+    type: 'structure',
+    points: { A: [0, 0], B: [2, 4], C: [4, 4], D: [6, 4], E: [8, 0] },
+    members: [['A', 'B'], ['A', 'C'], ['B', 'C'], ['B', 'D'], ['C', 'D'], ['D', 'E'], ['C', 'E']],
+    supports: [['A', 'pin'], ['E', 'roller']],
+    loads: [['C', 0, -30], ['D', 0, -20]],
+  }
+  const reply = 'F_AB = -22.36 kN\n\n```diagram\n' + JSON.stringify(bad) + '\n```\n'
+  it('removes the figures when the AI invented the layout', () => {
+    const out = checkTruss(reply, 'A truss carries 30 kN at C and 20 kN at D.')
+    expect(out.text).toContain('could not solve')
+    expect(out.text).not.toContain('22.36')
+  })
+  it('keeps but flags the answer when the student gave the layout', () => {
+    const out = checkTruss(reply, 'Truss AB, BC, CD, DE with 30 kN at C and 20 kN at D.')
+    expect(out.kept).toBe(true)
+    expect(out.text).toContain('Not checked')
+  })
+  it('leaves indeterminate questions alone', () => {
+    expect(checkTruss(reply, 'A statically indeterminate truss, 30 kN and 20 kN.')).toBeNull()
+  })
+})
