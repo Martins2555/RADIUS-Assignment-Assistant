@@ -64,7 +64,7 @@ SETTINGS
 - Diagrams: “Always draw diagrams” is on by default. It adds diagrams to relevant physics and engineering questions automatically. Turn it off here to draw only when you explicitly ask.
 - Notifications: turn on to be told when an answer is ready, even if you switched to another app. There is a Send a test button.
 - INSTALL APP: install RADIUS on your phone or computer from the browser, like a normal app.
-- RADIUS Plus: ₦2,000 for 30 days, with no extra fee for the student. No automatic renewal. Plus includes 40 requests per hour, every mode, more memory, unlimited pinned chats, all chat colours, device-only background pictures and usage analytics. Tap Upgrade to RADIUS Plus in Settings to check out securely; verified early renewals add 30 days to the remaining time. Free accounts receive 10 requests per hour; Plus is purchased securely through Paystack.
+- RADIUS Plus: ₦2,000 for 30 days, with no extra fee for the student. No automatic renewal. Plus includes 40 requests per hour, every mode, more memory, unlimited pinned chats, all chat colours, device-only background pictures (drag, zoom and crop before saving) and usage analytics. Tap Upgrade to RADIUS Plus in Settings to check out securely; verified early renewals add 30 days to the remaining time. Free accounts receive 10 requests per hour; Plus is purchased securely through Paystack.
 - Official handles: links to RADIUS on social media.
 - Delete account: removes your account and data.
 
