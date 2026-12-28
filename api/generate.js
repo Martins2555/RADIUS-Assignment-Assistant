@@ -19,6 +19,7 @@ import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
+import { checkHeat } from './_heatCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1777,8 +1778,23 @@ Today's date is ${todayText}. ${styleLine}`
       } catch (e) { console.error('Truss check failed:', e?.message) }
     }
 
+    // Heat gate: a standard transient conduction problem is solved, checked and plotted by code.
+    let heatSolved = false
+    if (!action && !hasFiles && ['chat', 'pastq', 'verify'].includes(effTool)) {
+      try {
+        const heat = checkHeat(guardQuestion)
+        if (heat) {
+          text = heat.text
+          heatSolved = true
+          trussSolved = !heat.flagged // the other answer checks are then not needed
+          wasPartial = false // the code-written solution is complete
+          trail.push(heat.flagged ? 'heat:flagged' : 'heat:solved')
+        }
+      } catch (e) { console.error('Heat check failed:', e?.message) }
+    }
+
     // Graph quality gate: fix what code can fix, ask the model once about the rest.
-    if (/```graph/.test(text)) {
+    if (!heatSolved && /```graph/.test(text)) {
       try {
         const rv = reviewGraphs(text, guardQuestion)
         text = rv.text
