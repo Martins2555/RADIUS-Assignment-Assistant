@@ -45,15 +45,42 @@ function splitEquals(x) {
   return `\\begin{aligned}\n${lines.join(' \\\\\n')}\n\\end{aligned}`
 }
 
+// KaTeX paints a whole block as raw amber code when a \tag holds "_" (\tag{C_y}),
+// when one block has two tags, or when a tag sits inside aligned. Make each label
+// safe, give each tagged line its own block and keep the tag outside aligned.
+const TAG_RE = /\\tag\*?\{((?:[^{}]|\{[^{}]*\})*)\}/g
+const tagLabel = (t) => t.replace(/\\(?:text|mathrm)|[${}\\]/g, '').replace(/[_^]+/g, '-').trim()
+
+function displayBlocks(body) {
+  const x = tidyMath(body)
+  const tags = [...x.matchAll(TAG_RE)]
+  if (!tags.length) return [splitEquals(x)]
+  if (x.includes('\\begin')) {
+    if (tags.length === 1) return [`${x.replace(TAG_RE, '').trim()} \\tag{${tagLabel(tags[0][1])}}`]
+    return [x.replace(TAG_RE, (m, t) => `\\quad (\\text{${tagLabel(t)}})`)]
+  }
+  const trim = (s) => s.replace(/^\s*(?:\\\\)?|(?:\\\\)?\s*$/g, '').trim()
+  const out = []
+  let last = 0
+  for (const m of tags) {
+    out.push(`${splitEquals(trim(x.slice(last, m.index)))} \\tag{${tagLabel(m[1])}}`)
+    last = m.index + m[0].length
+  }
+  const rest = trim(x.slice(last))
+  if (rest) out.push(splitEquals(rest))
+  return out
+}
+const asDisplay = (x) => `\n\n${displayBlocks(x).map((b) => `$$\n${b}\n$$`).join('\n\n')}\n\n`
+
 // A line that is only maths ($...$ or $$...$$) becomes its own display
 // equation. Markdown joins neighbouring lines into one paragraph, which is
 // what ran whole solutions together on one line.
 function layoutMath(chunk) {
   let s = chunk
   // $$ ... $$ blocks (one line or many): own paragraph, equals chains split.
-  s = s.replace(/\$\$([\s\S]+?)\$\$/g, (m, x) => `\n\n$$\n${splitEquals(tidyMath(x))}\n$$\n\n`)
+  s = s.replace(/\$\$([\s\S]+?)\$\$/g, (m, x) => asDisplay(x))
   // A whole line that is a single inline $...$ (optionally ending . or ,)
-  s = s.replace(/^[ \t]*\$([^$\n]+)\$[ \t]*[.,;]?[ \t]*$/gm, (m, x) => `\n\n$$\n${splitEquals(tidyMath(x))}\n$$\n\n`)
+  s = s.replace(/^[ \t]*\$([^$\n]+)\$[ \t]*[.,;]?[ \t]*$/gm, (m, x) => asDisplay(x))
   return s.replace(/\n{3,}/g, '\n\n')
 }
 
