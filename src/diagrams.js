@@ -2431,8 +2431,10 @@ export function solveTruss(spec) {
 function structure(spec, p) {
   const names = Object.keys(spec.points || {}).filter((n) => (spec.points[n] || []).slice(0, 2).every((v) => Number.isFinite(Number(v))))
   if (names.length < 2) throw new Error('A structure needs at least two points.')
-  const xs = names.map((n) => Number(spec.points[n][0]))
-  const ys = names.map((n) => Number(spec.points[n][1]))
+  // `extent` keeps a cut-off section at the same size and place as the whole truss.
+  const all = [...names.map((n) => spec.points[n]), ...(spec.extent || [])]
+  const xs = all.map((q) => Number(q[0]))
+  const ys = all.map((q) => Number(q[1]))
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
   const s = Math.min(260 / (x1 - x0 || 1), 220 / (y1 - y0 || 1))
   const W = 380
@@ -2454,6 +2456,16 @@ function structure(spec, p) {
   }
   const hitsPlaced = (b) => placed.some((p) => !(b.x2 + 2 < p.x1 || p.x2 + 2 < b.x1 || b.y2 + 2 < p.y1 || p.y2 + 2 < b.y1))
   names.forEach((n) => { const [x, y] = P(n); placed.push(boxFor(n, x - 11, y - 6)) })
+  const segments = (spec.members || []).filter(([a, b]) => names.includes(a) && names.includes(b)).map(([a, b]) => [P(a), P(b)])
+  // How many member lines pass through a label box.
+  const crossings = (b) => segments.filter(([A, B]) => {
+    for (let k = 0; k <= 60; k++) {
+      const x = A[0] + (B[0] - A[0]) * k / 60
+      const y = A[1] + (B[1] - A[1]) * k / 60
+      if (x > b.x1 && x < b.x2 && y > b.y1 && y < b.y2) return true
+    }
+    return false
+  }).length
   const labelAt = (text, A, B) => {
     const dx = B[0] - A[0]
     const dy = B[1] - A[1]
@@ -2461,12 +2473,13 @@ function structure(spec, p) {
     const nx = -dy / len
     const ny = dx / len
     let best = null
-    for (const f of [0.5, 0.36, 0.64, 0.24, 0.76, 0.16, 0.84]) {
-      for (const off of [0, -12, 12, -20, 20]) {
+    for (const f of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
+      // Beside its own line first, so the line stays readable.
+      for (const off of [-13, 13, -19, 19, -27, 27]) {
         const x = clamp(A[0] + dx * f + nx * off, 26, W - 26)
-        const y = clamp(A[1] + dy * f + ny * off, 16, H - 12)
+        const y = clamp(A[1] + dy * f + ny * off + 4, 16, H - 12)
         const b = boxFor(text, x, y)
-        const score = (hitsPlaced(b) ? 1000 : 0) + Math.abs(f - 0.5) * 40 + Math.abs(off)
+        const score = (hitsPlaced(b) ? 1000 : 0) + crossings(b) * 200 + Math.abs(f - 0.5) * 40 + Math.abs(off)
         if (!best || score < best.score) best = { x, y, b, score }
       }
     }
@@ -2482,7 +2495,7 @@ function structure(spec, p) {
     const text = f === null ? label : Math.abs(f) < 1e-6 ? '0' : `${fmt(Math.abs(f))} ${comp ? 'C' : 'T'}`
     if (text) {
       const [lx, ly] = labelAt(String(text), A, B)
-      labels += T(lx, ly - 3, String(text), { size: 11, weight: 600, fill: p.text, halo: p.bg })
+      labels += T(lx, ly, String(text), { size: 11, weight: 600, fill: p.text, halo: p.bg })
     }
   })
   ;(spec.supports || []).forEach(([n, kind]) => {
@@ -2503,6 +2516,31 @@ function structure(spec, p) {
     if (label) labels += T(out ? sx + ux * 38 + 24 : sx + 24, out ? sy + uy * 38 : sy + 8, String(label), { size: 11, weight: 600, fill: color, halo: p.bg })
   }
   ;(spec.loads || []).slice(0, 24).forEach(([n, fx, fy, label]) => force(n, Number(fx), Number(fy), label || `${fmt(Math.hypot(fx, fy))} ${unit}`, p.accent))
+  // Cut members: a dashed stub from the joint, pulling away from it (assumed tension).
+  const tips = []
+  ;(spec.cuts || []).slice(0, 6).forEach(([n, tx, ty, label]) => {
+    if (!names.includes(n)) return
+    const [x, y] = P(n)
+    const ex = (W - (x1 - x0) * s) / 2 + (Number(tx) - x0) * s
+    const ey = top + (y1 - Number(ty)) * s
+    // Crossing members can end their stubs on the same spot, so shorten one of them.
+    const tip = (f) => [x + (ex - x) * f, y + (ey - y) * f]
+    const clear = [0.45, 0.3, 0.22].find((f) => tips.every((t) => Math.hypot(t[0] - tip(f)[0], t[1] - tip(f)[1]) > 34)) || 0.45
+    const [mx, my] = tip(clear)
+    tips.push([mx, my])
+    body += line(x, y, mx, my, p.text, 2.2, '5 4') + arrow(x + (mx - x) * 0.7, y + (my - y) * 0.7, mx, my, p.text)
+    const width = boxFor(label, 0, 0).x2 * 2
+    const base = my + (my > y ? 14 : -6)
+    // Two stubs can end close together: try the other side of the tip, then a step up or down.
+    const sides = mx >= x ? [true, false] : [false, true]
+    const spots = [0, -15, 15, -30].flatMap((d) => sides.map((right) => {
+      const lx = clamp(mx + (right ? 6 : -6), 30, W - 30)
+      return { right, lx, ly: base + d, box: { x1: right ? lx : lx - width, x2: right ? lx + width : lx, y1: base + d - 11, y2: base + d + 3 } }
+    }))
+    const spot = spots.find((q) => !hitsPlaced(q.box)) || spots[0]
+    placed.push(spot.box)
+    labels += T(spot.lx, spot.ly, String(label), { size: 11, weight: 700, anchor: spot.right ? 'start' : 'end', fill: p.text, halo: p.bg })
+  })
   names.forEach((n) => {
     const [x, y] = P(n)
     body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="3.5" fill="${p.text}"/>`

@@ -468,3 +468,9 @@ button:not(:disabled):active { opacity: 0.8; }
   box-shadow: 0 0 18px rgba(245, 197, 66, .58) !important;
   border-radius: 14px !important;
 }
+
+.radius-bg-layer {
+  position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100lvh;
+  max-width: 640px; margin: 0 auto; z-index: -1; pointer-events: none;
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+}

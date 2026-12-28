@@ -30,3 +30,23 @@ export async function saveLocalBackground(userId, file) {
     throw error
   } finally { bitmap.close?.() }
 }
+
+// ---- Position and zoom maths for the editor ---------------------------------
+// zoom 1 fills the frame; the lowest zoom shows the whole picture.
+export const MAX_ZOOM = 4
+export function zoomLimits(iw, ih, fw, fh) {
+  const cover = Math.max(fw / iw, fh / ih)
+  return { cover, min: Math.min(fw / iw, fh / ih) / cover, max: MAX_ZOOM }
+}
+// Where the picture sits in the frame. x and y are the shift from the centre; they
+// are limited so a large picture keeps covering and a small one stays inside.
+export function placeImage(iw, ih, fw, fh, { zoom, x, y }) {
+  const { cover, min, max } = zoomLimits(iw, ih, fw, fh)
+  const z = Math.min(max, Math.max(min, zoom))
+  const w = iw * cover * z
+  const h = ih * cover * z
+  const clamp = (v, limit) => Math.min(limit, Math.max(-limit, v))
+  const cx = clamp(x, Math.abs(w - fw) / 2)
+  const cy = clamp(y, Math.abs(h - fh) / 2)
+  return { zoom: z, x: cx, y: cy, w, h, left: (fw - w) / 2 + cx, top: (fh - h) / 2 + cy }
+}

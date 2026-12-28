@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BackgroundLayer, BackgroundEditor } from './backgroundEditor.jsx'
 import { RESPONSE_STYLES, SUBJECTS, accentColors, accentOrder, getPalette, hexToRgba } from './theme.js'
 import { BackIcon, CameraIcon, FlameIcon, XSocialIcon } from './icons.jsx'
 import { supabase } from './supabaseClient'
@@ -92,7 +93,7 @@ export function AboutScreen({ theme, accentColor, onBack }) {
     { title: 'Your work stays yours', body: 'Signed-in students get private history and uploads that only they can see.' },
   ]
   return (
-    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: userBackground && planInfo?.plan === 'plus' ? `linear-gradient(rgba(5,7,12,.72), rgba(5,7,12,.84)), url(\"${userBackground}\")` : c.bgGlow, backgroundSize: userBackground && planInfo?.plan === 'plus' ? 'cover' : undefined, backgroundAttachment: 'fixed', color: c.text }}>
+    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: c.bgGlow, color: c.text }}>
       <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
         <button onClick={onBack} style={styles.iconBtn} aria-label="Back from About"><BackIcon color={c.text} /></button>
         <span style={{ fontWeight: 'bold' }}>About</span>
@@ -130,7 +131,8 @@ export function SettingsScreen({ session, theme, themePreference, setThemePrefer
   }
 
   return (
-    <div style={{ ...styles.settingsContainer, backgroundColor: c.bg, backgroundImage: userBackground && planInfo?.plan === 'plus' ? `linear-gradient(rgba(5,7,12,.72), rgba(5,7,12,.84)), url(\"${userBackground}\")` : c.bgGlow, backgroundSize: userBackground && planInfo?.plan === 'plus' ? 'cover' : undefined, backgroundAttachment: 'fixed', color: c.text }}>
+    <div style={{ ...styles.settingsContainer, backgroundColor: userBackground && planInfo?.plan === 'plus' ? 'transparent' : c.bg, backgroundImage: userBackground && planInfo?.plan === 'plus' ? 'none' : c.bgGlow, color: c.text }}>
+      {userBackground && planInfo?.plan === 'plus' && <BackgroundLayer image={userBackground} />}
       <div style={{ ...styles.topBar, position: 'sticky', top: 0, zIndex: 20, backgroundColor: 'var(--glass)', WebkitBackdropFilter: 'var(--blur)', backdropFilter: 'var(--blur)', borderBottom: '1px solid var(--glass-border)' }}>
         <button onClick={onBack} style={styles.iconBtn} aria-label="Back from Settings"><BackIcon color={c.text} /></button>
         <span className="radius-display" style={{ fontWeight: 700, fontSize: '1.1rem' }}>Settings</span>
@@ -174,6 +176,7 @@ function SettingsCard({ c, children, style }) {
 }
 
 function SettingsBody({ session, theme, themePreference, setThemePreference, accentColor, setAccentColor, profile, onSaveNickname, onSavePreference, onAvatarChange, avatarInputRef, enterToSend, setEnterToSend, onDeleteAccount, onLogout, onReplayTour, planInfo, onUpgrade, userBackground, onBackgroundFile, onClearBackground, c }) {
+  const [pickedBackground, setPickedBackground] = useState(null)
   const [nicknameDraft, setNicknameDraft] = useState(profile?.nickname || '')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -387,7 +390,8 @@ function SettingsBody({ session, theme, themePreference, setThemePreference, acc
       <SettingsCard c={c}>
         <p style={{ color: c.subtext, fontSize: '0.78rem', fontWeight: 'bold', letterSpacing: '0.04em', margin: '0 0 0.55rem' }}>BACKGROUND PICTURE</p>
         <p style={{ color: c.subtext, fontSize: '0.8rem', lineHeight: 1.45, margin: '0 0 0.8rem' }}>Choose a picture from this device’s gallery. It stays on this device and is not uploaded.</p>
-        <input id="radius-local-background" type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { const file = e.target.files?.[0]; if (file) onBackgroundFile?.(file); e.target.value = '' }} />
+        <input id="radius-local-background" type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { const file = e.target.files?.[0]; if (file) setPickedBackground(file); e.target.value = '' }} />
+        {pickedBackground && <BackgroundEditor file={pickedBackground} c={c} onCancel={() => setPickedBackground(null)} onSave={async (blob) => { await onBackgroundFile?.(blob); setPickedBackground(null) }} />}
         <button type="button" onClick={() => { if (planInfo?.plan !== 'plus') { onUpgrade?.(); return } document.getElementById('radius-local-background')?.click() }} style={{ ...styles.chipBtn, borderColor: c.border, color: c.text }}>
           {planInfo?.plan === 'plus' ? (userBackground ? 'Change background picture' : 'Choose from gallery') : <>Choose from gallery <GoldStar /></>}
         </button>

@@ -21,6 +21,7 @@ import { ChatScreen } from './chatScreen.jsx'
 import { hasSeenTour, markTourSeen, shouldAutoShowTour } from './onboarding.js'
 import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_MESSAGE_TEXT_LIMIT, readPptxTextMarkers, renderPptxContext } from './pptxText.js'
 import { SYNCED_PREFS, flushPrefs, readPending, savePref } from './prefSync.js'
+import { BackgroundLayer } from './backgroundEditor.jsx'
 import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
@@ -1978,7 +1979,9 @@ export function Dashboard({ session, splashDone = true }) {
   }
 
   return (
-    <div className="radius-app-shell" style={{ ...styles.dashboardContainer, backgroundColor: c.bg, backgroundImage: userBackground && planInfo.plan === 'plus' ? `linear-gradient(rgba(5,7,12,.68), rgba(5,7,12,.78)), url("${userBackground}")` : c.bgGlow, backgroundSize: userBackground && planInfo.plan === 'plus' ? 'cover' : undefined, backgroundPosition: 'center', backgroundAttachment: 'fixed', color: c.text }}>
+    <>
+      {userBackground && planInfo.plan === 'plus' && <BackgroundLayer image={userBackground} />}
+    <div className="radius-app-shell" style={{ ...styles.dashboardContainer, backgroundColor: userBackground && planInfo.plan === 'plus' ? 'transparent' : c.bg, backgroundImage: userBackground && planInfo.plan === 'plus' ? 'none' : c.bgGlow, color: c.text }}>
       <ChatScreen
         SpeechRecognitionCtor={SpeechRecognitionCtor}
         abortControllerRef={abortControllerRef}
@@ -2100,6 +2103,7 @@ export function Dashboard({ session, splashDone = true }) {
         usedThisHour={usedThisHour}
       />
     </div>
+    </>
   )
 }
 
