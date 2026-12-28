@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getPalette } from './theme.js'
 import { BookmarkIcon, CopyIcon, DownloadIcon, PencilIcon, ReplyIcon, ShareIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons.jsx'
 import ReactMarkdown from 'react-markdown'
@@ -45,11 +45,27 @@ function SourceChips({ sources, c }) {
   )
 }
 
+// Sent messages taller than this (about 7 lines) are cropped, with a
+// "Show more" button underneath — like Gemini/ChatGPT — so a pasted question
+// does not fill the whole screen.
+const COLLAPSED_USER_H = 180
+
 function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
   const [solutionOpen, setSolutionOpen] = useState(!!defaultOpen)
+  const [expanded, setExpanded] = useState(false)
+  const [canCollapse, setCanCollapse] = useState(false)
+  const userTextRef = useRef(null)
+  useLayoutEffect(() => {
+    if (!isUser) return undefined
+    const el = userTextRef.current
+    const measure = () => { if (el) setCanCollapse(el.scrollHeight > COLLAPSED_USER_H + 8) }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [isUser, displayText])
   const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState('') // '' | 'word' | 'pptx' | 'failed'
   const collapsed = !isUser && kind === 'solution' && !solutionOpen
@@ -195,7 +211,11 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
           ...(isUser ? noSelectStyle : {}),
         }}
       >
-        <div style={{ lineHeight: '1.6' }} className="radius-markdown">
+        <div
+          ref={isUser ? userTextRef : undefined}
+          className="radius-markdown"
+          style={{ lineHeight: '1.6', ...(isUser && canCollapse && !expanded ? { maxHeight: `${COLLAPSED_USER_H}px`, overflow: 'hidden' } : {}) }}
+        >
           {slidesParsed ? (
             <>
               {slidesParsed.intro && renderMd(slidesParsed.intro)}
@@ -205,6 +225,16 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
           ) : renderMd(displayText)}
         </div>
       </div>
+      )}
+      {isUser && canCollapse && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          style={{ marginTop: '0.3rem', minHeight: '2rem', padding: '0.25rem 0.6rem', background: 'none', border: 'none', borderRadius: '8px', color: c.accent, fontSize: '0.8rem', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}
+        >
+          {expanded ? 'Show less ▾' : 'Show more ▸'}
+        </button>
       )}
       {!isUser && deck && <StudyDeck deck={deck} c={c} />}
       {!isUser && sources.length > 0 && <SourceChips sources={sources} c={c} />}
