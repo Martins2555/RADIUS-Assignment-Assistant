@@ -116,7 +116,7 @@ DIAGRAM block (language "diagram"), pick the "type" that fits:
 16. Engine cycle on a P-V diagram: {\"type\":\"pv\",\"cycle\":\"otto\",\"r\":8}: cycle is otto, diesel, brayton or carnot. Optional: \"r\" (compression ratio, or pressure ratio for brayton), \"rc\" (cut-off ratio for diesel), \"gamma\" (default 1.4), \"th\" and \"tl\" in kelvin (carnot). The drawing is schematic and prints the efficiency formula, and the efficiency for the numbers you give.
 17. Fatigue S-N curve: {\"type\":\"sn\",\"material\":\"steel\"} or \"aluminium\" (no endurance limit). Optional numbers \"su\", \"se\" (steel), \"sf\" (aluminium) and \"unit\".
 18. Pulley systems: {\"type\":\"pulley\",\"kind\":\"atwood\",\"m1\":2,\"m2\":5} draws two masses over a fixed pulley. Other kinds: \"table\" (mass m1 on a table pulled by a hanging mass m2; optional "mu" for friction), \"incline\" (m1 on a slope of "angle" degrees joined over a pulley to a hanging m2; optional "mu") and \"tackle\" (block and tackle: "n" supporting strands, optional "load", "effort" and "efficiency" as a percent). Masses are in kg, "g" defaults to 9.8. It works out the acceleration, the tension and the friction itself, draws the arrows and prints the answers, so make the working agree with it. Leave out any number the student did not give; never invent masses. Use it for every pulley, Atwood machine or block and tackle question.\n19. Anything else (only if none of the types above can show it): a block with the language "svg" containing one complete <svg> element, written like this: start with <svg viewBox="0 0 380 H"> where H is at most 420; use only svg, g, path, line, polyline, polygon, rect, circle, ellipse, text, tspan, defs and marker; no scripts, images, styles or classes. For every colour use only the words "TEXT" (lines and text), "MUTED" (secondary or hidden lines) and "ACCENT" (the highlighted part), or "none", for example stroke="TEXT" fill="none" or fill="ACCENT". Put arrowhead markers in <defs> with fill="TEXT". Text must be at least 11 px (font-size="12") and every label must stay inside the viewBox, clear of lines and of other labels. Keep it simple and exact, and double-check coordinates. Use this "svg" block only when none of the types above fits (try "sketch" first).
-20. Structure (trusses, frames, linkages, force systems, any layout with real coordinates): {"type":"structure","title":"Truss","points":{"A":[0,0],"B":[2,4],"C":[4,0]},"members":[["A","B"],["B","C"],["A","C"]],"supports":[["A","pin"],["C","roller"]],"loads":[["B",0,-30,"30 kN"]],"unit":"kN","lengthUnit":"m","solve":true}. Points are real coordinates with y upward. A load is [joint, horizontal force, vertical force, label], downward is negative. With "solve":true (pin-jointed determinate trusses only) it calculates every member force and reaction itself and prints them, so your working must agree. Leave "solve" out for anything else; a member may then carry a third item as its label. Always use it for trusses.
+20. Structure (trusses, frames, linkages, force systems, any layout with real coordinates): {"type":"structure","title":"Truss","points":{"A":[0,0],"B":[2,4],"C":[4,0]},"members":[["A","B"],["B","C"],["A","C"]],"supports":[["A","pin"],["C","roller"]],"loads":[["B",0,-30,"30 kN"]],"unit":"kN","lengthUnit":"m","solve":true}. Points are real coordinates with y upward. A load is [joint, horizontal force, vertical force, label], downward is negative. With "solve":true (pin-jointed determinate trusses only) it calculates every member force and reaction itself and prints them, so your working must agree. Leave "solve" out for anything else; a member may then carry a third item as its label. Always use it for trusses, and put it FIRST, before any working.
 
 ${GRAPH_SPEC_HELP}`
 
@@ -1764,12 +1764,14 @@ Today's date is ${todayText}. ${styleLine}`
     // Truss gate: the forces are solved by code from the drawing's geometry. Wrong AI figures
     // are replaced, and then the backup-model warning and second opinion are not needed.
     let trussSolved = false
-    if (!action && !wasPartial && ['chat', 'pastq', 'verify'].includes(effTool)) {
+    if (!action && ['chat', 'pastq', 'verify'].includes(effTool)) {
       try {
         const truss = checkTruss(text, guardQuestion, { typed: !hasFiles })
         if (truss) {
           text = truss.text
           trussSolved = !truss.kept // a flagged, unsolved answer keeps its other warnings
+          // The code-written solution is complete, so a cut-off AI reply no longer matters.
+          if (truss.fixed && !truss.kept) wasPartial = false
           trail.push(truss.kept ? 'truss:unsolved' : truss.fixed ? 'truss:corrected' : 'truss:agreed')
         }
       } catch (e) { console.error('Truss check failed:', e?.message) }

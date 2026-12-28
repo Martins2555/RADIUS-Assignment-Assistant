@@ -416,6 +416,12 @@ export function auditArithmetic(reply) {
         for (const s of [a, b]) if (s.plain) tol = Math.max(tol, 0.5 * 10 ** -s.dp * 1.0001)
         // Rounded decimals in working (80.86 - 3.32 - 18.77 = 58.77, or 6.67 x 10^-4) are not mistakes: allow 0.3%.
         if (a.hasDec || b.hasDec) tol = Math.max(tol, Math.max(Math.abs(a.value), Math.abs(b.value)) * 0.003)
+        // A sum of large terms that nearly cancels (-60 - 329.76 + 389.8 = 0.04) carries the
+        // rounding of the large terms, so judge it against them, not against the small result.
+        if ((a.hasDec || b.hasDec) && !(a.plain && b.plain)) {
+          const terms = (`${a.text} ${b.text}`.match(/\d+(?:\.\d+)?/g) || []).map(Number)
+          if (Math.abs(a.value) < 1 && Math.abs(b.value) < 1) tol = Math.max(tol, Math.max(...terms) * 0.0005)
+        }
         if (approx) tol = Math.max(tol, Math.max(Math.abs(a.value), Math.abs(b.value)) * 0.011)
         if (Math.abs(a.value - b.value) > tol) {
           out.push({ line: `${a.text} = ${b.text}`, stated: b.text, computed: sig(a.value, 6), statedValue: sig(b.value, 6) })
