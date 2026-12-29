@@ -26,8 +26,18 @@ export function normalise(q) {
     // letters) becomes plain dy/dt — the generic \frac rule below would turn
     // it into ((dy)/(dt)), which no equation pattern recognises.
     .replace(/\\d?frac\s*\{\s*d\s*y\s*\}\s*\{\s*d\s*([tx])\s*\}/gi, 'dy/d$1')
+    // LaTeX second derivative \frac{d^2y}{dt^2} (braces/spacing variants)
+    // becomes d2y/dt2, the form the second-order parser recognises.
+    .replace(/\\d?frac\s*\{\s*d\s*\^?\s*\{?\s*2\s*\}?\s*y\s*\}\s*\{\s*d\s*[tx]\s*\^?\s*\{?\s*2\s*\}?\s*\}/gi, 'd2y/dt2')
     .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '(($1)/($2))')
+    // LaTeX braced exponents: e^{-t}, t^{2x} -> e^(-t), t^(2x) (the tokenizer
+    // has no brace token; twice to catch one level of nesting).
+    .replace(/\^\{([^{}]+)\}/g, '^($1)').replace(/\^\{([^{}]+)\}/g, '^($1)')
     .replace(/\\(?:times|cdot|div)\b/g, (m) => (m.includes('div') ? '/' : '*'))
+    // LaTeX function names: \cos(2t), \exp(-t) -> cos(2t), exp(-t). Without
+    // this the tokenizer chokes on the backslash and the whole parse declines.
+    .replace(/\\(cos|sin|tan|exp|ln|log|sqrt|abs|arcsin|arccos|arctan|sinh|cosh|tanh)\b/gi, '$1')
+    .replace(/\\pi\b/g, 'pi')
     .replace(/\\(?:le|leq)\b/g, '<=').replace(/\\(?:ge|geq)\b/g, '>=')
     // LaTeX spacing/layout commands carry no meaning here.
     .replace(/\\(?:qquad|quad|hspace|vspace)\b(?:\s*\{[^{}]*\})?/g, ' ')
@@ -47,6 +57,10 @@ export function normalise(q) {
     // "t2 + 1" (a following '=' is excluded so y0 = ... stays an IC).
     .replace(/([tx])\s+squared\b/gi, '$1^2').replace(/([tx])\s+cubed\b/gi, '$1^3')
     .replace(/\b([txy])(\d)(?=\s*(?:[-+*\/^),.;]|$))/g, '$1^$2')
+    // Function written without parentheses: cos2t, sin t -> cos(2t), sin(t).
+    // Guarded so "cos t^2" is left alone (it declines safely rather than
+    // being silently re-read as (cos t)^2).
+    .replace(/(sin|cos|tan)\s*(\d+(?:\.\d*)?\s*[tx]|[tx])\b(?!\s*\^)/gi, '$1($2)')
 }
 
 // ---------------------------------------------------------------------------

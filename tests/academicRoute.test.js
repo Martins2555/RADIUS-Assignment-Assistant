@@ -20,10 +20,12 @@ vi.mock('../api/_supabase.js', () => ({
 
 const calls = []
 let replies = {}
+let lastBodyJson = ''
 globalThis.fetch = vi.fn(async (url, opts) => {
   const u = String(url)
   const gem = u.match(/models\/([^:]+):/)
   const body = JSON.parse(opts.body)
+  lastBodyJson = JSON.stringify(body)
   const model = gem ? gem[1] : body.model
   calls.push({ model, level: body.generationConfig?.thinkingConfig?.thinkingLevel, max: body.generationConfig?.maxOutputTokens })
   const status = replies[model] || 200
@@ -154,6 +156,17 @@ describe('routing through the real handler', () => {
     expect(text).toContain('NOT been verified by code')
     expect(text).toContain('A complete test answer') // AI text still present, below the banner
     expect(text.indexOf('NOT been verified')).toBeLessThan(text.indexOf('A complete test answer'))
+  })
+
+  it('the prompt forbids verification claims only when the ODE parser declines', async () => {
+    // Parseable (LaTeX second-order): solved by code, so no such instruction.
+    await ask(String.raw`y''+4y=8\cos(2t), y(0)=0, y'(0)=0, h=0.1, RK4, 0 <= t <= 1`)
+    expect(lastBodyJson).not.toContain('UNVERIFIED model arithmetic')
+    // Unparseable (nonlinear in y''): the model is told up front never to
+    // claim verification, so its text cannot contradict the banner.
+    await ask("y''^2 + y = t, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(lastBodyJson).toContain('UNVERIFIED model arithmetic')
+    expect(lastBodyJson).toContain('NEVER state or imply that it was verified')
   })
 })
 

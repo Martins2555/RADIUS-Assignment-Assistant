@@ -248,3 +248,62 @@ describe('standard-form second-order (bug report regression)', () => {
     expect(parseSystemQuestion("y''^2 + y = t, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")).toBeNull()
   })
 })
+
+// --- Production PDF regression (2026-12-29): the report question arrived
+// typed in LaTeX (\cos, \frac{d^2y}{dt^2}) and the parser declined it, so
+// the AI fabricated stages/tables while claiming verification. The same
+// equation in the phrasings students actually type must solve by code.
+describe('LaTeX and typed variants of the report equation', () => {
+  const LATEX_QS = [
+    String.raw`y''+4y=8\cos(2t), y(0)=0, y'(0)=0, h=0.1, RK4, 0 <= t <= 1`,
+    String.raw`Solve y'' + 4y = 8\cos(2t) with y(0) = 0 and y'(0) = 0 using RK4 with step size h = 0.1 on [0, 1]. Show the stages, error table and a convergence study.`,
+    String.raw`$\frac{d^2y}{dt^2} + 4y = 8\cos(2t)$, $y(0)=0$, $y'(0)=0$, RK4, $h=0.1$, $0 \le t \le 1$`,
+    String.raw`\frac{d^{2}y}{d t^{2}} + 4y = 8\cos(2t), y(0)=0, y'(0)=0, RK4, h=0.1, 0 <= t <= 1`,
+    "y'' + 4y = 8cos2t, y(0)=0, y'(0)=0, RK4, h=0.1, 0 <= t <= 1",
+  ]
+  for (const q of LATEX_QS) {
+    it(`solves: ${q.slice(0, 44)}`, () => {
+      const out = checkOdeSystem(q)
+      expect(out, q).not.toBeNull()
+      expect(out.result.failures).toEqual([])
+      const end = out.result.byMethod.rk4.at(-1).sNext
+      expect(end[0]).toBeCloseTo(1.81853972, 5)
+      expect(end[1]).toBeCloseTo(0.15411198, 5)
+      expect(out.result.exactFns[0](1)).toBeCloseTo(1.81859485, 6)
+      expect(out.result.exactFns[1](1)).toBeCloseTo(0.15400751, 6)
+      // values the fabricated PDF showed must never appear
+      expect(out.text).not.toContain('2.860038')
+      expect(out.text).not.toContain('2.361173')
+      expect(out.text).not.toContain('0.787687')
+    })
+  }
+
+  it('convergence shows fourth order for the sentence phrasing', () => {
+    const out = checkOdeSystem(LATEX_QS[1])
+    const runs = out.result.convergence.runs
+    expect(runs.length).toBeGreaterThanOrEqual(3)
+    for (const r of runs.slice(1)) expect(r.order).toBeGreaterThan(3.5)
+  })
+
+  it('generalises: different coefficients and forcing (not hardcoded)', () => {
+    // y'' + 5y' + 6y = 12 e^{2t}, y(0)=y'(0)=0
+    // exact: -3e^{-2t} + 2.4e^{-3t} + 0.6e^{2t}
+    const out = checkOdeSystem("y'' + 5y' + 6y = 12e^{2t}, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(out).not.toBeNull()
+    const exact1 = -3 * Math.exp(-2) + 2.4 * Math.exp(-3) + 0.6 * Math.exp(2)
+    expect(out.result.exactFns[0](1)).toBeCloseTo(exact1, 6)
+    const end = out.result.byMethod.rk4.at(-1).sNext
+    expect(Math.abs(end[0] - exact1)).toBeLessThan(1e-3)
+    expect(out.result.failures).toEqual([])
+  })
+
+  it('braced-exponent forcing e^{-t} solves with its resonance exact value', () => {
+    const out = checkOdeSystem("y'' + 2y' + y = e^{-t}, y(0)=1, y'(0)=0, RK4, h=0.1, 0 <= t <= 1")
+    expect(out).not.toBeNull()
+    expect(out.result.exactFns[0](1)).toBeCloseTo(2.5 * Math.exp(-1), 6)
+  })
+
+  it('ambiguous cos t^2 (no parens) declines safely instead of guessing', () => {
+    expect(parseSystemQuestion("y'' + 4y = 8cos t^2, y(0)=0, y'(0)=0, RK4, h=0.1, 0 <= t <= 1")).toBeNull()
+  })
+})
