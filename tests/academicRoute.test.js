@@ -353,3 +353,32 @@ describe('when Google is busy', () => {
     expect(res.body.result).toContain('First iteration in full')
     expect(res.body.result).toMatch(/Problem ID: `[0-9a-f]{8}`/)
   })
+describe('trial 16 exact minimal input through the real handler', () => {
+  it('bracketed LaTeX form with t\\leq1 is solved deterministically, no unverified banner', async () => {
+    const text = String.raw`[
+
+y''+3y'+2y=5e^{-t}
+
+]
+
+[
+
+y(0)=1,\quad y'(0)=0
+
+]
+
+[
+
+0\leq t\leq1,\quad h=0.1
+
+]`
+    const res = await ask(text)
+    expect(res.code).toBe(200)
+    expect(res.body.result.startsWith('**Please verify every numerical step')).toBe(false)
+    expect(res.body.result).toContain('1.01283562')
+    expect(res.body.result).toContain('0.23642171')
+    expect(res.body.result).toContain('1.27710575')
+    expect(res.body.result).toContain('First iteration in full')
+    expect(res.body.result).toContain('Problem ID: `2c0acc71`')
+  })
+})
