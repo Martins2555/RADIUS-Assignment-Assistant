@@ -810,8 +810,10 @@ function writeSystem(r) {
     parts.push(`## ${METHOD_NAME[method]} with h = ${g(p.h)}\n\n${formulas[method]}`)
     const shown = displayRows(rows)
     if (method === 'rk4') {
-      parts.push([`| n | tₙ | ${n0}ₙ | ${n1}ₙ | ${n0}ₙ₊₁ | ${n1}ₙ₊₁ |`, '|---|---|---|---|---|---|',
-        ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.s[1])} | ${f8(row.sNext[0])} | ${f8(row.sNext[1])} |` : '| … | … | … | … | … | … |')].join('\n'))
+      // Full stage breakdown: every step shows all four slope pairs, so the
+      // stage arithmetic can be followed and checked step by step.
+      parts.push([`| n | tₙ | ${n0}ₙ | ${n1}ₙ | k₁(${n0}) | k₁(${n1}) | k₂(${n0}) | k₂(${n1}) | k₃(${n0}) | k₃(${n1}) | k₄(${n0}) | k₄(${n1}) | ${n0}ₙ₊₁ | ${n1}ₙ₊₁ |`, '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+        ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.s[1])} | ${f8(row.k1[0])} | ${f8(row.k1[1])} | ${f8(row.k2[0])} | ${f8(row.k2[1])} | ${f8(row.k3[0])} | ${f8(row.k3[1])} | ${f8(row.k4[0])} | ${f8(row.k4[1])} | ${f8(row.sNext[0])} | ${f8(row.sNext[1])} |` : '| … | … | … | … | … | … | … | … | … | … | … | … | … | … |')].join('\n'))
       const s = rows[0]
       parts.push(`First step stage coordinates: $k_1$ at $(${g(s.t)}, ${f8(s.s[0])}, ${f8(s.s[1])})$; $k_2$ at $(${g(s.t + s.h / 2)}, ${f8(s.s2[0])}, ${f8(s.s2[1])})$; $k_3$ at $(${g(s.t + s.h / 2)}, ${f8(s.s3[0])}, ${f8(s.s3[1])})$; $k_4$ at $(${g(s.t + s.h)}, ${f8(s.s4[0])}, ${f8(s.s4[1])})$.`)
     } else if (method === 'heun') {
@@ -877,7 +879,14 @@ function writeSystem(r) {
     const end = byMethod[method][byMethod[method].length - 1].sNext
     return `$$\\boxed{y(${g(p.tEnd)}) \\approx ${f5(end[0])},\\qquad ${n1}(${g(p.tEnd)}) \\approx ${f5(end[1])} \\quad (${METHOD_NAME[method]},\\ h = ${g(p.h)})}$$`
   }).join('\n\n'))
-  parts.push(`_Every number above was computed by code and then re-computed independently (each Heun predictor/corrector and each RK4 stage) before being shown._`)
+  // Name only the methods actually used — an RK4-only answer must not
+  // talk about Heun predictors it never computed.
+  const verifyBits = []
+  if (p.methods.includes('euler')) verifyBits.push('each Euler slope')
+  if (p.methods.includes('heun')) verifyBits.push('each Heun predictor/corrector')
+  if (p.methods.includes('rk4')) verifyBits.push('each RK4 stage')
+  const verifyPhrase = verifyBits.length > 1 ? `${verifyBits.slice(0, -1).join(', ')} and ${verifyBits[verifyBits.length - 1]}` : verifyBits[0]
+  parts.push(`_Every number above was computed by code and then re-computed independently (${verifyPhrase}) before being shown._`)
   return parts.join('\n\n')
 }
 

@@ -375,3 +375,15 @@ describe('LaTeX-typed first-order question (production phrasing)', () => {
     expect(out.result.byMethod.euler.at(-1).yNext).toBeCloseTo(4.4375, 6)
   })
 })
+
+describe('method-aware closing line (scalar writer)', () => {
+  it('RK4-only answer never mentions Heun; all-methods names all three', () => {
+    const rk4Only = checkOde("dy/dt = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, RK4, h=0.5")
+    expect(rk4Only.text).not.toContain('Heun')
+    expect(rk4Only.text).toContain('(each RK4 stage coordinate)')
+    const all = checkOde("dy/dt = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, Euler, Heun, RK4, h=0.5")
+    expect(all.text).toContain('each Euler slope')
+    expect(all.text).toContain('each Heun predictor/corrector')
+    expect(all.text).toContain('each RK4 stage coordinate')
+  })
+})

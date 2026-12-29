@@ -798,7 +798,14 @@ export function writeOde(r) {
     const yEnd = byMethod[method][byMethod[method].length - 1].yNext
     return `$$\\boxed{y(${g(p.tEnd)}) \\approx ${f5(yEnd)} \\quad (${METHOD_NAME[method]},\\ h = ${g(p.h)})}$$`
   }).join('\n\n') + (exactFn ? `\n\n$$\\boxed{y(${g(p.tEnd)}) = ${f5(exactFn(p.tEnd))} \\quad \\text{(exact)}}$$` : ''))
-  parts.push(`_Every number above was computed by code and then re-computed independently (each Heun predictor/corrector and each RK4 stage coordinate) before being shown._`)
+  // Name only the methods actually used — an RK4-only answer must not
+  // talk about Heun predictors it never computed.
+  const verifyBits = []
+  if (p.methods.includes('euler')) verifyBits.push('each Euler slope')
+  if (p.methods.includes('heun')) verifyBits.push('each Heun predictor/corrector')
+  if (p.methods.includes('rk4')) verifyBits.push('each RK4 stage coordinate')
+  const verifyPhrase = verifyBits.length > 1 ? `${verifyBits.slice(0, -1).join(', ')} and ${verifyBits[verifyBits.length - 1]}` : verifyBits[0]
+  parts.push(`_Every number above was computed by code and then re-computed independently (${verifyPhrase}) before being shown._`)
   return parts.join('\n\n')
 }
 
