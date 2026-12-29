@@ -12,15 +12,15 @@
 // the reply says so and withholds the graph/final answer instead of letting
 // wrong numbers through silently (same pattern as _heatCheck.js).
 
-const NUM = '-?\\d+(?:\\.\\d+)?(?:\\s*/\\s*\\d+(?:\\.\\d+)?)?'
-const parseNum = (s) => {
+export const NUM = '-?\\d+(?:\\.\\d+)?(?:\\s*/\\s*\\d+(?:\\.\\d+)?)?'
+export const parseNum = (s) => {
   const [a, b] = String(s).split('/').map((x) => Number(x.trim()))
   return b === undefined ? a : a / b
 }
 const SUP = { '⁰': 0, '¹': 1, '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9 }
 const SUB = { '₀': 0, '₁': 1, '₂': 2, '₃': 3, '₄': 4, '₅': 5, '₆': 6, '₇': 7, '₈': 8, '₉': 9 }
 
-function normalise(q) {
+export function normalise(q) {
   return String(q || '')
     // LaTeX derivative fractions first: \frac{dy}{dt} (also \dfrac, spaced
     // letters) becomes plain dy/dt — the generic \frac rule below would turn
@@ -34,7 +34,7 @@ function normalise(q) {
     .replace(/\\[,;:!]/g, ' ').replace(/\\(?:left|right)\b/g, '')
     .replace(/[−–]/g, '-').replace(/[×·⋅]/g, '*').replace(/π/g, 'pi')
     // Copied/photographed symbols: prime ′, superscripts t², subscripts y₀.
-    .replace(/[′ʼ´]/g, "'")
+    .replace(/″/g, "''").replace(/[′ʼ´]/g, "'")
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => `^${SUP[c]}`)
     .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (c) => `${SUB[c]}`)
     .replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/∈/g, ' in ')
@@ -84,7 +84,7 @@ function tokenise(s) {
 
 const startsAtom = (tok) => tok.t === 'num' || tok.t === 'id' || (tok.t === 'op' && tok.v === '(')
 
-export function parseExpression(s) {
+export function parseExpression(s, varNames = ['y']) {
   const toks = tokenise(String(s))
   let pos = 0
   const peek = () => toks[pos]
@@ -133,8 +133,9 @@ export function parseExpression(s) {
         if (!FUNCS[tok.v]) throw new Error(`unknown function ${tok.v}`)
         return { k: 'call', fn: tok.v, a: arg }
       }
-      if (tok.v === 't' || tok.v === 'x') return { k: 'var', v: 't' }
-      if (tok.v === 'y') return { k: 'var', v: 'y' }
+      if (tok.v === 't' || tok.v === 'x') return { k: 'var', v: 't', idx: -1 }
+      const varIdx = varNames.indexOf(tok.v)
+      if (varIdx >= 0) return { k: 'var', v: tok.v, idx: varIdx }
       if (tok.v === 'e') return { k: 'num', v: Math.E }
       if (tok.v === 'pi') return { k: 'num', v: Math.PI }
       throw new Error(`unknown name ${tok.v}`)
@@ -146,15 +147,15 @@ export function parseExpression(s) {
   return ast
 }
 
-function evalAst(node, t, y) {
+function evalAst(node, t, s) {
   switch (node.k) {
     case 'num': return node.v
-    case 'var': return node.v === 't' ? t : y
-    case 'neg': return -evalAst(node.a, t, y)
-    case 'call': return FUNCS[node.fn](evalAst(node.a, t, y))
+    case 'var': return node.idx === -1 ? t : s[node.idx]
+    case 'neg': return -evalAst(node.a, t, s)
+    case 'call': return FUNCS[node.fn](evalAst(node.a, t, s))
     case 'bin': {
-      const l = evalAst(node.l, t, y)
-      const r = evalAst(node.r, t, y)
+      const l = evalAst(node.l, t, s)
+      const r = evalAst(node.r, t, s)
       if (node.op === '+') return l + r
       if (node.op === '-') return l - r
       if (node.op === '*') return l * r
@@ -165,9 +166,9 @@ function evalAst(node, t, y) {
   }
 }
 
-export function compileExpression(s) {
-  const ast = parseExpression(s)
-  const f = (t, y) => evalAst(ast, t, y)
+export function compileExpression(s, varNames = ['y']) {
+  const ast = parseExpression(s, varNames)
+  const f = (t, ...vals) => evalAst(ast, t, vals)
   return { ast, f, source: String(s).trim() }
 }
 
@@ -610,6 +611,22 @@ export function solveOde(p) {
       }
     }
   }
+  // Stability is a property of the method + step size + equation, separate
+  // from arithmetic correctness: for a decaying linear equation y' = Ay + q
+  // with A < 0, explicit Euler/Heun need |A|h <= 2 and RK4 needs |A|h <=
+  // 2.785293, otherwise the numerical solution grows instead of decaying —
+  // the stages verify perfectly against the explicit formulas and are still
+  // useless as an approximation. Flag that instead of presenting them.
+  const lin = linearForm(p.ast)
+  if (lin && lin.A < -1e-12) {
+    const limits = { euler: 2, heun: 2, rk4: 2.785293 }
+    for (const method of p.methods) {
+      const lim = limits[method]
+      if (Math.abs(lin.A) * p.h > lim) {
+        failures.push(`stability: ${method} needs h <= ${g(lim / Math.abs(lin.A))} for this decay rate but h = ${g(p.h)}`)
+      }
+    }
+  }
   return { p, byMethod, analytic, exactFn, convergence, failures }
 }
 
@@ -732,6 +749,9 @@ export function writeOde(r) {
         return `\n| ${g(run.h)} | ${f8(run.yEnd)} | ${run.error.toExponential(4)} | ${ratio === null ? '—' : ratio.toFixed(2)} | ${run.order === null ? '—' : run.order.toFixed(2)} |`
       }).join(''))
   }
+  if (failures.some((x) => x.startsWith('stability:'))) {
+    parts.push(`## Stability warning — read this before using the tables above\n\nThe arithmetic above follows the explicit formulas exactly, but at this step size the explicit method is **unstable** for this equation: errors grow at every step instead of decaying, so the values cannot be trusted as an approximation even though each stage checks out. Stability is not accuracy — a stable step can still be inaccurate, and an unstable step is wrong no matter how carefully it is computed. For a decay rate this fast, explicit Euler/Heun need $h \\\\le ${g(2 / Math.abs(analytic.A))}$ and RK4 needs $h \\\\le ${g(2.785293 / Math.abs(analytic.A))}$; re-run with a step size below the limit (and then check convergence by halving h) before using any result.`)
+  }
   if (failures.length) {
     parts.push(`**Do not rely on this result: independent verification disagreed (${failures.slice(0, 4).join('; ')}${failures.length > 4 ? '; …' : ''}).**`)
     return parts.join('\n\n')
@@ -756,7 +776,8 @@ export function writeOde(r) {
       points: [...convergence.runs].reverse().map((run) => [Number(run.h.toFixed(8)), Number(run.error.toFixed(8))]),
       line: true,
     }]
-    const errGraph = { type: 'graph', title: `${METHOD_NAME[convergence.method]} global error against step size (at ${v} = ${g(p.tEnd)})`, xlabel: 'h (step size)', ylabel: 'absolute error', series: errSeries }
+    const shortName = { euler: 'Euler', heun: 'Heun', rk4: 'RK4' }[convergence.method]
+    const errGraph = { type: 'graph', title: `${shortName} global error against step size at ${v} = ${g(p.tEnd)}`, xlabel: 'h step size', ylabel: 'absolute error', series: errSeries }
     parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
   }
   parts.push(`## Final answer\n\n` + p.methods.map((method) => {
@@ -767,10 +788,27 @@ export function writeOde(r) {
   return parts.join('\n\n')
 }
 
+// The question parsed, but explicit stepping overflowed (values ran to
+// infinity) — typical of a stiff equation at too large a step size, or a
+// solution that blows up inside the interval. Answer deterministically
+// with that diagnosis instead of declining to unverified AI arithmetic.
+function writeOdeFailure(p) {
+  const v = p.varName
+  const parts = []
+  parts.push(`## Problem\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
+  let lin = null
+  try { lin = linearForm(p.ast) } catch { lin = null }
+  const stableHint = lin && lin.A < -1e-12
+    ? ` This equation has a fast decay rate (${g(Math.abs(lin.A))}): explicit Euler/Heun are stable only for $h \\\\le ${g(2 / Math.abs(lin.A))}$ and RK4 only for $h \\\\le ${g(2.785293 / Math.abs(lin.A))}$, so try RK4 with h = ${g(2.785293 / Math.abs(lin.A))} or smaller.`
+    : ' Try again with a much smaller step size, or a shorter interval, and check by halving h whether the values settle.'
+  parts.push(`## Explicit stepping could not be completed\n\nStepping from $${p.fStr}$$ with h = ${g(p.h)} made the computed values overflow (run to infinity), so no reliable table or final answer can be shown for this step size. This usually means the equation is **stiff** at this h (a fast-decaying part that explicit methods can only follow with very small steps) or that the true solution itself blows up inside the interval. Stability is not accuracy: the step must first be small enough to be stable, and only then does accuracy improve as h shrinks.${stableHint} No numbers are presented here, because none computed this way at this h could be trusted.`)
+  return parts.join('\n\n')
+}
+
 export function checkOde(question) {
   const p = parseOdeQuestion(question)
   if (!p) return null
   const r = solveOde(p)
-  if (!r) return null
+  if (!r) return { text: writeOdeFailure(p), flagged: true, result: null }
   return { text: writeOde(r), flagged: r.failures.length > 0, result: r }
 }

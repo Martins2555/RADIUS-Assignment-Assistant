@@ -1,0 +1,250 @@
+import { describe, it, expect } from 'vitest'
+import { parseSystemQuestion, checkOdeSystem, verifySystemRows } from '../api/_odeSystemCheck.js'
+import { checkOde } from '../api/_odeCheck.js'
+
+// Generalisation milestone: second-order ODEs (reduced to a system), coupled
+// systems, nonlinear equations with no elementary closed form, and stiff
+// equations whose explicit steps must be flagged as unstable — never
+// dressed up with a fabricated exact solution.
+
+const near = (a, b, tol = 1e-8) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol)
+
+describe('second-order ODEs via reduction to a system', () => {
+  it('harmonic oscillator y\'\' = -y matches sin/cos, RK4 far closer than Euler', () => {
+    const q = "y'' = -y, y(0)=0, y'(0)=1, 0 <= t <= 2, Euler, Heun, RK4, h=0.25"
+    const p = parseSystemQuestion(q)
+    expect(p.kind).toBe('second')
+    expect(p.s0).toEqual([0, 1])
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(false)
+    expect(out.result.failures).toEqual([])
+    const rk4 = out.result.byMethod.rk4.at(-1).sNext
+    near(rk4[0], Math.sin(2), 1e-4)
+    near(rk4[1], Math.cos(2), 1e-4)
+    const euler = out.result.byMethod.euler.at(-1).sNext
+    expect(Math.abs(euler[0] - Math.sin(2))).toBeGreaterThan(Math.abs(rk4[0] - Math.sin(2)) * 10)
+    expect(out.text).toContain('reducing it to a first-order system')
+    // Linear constant-coefficient second-order equations now show their
+    // verified closed form (y'' = -y -> sin(t)) and exact step-point values.
+    expect(out.text).toContain('closed form is')
+    expect(out.text).toContain('\\sin(t)')
+    expect(out.text).toContain('## Exact values at the step points')
+    expect(out.text).toContain('0.90931') // boxed RK4 y(2)
+  })
+
+  it('damped oscillator with a y\' term matches the analytic reference', () => {
+    // y'' = -y' - 4y, y(0)=1, y'(0)=0. Exact: e^{-t/2}[cos(wt) + sin(wt)/(2w)], w = sqrt(15)/2.
+    const q = "y'' = -y' - 4y, y(0)=1, y'(0)=0, 0 <= t <= 2, RK4, h=0.1"
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(false)
+    const w = Math.sqrt(15) / 2
+    const exactY = Math.exp(-1) * (Math.cos(2 * w) + Math.sin(2 * w) / (2 * w))
+    near(out.result.byMethod.rk4.at(-1).sNext[0], exactY, 0.002)
+  })
+
+  it('accepts d2y/dt2 and d^2y/dt^2 writings and dy/dt(0) velocity conditions', () => {
+    expect(parseSystemQuestion("d2y/dt2 = -y, y(0)=0, y'(0)=1, 0 <= t <= 2, RK4, h=0.25")?.kind).toBe('second')
+    const p = parseSystemQuestion("d^2y/dt^2 = -y' - y, y(0)=1, dy/dt(0)=0, 0 <= t <= 1, RK4, h=0.25")
+    expect(p?.kind).toBe('second')
+    expect(p.s0).toEqual([1, 0])
+    expect(checkOdeSystem("d^2y/dt^2 = -y' - y, y(0)=1, dy/dt(0)=0, 0 <= t <= 1, RK4, h=0.25").flagged).toBe(false)
+  })
+
+  it('declines a second-order question missing the velocity initial condition', () => {
+    expect(parseSystemQuestion("y'' = -y, y(0)=1, 0 <= t <= 2, RK4, h=0.5")).toBeNull()
+    expect(parseSystemQuestion("y'' = -y, y(0)=0, y'(0)=1, 0 <= t <= 2, RK4")).toBeNull() // no step size
+  })
+})
+
+describe('coupled first-order systems', () => {
+  it('rotation system matches cos/-sin with verified stages', () => {
+    const q = 'dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, Euler, Heun, RK4, h=0.25'
+    const p = parseSystemQuestion(q)
+    expect(p.kind).toBe('coupled')
+    expect(p.rhsStrs).toEqual(['z', '-y'])
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(false)
+    expect(out.result.failures).toEqual([])
+    expect(verifySystemRows(p, 'rk4', out.result.byMethod.rk4)).toEqual([])
+    const end = out.result.byMethod.rk4.at(-1).sNext
+    near(end[0], Math.cos(2), 1e-4)
+    near(end[1], -Math.sin(2), 1e-4)
+    expect(out.text).toContain('No closed-form exact solution is shown') // coupled: not claimed
+    const graph = JSON.parse(out.text.match(/```graph\n([\s\S]*?)\n```/)[1])
+    for (const s of graph.series) expect(s.line).toBe(true)
+  })
+
+  it('accepts prime-form coupled systems', () => {
+    const q = "y' = z; z' = -y; y(0)=1; z(0)=0; 0 <= t <= 2; RK4, h=0.25"
+    const p = parseSystemQuestion(q)
+    expect(p?.kind).toBe('coupled')
+    const out = checkOdeSystem(q)
+    near(out.result.byMethod.rk4.at(-1).sNext[0], Math.cos(2), 1e-4)
+  })
+
+  it('decoupled linear pair may show exact solutions, verified per variable', () => {
+    const q = 'dy/dt = y, dz/dt = -z, y(0)=2, z(0)=3, 0 <= t <= 1, RK4, h=0.5'
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(false)
+    expect(out.result.exactFns[0]).toBeTruthy()
+    expect(out.result.exactFns[1]).toBeTruthy()
+    near(out.result.byMethod.rk4.at(-1).sNext[0], 2 * Math.E, 0.005)
+    near(out.result.byMethod.rk4.at(-1).sNext[1], 3 / Math.E, 0.005)
+    expect(out.text).toContain('Exact values at the step points')
+    expect(out.text).toContain('## Errors at t = 1')
+  })
+
+  it('nonlinear coupled system integrates without any exact claim', () => {
+    const q = 'dy/dt = y - y*z, dz/dt = y*z - z, y(0)=1.5, z(0)=0.5, 0 <= t <= 1, RK4, h=0.25'
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(false)
+    expect(out.result.failures).toEqual([])
+    expect(out.result.exactFns).toEqual([null, null])
+    expect(out.text).toContain('No closed-form exact solution is shown')
+  })
+
+  it('convergence study on a coupled system approaches fourth order', () => {
+    const q = 'dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, RK4, h=0.5, h=0.25, h=0.125, study convergence'
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(false)
+    const runs = out.result.convergence.runs
+    expect(runs[0].error).toBeGreaterThan(runs[1].error)
+    expect(runs[1].error).toBeGreaterThan(runs[2].error)
+    expect(runs[1].order).toBeGreaterThan(3.5)
+  })
+
+  it('declines three-variable systems and systems missing an initial condition', () => {
+    expect(parseSystemQuestion('dy/dt = y, dz/dt = z, dw/dt = w, y(0)=1, z(0)=1, w(0)=1, RK4, h=0.5 up to t=1')).toBeNull()
+    expect(parseSystemQuestion('dy/dt = z, dz/dt = -y, y(0)=1, 0 <= t <= 2, RK4, h=0.25')).toBeNull()
+  })
+
+  it('a stiff coupled system that overflows fails safe with a diagnosis, not numbers', () => {
+    const q = 'dy/dt = -10000y + z, dz/dt = y - z, y(0)=1, z(0)=1, 0 <= t <= 30, RK4, h=0.5'
+    const out = checkOdeSystem(q)
+    expect(out.flagged).toBe(true)
+    expect(out.text).toContain('could not be completed')
+    expect(out.text).toContain('Stability is not accuracy')
+  })
+})
+
+describe('nonlinear and stiff scalar equations (scalar engine)', () => {
+  it('y\' = y^2 - t integrates numerically with no fabricated closed form', () => {
+    const q = "y' = y^2 - t, y(0)=0.5, 0 <= t <= 1, RK4, h=0.25"
+    const out = checkOde(q)
+    expect(out).toBeTruthy()
+    expect(out.flagged).toBe(false)
+    expect(out.result.failures).toEqual([])
+    expect(out.text).toContain('No closed-form exact solution is shown')
+    expect(out.text).not.toContain('The closed form is')
+    const fine = checkOde("y' = y^2 - t, y(0)=0.5, 0 <= t <= 1, RK4, h=0.01")
+    near(out.result.byMethod.rk4.at(-1).yNext, fine.result.byMethod.rk4.at(-1).yNext, 0.002)
+  })
+
+  it('stiff decay at too large h is flagged unstable, with limits stated', () => {
+    const out = checkOde('dy/dt = -10y, y(0)=1, 0 <= t <= 2, Euler, RK4, h=0.5')
+    expect(out.flagged).toBe(true)
+    expect(out.text).toContain('Stability warning')
+    expect(out.text).toContain('Stability is not accuracy')
+    expect(out.text).toContain('0.278529') // RK4 limit 2.785293/10
+    expect(out.text).not.toContain('## Final answer')
+  })
+
+  it('singular equation fails safe deterministically instead of declining to the AI', () => {
+    const out = checkOde('dy/dt = 1/t, y(0)=0.5, 0 <= t <= 2, RK4, h=0.5')
+    expect(out.flagged).toBe(true)
+    expect(out.text).toContain('could not be completed')
+  })
+})
+
+// --- Critical bug report regression: y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0 ---
+// Standard-form second-order equations must parse, solve by coupled RK4 with
+// shared stage times, and show the exact resonance solution 2t·sin(2t).
+describe('standard-form second-order (bug report regression)', () => {
+  const REPORT_Q = "y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, Euler, Heun, RK4, h=0.1"
+
+  it('parses standard form by rearranging to y\'\' = ...', () => {
+    const p = parseSystemQuestion(REPORT_Q)
+    expect(p).not.toBeNull()
+    expect(p.kind).toBe('second')
+    expect(p.displayEq).toContain("y'' + 4y = 8cos(2t)")
+    expect(p.secondLinear.B).toBeCloseTo(0, 9)
+    expect(p.secondLinear.Cc).toBeCloseTo(4, 9)
+  })
+
+  it('first RK4 step: stage slopes use cos(2t) at the shared stage time', () => {
+    const out = checkOdeSystem(REPORT_Q)
+    const r0 = out.result.byMethod.rk4[0]
+    expect(r0.k1[0]).toBeCloseTo(0, 9)
+    expect(r0.k1[1]).toBeCloseTo(8, 9)
+    // stage 2 forcing at t=0.05 -> cos(0.1), not cos(0.05)
+    expect(r0.k2[0]).toBeCloseTo(0.4, 6)
+    expect(r0.k2[1]).toBeCloseTo(7.96003333, 5)
+    expect(r0.k3[0]).toBeCloseTo(0.39800167, 5)
+    expect(r0.k3[1]).toBeCloseTo(7.88003333, 5)
+    expect(r0.k4[0]).toBeCloseTo(0.78800333, 5)
+    expect(r0.k4[1]).toBeCloseTo(7.68133, 4)
+    expect(r0.sNext[0]).toBeCloseTo(0.03973344, 6)
+    expect(r0.sNext[1]).toBeCloseTo(0.78935775, 6)
+  })
+
+  it('exact resonance solution y = 2t sin(2t) and RK4 endpoint match the report', () => {
+    const out = checkOdeSystem(REPORT_Q)
+    const [ey, ev] = out.result.exactFns
+    expect(ey(1)).toBeCloseTo(1.81859485, 6)
+    expect(ev(1)).toBeCloseTo(0.15400751, 6)
+    expect(ey(0.1)).toBeCloseTo(0.03973387, 6)
+    const end = out.result.byMethod.rk4.at(-1).sNext
+    expect(end[0]).toBeCloseTo(1.81853972, 6)
+    expect(end[1]).toBeCloseTo(0.15411198, 6)
+    expect(out.result.failures).toEqual([])
+  })
+
+  it('answer text shows the closed form and correct exact values, never the wrong ones', () => {
+    const out = checkOdeSystem(REPORT_Q)
+    expect(out.text).toContain('closed form is')
+    expect(out.text).toContain('sin(2')
+    expect(out.text).toContain('1.81859485')
+    expect(out.text).toContain('0.15400751')
+    expect(out.text).not.toContain('2.62770')
+    expect(out.text).not.toContain('-0.78222')
+  })
+
+  it('convergence errors come from full precision and give fourth order', () => {
+    const q = "y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1, h=0.05, h=0.025, study convergence"
+    const out = checkOdeSystem(q)
+    const runs = out.result.convergence.runs
+    expect(runs[0].error).toBeCloseTo(0.00010447, 7)
+    expect(runs[1].error).toBeCloseTo(0.00000718, 7)
+    expect(runs[2].error).toBeCloseTo(0.00000047, 7)
+    expect(runs[1].order).toBeGreaterThan(3.5)
+    expect(runs[2].order).toBeGreaterThan(3.5)
+  })
+
+  it('rearranged variants parse to the same system', () => {
+    for (const q of [
+      "4y + y'' = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+      "2y'' + 8y = 16cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+      "y'' = 8cos(2t) - 4y, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+      "d^2y/dt^2 + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+    ]) {
+      const out = checkOdeSystem(q)
+      expect(out, q).not.toBeNull()
+      const end = out.result.byMethod.rk4.at(-1).sNext
+      expect(end[0]).toBeCloseTo(1.81853972, 5)
+      expect(end[1]).toBeCloseTo(0.15411198, 5)
+    }
+  })
+
+  it('exact closed forms for damped families, with parenthesised polynomials', () => {
+    const out1 = checkOdeSystem("y'' + 2y' + y = e^t, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(out1.result.exactFns[0](1)).toBeCloseTo(1.13941976, 6)
+    expect(out1.text).toContain('(0.5')
+    expect(out1.text).toContain(') e^{-t}')
+    const out2 = checkOdeSystem("y'' + 2y' + y = e^(-t), y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(out2.result.exactFns[0](1)).toBeCloseTo(0.91969860, 6)
+  })
+
+  it('declines an equation nonlinear in the acceleration', () => {
+    expect(parseSystemQuestion("y''^2 + y = t, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")).toBeNull()
+  })
+})

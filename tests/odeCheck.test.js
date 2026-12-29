@@ -262,6 +262,7 @@ describe('question handling', () => {
     expect(conv.text).toContain('15.46')
     // The error-vs-step-size graph is drawn from the same verified runs.
     const errGraph = JSON.parse(conv.text.match(/## Error against step size[\s\S]*?```graph\n([\s\S]*?)\n```/)[1])
+    expect(errGraph.title).not.toContain('(') // no parenthesis to lose/strip in the PDF
     near(errGraph.series[0].points[0][1], 0.00001696, 1e-7)
     near(errGraph.series[0].points[2][1], 0.00386672, 1e-7)
   })
@@ -352,11 +353,15 @@ describe('question handling', () => {
       'dy/dt + y = t, y(0) = 1, 0 <= t <= 2, RK4, h = 0.5', // implicit LHS
       'Q1: dy/dt = y; y(0)=1; RK4 h=0.5 up to t=1; Q2: dy/dt = -y; y(0)=2; Euler h=0.25 up to t=2', // two problems
       'dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, RK4', // no step size
-      'dy/dt = 1/t, y(0) = 0.5, 0 <= t <= 2, RK4, h = 0.5', // singular at t0: solver must fail safe
     ]
     for (const q of shouldDecline) {
       expect(parseOdeQuestion(q) === null || checkOde(q) === null, q).toBe(true)
       expect(looksLikeOdeQuestion(q), q).toBe(true) // detector fires, so the warning path engages
     }
+    // Singular at t0: parses, but explicit stepping overflows — the gate now
+    // answers with a flagged diagnosis instead of declining to the AI.
+    const singular = checkOde('dy/dt = 1/t, y(0) = 0.5, 0 <= t <= 2, RK4, h = 0.5')
+    expect(singular.flagged).toBe(true)
+    expect(singular.text).toContain('could not be completed')
   })
 })
