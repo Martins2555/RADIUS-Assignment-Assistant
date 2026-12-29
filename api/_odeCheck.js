@@ -238,17 +238,22 @@ export function analyticalSolution(ast, t0, y0) {
   if (!lin) return null
   const { A, q } = lin
   let fn
+  let P = null
+  let C = null
   if (Math.abs(A) < 1e-15) {
     fn = (t) => y0 + q.reduce((s, c, k) => s + c * (t ** (k + 1) - t0 ** (k + 1)) / (k + 1), 0)
   } else {
     // G(s) = e^{-A s} P(s) with P' - A P = q  =>  -A p_k + (k+1) p_{k+1} = q_k.
+    // The closed form is P(t) + C·e^{A(t−t0)} with C = y0 − P(t0) (kept for display).
     const mu = -A
     const p = []
     for (let k = q.length - 1; k >= 0; k--) p[k] = ((q[k] || 0) - (k + 1) * (p[k + 1] || 0)) / mu
+    P = p
+    C = y0 - p.reduce((s, c, k) => s + (c || 0) * t0 ** k, 0)
     const G = (s) => Math.exp(mu * s) * p.reduce((sum, c, k) => sum + c * s ** k, 0)
     fn = (t) => Math.exp(A * (t - t0)) * y0 + Math.exp(A * t) * (G(t) - G(t0))
   }
-  return { fn, A, q }
+  return { fn, A, q, P, C }
 }
 
 // ---------------------------------------------------------------------------
@@ -433,6 +438,20 @@ export function parseOdeQuestion(question) {
   if (/rk4|runge[- ]kutta/i.test(q)) methods.push('rk4')
   if (!methods.length) return null
 
+  // Unsupported shapes must decline here (the handler then warns that the
+  // working is unverified) rather than half-solve: systems (a second
+  // dependent variable with its own derivative), second derivatives, and
+  // two different equations for the same variable in one question.
+  const depVars = new Set([...q.matchAll(/\bd([a-z])\s*\/\s*d[tx]\b/gi)].map((mm) => mm[1].toLowerCase()))
+  if (depVars.size > 1) return null
+  if (/d2\s*y|d\^2\s*y|y''/.test(q)) return null
+  const segmentRhss = new Set()
+  for (const seg of q.split(';')) {
+    const sm = seg.match(/\bd[a-z]\s*\/\s*d[tx]\s*=\s*([^,;]+)/i) || seg.match(/\by'\s*(?:\(\s*[tx]\s*\))?\s*=\s*([^,;]+)/i)
+    if (sm) segmentRhss.add(sm[1].replace(/\s+/g, '').toLowerCase())
+  }
+  if (segmentRhss.size > 1) return null
+
   // The differential equation.
   let fStr = null
   let varName = 't'
@@ -445,9 +464,17 @@ export function parseOdeQuestion(question) {
   fStr = m[dep ? 2 : 1].split(/,\s*(?=y\s*\(|y0\b|with\b|given\b|initial\b)/i)[0]
   // The equation ends where the next statement begins (initial condition, step
   // size, or instruction) — matters for transcribed/photo text on one line.
-  const cutAt = fStr.search(/\s+(?:y\s*\(\s*-?\d|h\s*=\s*-?\d|y0\s*=|with\b|given\b|where\b|unless\b|initial\b|find\b|using\b|use\b|take\b|for\b|solve\b)/i)
+  const cutAt = fStr.search(/\s+(?:y\s*\(\s*-?\d|h\s*=\s*-?\d|y0\s*=|with\b|given\b|where\b|unless\b|initial\w*|starting\b|and\b|then\b|find\b|using\b|use\b|take\b|for\b|solve\b)/i)
   if (cutAt > 0) fStr = fStr.slice(0, cutAt)
   fStr = fStr.trim().replace(/[.,]+$/, '').trim()
+  // A connector the cut missed ("... + 1 and" before y(0) = ...) is not part
+  // of the equation; strip trailing connectors so compilation cannot fail on
+  // the sentence around the mathematics.
+  for (;;) {
+    const stripped = fStr.replace(/[\s,]+(?:and|then|also|where|with|given|initially|initial|starting)$/i, '').trim().replace(/[.,]+$/, '').trim()
+    if (stripped === fStr) break
+    fStr = stripped
+  }
   let compiled
   try { compiled = compileExpression(fStr) } catch { return null }
   const probe = (() => { try { return compiled.f(0.3, 0.7) } catch { return NaN } })()
@@ -487,11 +514,11 @@ export function parseOdeQuestion(question) {
   }
   for (const mm of q.matchAll(new RegExp(`y\\s*\\(\\s*(${NUM})\\s*\\)\\s*=\\s*(${NUM})`, 'gi'))) {
     const around = q.slice(Math.max(0, mm.index - 50), mm.index + mm[0].length + 25)
-    const explicit = /(initial|starting|condition|given)\b/i.test(around)
+    const explicit = /(initial\w*|starting|condition|given)\b/i.test(around)
     addIc(parseNum(mm[1]), parseNum(mm[2]), explicit ? 2 : 1)
   }
   for (const mm of q.matchAll(new RegExp(`\\by0\\s*=\\s*(${NUM})`, 'gi'))) addIc(0, parseNum(mm[1]), 3)
-  for (const mm of q.matchAll(new RegExp(`(?:initial|starting)[^.\\n]{0,50}?\\by\\s*=\\s*(${NUM})`, 'gi'))) addIc(0, parseNum(mm[1]), 3)
+  for (const mm of q.matchAll(new RegExp(`(?:initial\\w*|starting)[^.\\n]{0,50}?\\by\\s*=\\s*(${NUM})`, 'gi'))) addIc(0, parseNum(mm[1]), 3)
   for (const mm of q.matchAll(new RegExp(`(?:when|at)\\s*[tx]\\s*=\\s*(${NUM})[^.;]{0,25}?\\by\\s*=\\s*(${NUM})`, 'gi'))) addIc(parseNum(mm[1]), parseNum(mm[2]), 3)
   if (!icScores.size) return null
   const icPairs = [...icScores.entries()].map(([k, score]) => { const [t, y] = k.split(',').map(Number); return { t, y, score } })
@@ -534,7 +561,7 @@ export function parseOdeQuestion(question) {
   // Step size(s).
   const hs = []
   for (const mm of q.matchAll(new RegExp(`\\bh\\s*=\\s*(${NUM})`, 'gi'))) hs.push(parseNum(mm[1]))
-  for (const mm of q.matchAll(new RegExp(`step size(?:\\s+of)?\\s*=?\\s*(${NUM})`, 'gi'))) hs.push(parseNum(mm[1]))
+  for (const mm of q.matchAll(new RegExp(`step[-\\s]size(?:\\s+of)?\\s*=?\\s*(${NUM})`, 'gi'))) hs.push(parseNum(mm[1]))
   for (const mm of q.matchAll(new RegExp(`steps?\\s+of\\s+(${NUM})`, 'gi'))) hs.push(parseNum(mm[1]))
   let h = null
   let convHs = distinct(hs.filter((v) => v > 0))
@@ -598,9 +625,37 @@ function polyStr(q, varName) {
     if (!c) continue
     const base = k === 0 ? '' : k === 1 ? varName : `${varName}^${k}`
     const mag = Math.abs(c)
-    terms.push(`${terms.length ? (c < 0 ? ' - ' : ' + ') : (c < 0 ? '-' : '')}${g(mag)}${base ? ` ${base}` : ''}`)
+    const magStr = mag === 1 && base ? '' : g(mag)
+    terms.push(`${terms.length ? (c < 0 ? ' - ' : ' + ') : (c < 0 ? '-' : '')}${magStr}${magStr && base ? ' ' : ''}${base}`)
   }
   return terms.length ? terms.join('') : '0'
+}
+
+// The closed form itself, for display: y(t) = P(t) + C·e^{A(t−t0)} for the
+// linear family (P from analyticalSolution), or the integrated polynomial
+// when A = 0. Formatted from the same coefficients the values are computed
+// from — the derivation the student sees can never disagree with the tables.
+function closedFormStr(analytic, p) {
+  const { A, q, P, C } = analytic
+  const v = p.varName
+  if (!A) {
+    const coeffs = []
+    let constTerm = p.y0
+    for (let k = 0; k < q.length; k++) constTerm -= ((q[k] || 0) * p.t0 ** (k + 1)) / (k + 1)
+    coeffs[0] = constTerm
+    for (let k = 0; k < q.length; k++) coeffs[k + 1] = (q[k] || 0) / (k + 1)
+    return `y(${v}) = ${polyStr(coeffs, v)}`
+  }
+  const core = p.t0 === 0 ? v : p.t0 < 0 ? `(${v} + ${g(-p.t0)})` : `(${v} - ${g(p.t0)})`
+  const prefix = A === 1 ? '' : A === -1 ? '-' : g(A)
+  const expTerm = `e^{${prefix}${core}}`
+  let expr = ''
+  if (P && P.some((c) => c)) expr = polyStr(P, v)
+  if (C) {
+    const term = `${g(Math.abs(C))}${expTerm}`
+    expr = expr ? `${expr} ${C < 0 ? '-' : '+'} ${term}` : `${C < 0 ? '-' : ''}${term}`
+  }
+  return `y(${v}) = ${expr || '0'}`
 }
 
 function displayRows(rows) {
@@ -618,7 +673,7 @@ export function writeOde(r) {
     const qStr = polyStr(q, v)
     const qEmpty = q.every((c) => !c)
     const rhs = !A ? qStr : qEmpty ? `${g(A)}y` : qStr.startsWith('-') ? `${g(A)}y - ${qStr.slice(1)}` : `${g(A)}y + ${qStr}`
-    parts.push(`## Exact solution (for comparison)\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form, worked out by code and verified by substituting it back into the equation. Equations outside this family are solved numerically below, with no claim of an exact closed form.`)
+    parts.push(`## Exact solution (for comparison)\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form, worked out by code and verified by substituting it back into the equation. Equations outside this family are solved numerically below, with no claim of an exact closed form.\n\nThe closed form is ${'$$'}${closedFormStr(analytic, p)}${'$$'} — worked out by code, then differentiated and substituted back into the equation and checked against the initial condition before any value below was written.`)
   } else {
     parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS computes exact closed forms only for a defined family: **first-order linear** equations $y' = Ay + q(t)$ with constant $A$ and polynomial $q(t)$, solved by integrating factor. This equation is outside that family, so nothing below claims to be exact: the tables are deterministic numerical-method results, and every intermediate stage was independently re-computed and verified before being shown.`)
   }
@@ -685,11 +740,11 @@ export function writeOde(r) {
   if (exactFn) {
     const pts = []
     for (let i = 0; i <= 40; i++) { const t = p.t0 + (p.tEnd - p.t0) * i / 40; pts.push([Number(t.toFixed(8)), Number(exactFn(t).toFixed(8))]) }
-    series.push({ name: 'Exact', points: pts })
+    series.push({ name: 'Exact', points: pts, line: true, markers: false })
   }
   for (const method of p.methods) {
     const rows = byMethod[method]
-    series.push({ name: METHOD_NAME[method], points: [[Number(p.t0.toFixed(8)), Number(p.y0.toFixed(8))], ...rows.map((row) => [Number((row.t + row.h).toFixed(8)), Number(row.yNext.toFixed(8))])] })
+    series.push({ name: METHOD_NAME[method], points: [[Number(p.t0.toFixed(8)), Number(p.y0.toFixed(8))], ...rows.map((row) => [Number((row.t + row.h).toFixed(8)), Number(row.yNext.toFixed(8))])], line: true })
   }
   const graph = { type: 'graph', title: 'Numerical solution compared with the exact solution', xlabel: `${v} (${v === 't' ? 'time' : 'x'})`, ylabel: 'y', series }
   parts.push(`## Comparison graph\n\n\`\`\`graph\n${JSON.stringify(graph)}\n\`\`\``)
@@ -699,6 +754,7 @@ export function writeOde(r) {
     const errSeries = [{
       name: `${METHOD_NAME[convergence.method]} absolute error`,
       points: [...convergence.runs].reverse().map((run) => [Number(run.h.toFixed(8)), Number(run.error.toFixed(8))]),
+      line: true,
     }]
     const errGraph = { type: 'graph', title: `${METHOD_NAME[convergence.method]} global error against step size (at ${v} = ${g(p.tEnd)})`, xlabel: 'h (step size)', ylabel: 'absolute error', series: errSeries }
     parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
