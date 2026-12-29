@@ -20,7 +20,7 @@ import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
-import { checkOde } from './_odeCheck.js'
+import { checkOde, looksLikeOdeQuestion } from './_odeCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1651,7 +1651,11 @@ Today's date is ${todayText}. ${styleLine}`
           console.error(`Provider ${attempt.label} threw:`, e?.message)
           const ranFor = ((Date.now() - attemptStartAt) / 1000).toFixed(1)
           const silent = e?.name === 'AbortError' || /abort/i.test(e?.message || '')
-          if (attempt.label.startsWith('gemini:')) geminiSilent = silent ? geminiSilent + 1 : 0
+          // Only a long silence counts toward skipping the remaining Gemini models.
+          // A model aborted at its short first-word handover (a few seconds) was
+          // still thinking, not necessarily stuck — counting those here skipped
+          // untried stronger models and handed questions to backups (request logs).
+          if (attempt.label.startsWith('gemini:')) geminiSilent = silent ? (parseFloat(ranFor) >= 9 ? geminiSilent + 1 : geminiSilent) : 0
           if (silent && attempt.label.startsWith('gemini:')) {
             silentModels.set(attempt.label.slice(7), Date.now())
             if (!attempt.lastResort && geminiNeedsCooldown(null, e)) queueGeminiLastChance()
@@ -1817,6 +1821,8 @@ Today's date is ${todayText}. ${styleLine}`
           trussSolved = !ode.flagged // the other answer checks are then not needed
           wasPartial = false // the code-written solution is complete
           trail.push(ode.flagged ? 'ode:flagged' : 'ode:solved')
+        } else if (usable && looksLikeOdeQuestion(odeQuestion)) {
+          trail.push('ode:unparsed') // numerical ODE question the strict parser declined — visible in request logs
         }
       } catch (e) { console.error('ODE check failed:', e?.message) }
     }

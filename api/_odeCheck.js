@@ -391,6 +391,15 @@ export function convergenceStudy(solver, f, base, hs, exactFn) {
 // ---------------------------------------------------------------------------
 function distinct(values) { return [...new Set(values.map((v) => Math.round(v * 1e12) / 1e12))] }
 
+// Does this look like a numerical-ODE question at all? Used only so the request
+// log can record "ode:unparsed" when the strict parser declines (diagnosis).
+export function looksLikeOdeQuestion(question) {
+  const q = normalise(question)
+  const method = /rk4|runge[- ]kutta|heun|improved\s+euler|forward\s+euler|euler'?s\s+method|\beuler\b/i.test(q)
+  const equation = /dy\s*\//i.test(q) || /y'\s*=/i.test(q) || /f\s*\(\s*[tx]\s*,\s*y\s*\)\s*=/i.test(q)
+  return method && equation
+}
+
 export function parseOdeQuestion(question) {
   const q = normalise(question)
 
@@ -406,8 +415,9 @@ export function parseOdeQuestion(question) {
   let fStr = null
   let varName = 't'
   const dep = q.match(/dy\s*\/\s*d([tx])\s*=\s*([^;\n]+)/i)
-  const prime = !dep && q.match(/(?:^|[\n;])\s*y'(?:\s*\(t\))?\s*=\s*([^;\n]+)/i)
-  const m = dep || prime
+  const prime = !dep && q.match(/y'\s*(?:\(\s*[tx]\s*\))?\s*=\s*([^;\n]+)/i)
+  const funcForm = !dep && !prime && q.match(/f\s*\(\s*[tx]\s*,\s*y\s*\)\s*=\s*([^;\n]+)/i)
+  const m = dep || prime || funcForm
   if (!m) return null
   if (dep) varName = dep[1].toLowerCase()
   fStr = m[dep ? 2 : 1].split(/,\s*(?=y\s*\(|y0\b|with\b|given\b|initial\b)/i)[0]
@@ -430,7 +440,8 @@ export function parseOdeQuestion(question) {
   const ics = []
   for (const mm of q.matchAll(new RegExp(`y\\s*\\(\\s*(${NUM})\\s*\\)\\s*=\\s*(${NUM})`, 'gi'))) ics.push([parseNum(mm[1]), parseNum(mm[2])])
   for (const mm of q.matchAll(new RegExp(`\\by0\\s*=\\s*(${NUM})`, 'gi'))) ics.push([0, parseNum(mm[1])])
-  for (const mm of q.matchAll(new RegExp(`initial[^.\\n]{0,50}?\\by\\s*=\\s*(${NUM})`, 'gi'))) ics.push([0, parseNum(mm[1])])
+  for (const mm of q.matchAll(new RegExp(`(?:initial|starting)[^.\\n]{0,50}?\\by\\s*=\\s*(${NUM})`, 'gi'))) ics.push([0, parseNum(mm[1])])
+  for (const mm of q.matchAll(new RegExp(`(?:when|at)\\s*[tx]\\s*=\\s*(${NUM})[^.;]{0,25}?\\by\\s*=\\s*(${NUM})`, 'gi'))) ics.push([parseNum(mm[1]), parseNum(mm[2])])
   const icKeys = distinct(ics.map(([a, b]) => a * 1e6 + b))
   if (ics.length !== icKeys.length && icKeys.length > 1) return null
   if (!ics.length) return null
@@ -438,16 +449,26 @@ export function parseOdeQuestion(question) {
   if (!ics.every(([a, b]) => a === t0 && b === y0)) return null
 
   // End time: an explicit interval wins; otherwise one unambiguous target.
+  // Interval patterns must mention t/x (or the word interval/from/between) — a
+  // bare "[a, b]" could be a list of step sizes, which an earlier version of
+  // this parser mistook for the time interval on long assignment questions.
   let tEnd = null
-  const interval = q.match(new RegExp(`(?:\\[\\s*(${NUM})\\s*,\\s*(${NUM})\\s*\\]|(${NUM})\\s*(?:<=|<)\\s*[tx]\\s*(?:<=|<)\\s*(${NUM})|[tx]\\s+in\\s+\\[?\\s*(${NUM})\\s*(?:,|to|-)\\s*(${NUM}))`, 'i'))
-  if (interval) tEnd = parseNum(interval[2] || interval[4] || interval[6])
-  if (tEnd === null || tEnd === undefined) {
-    const ends = []
-    for (const mm of q.matchAll(new RegExp(`(?:up to|until|at|find|compute|determine|calculate)[^.;\\n]{0,25}?(?:[tx]\\s*=\\s*|y\\s*\\(\\s*)(${NUM})`, 'gi'))) ends.push(parseNum(mm[1]))
-    for (const mm of q.matchAll(new RegExp(`(?:[tx]\\s*(?:up to|=)\\s*)(${NUM})`, 'gi'))) ends.push(parseNum(mm[1]))
-    const valid = distinct(ends.filter((v) => v > t0))
-    if (valid.length !== 1) return null
-    tEnd = valid[0]
+  const interval =
+    q.match(new RegExp(`(${NUM})\\s*(?:<=|<)\\s*[tx]\\s*(?:<=|<)\\s*(${NUM})`, 'i')) ||
+    q.match(new RegExp(`[tx]\\s+in\\s+\\[?\\s*(${NUM})\\s*(?:,|to|-)\\s*(${NUM})`, 'i')) ||
+    q.match(new RegExp(`(?:interval|from)\\s*[^0-9]{0,12}(${NUM})\\s*(?:,|to|-)\\s*(${NUM})`, 'i')) ||
+    q.match(new RegExp(`between\\s+(${NUM})\\s+and\\s+(${NUM})`, 'i'))
+  if (interval) tEnd = parseNum(interval[2])
+  if (tEnd === null || tEnd === undefined || !Number.isFinite(tEnd)) {
+    const strong = []
+    const generic = []
+    for (const mm of q.matchAll(new RegExp(`(?:up to|until|find|compute|determine|calculate|evaluate)[^.;\\n]{0,30}?(?:[tx]\\s*=\\s*|y\\s*\\(\\s*)(${NUM})`, 'gi'))) strong.push(parseNum(mm[1]))
+    for (const mm of q.matchAll(new RegExp(`(?:[tx]\\s*(?:up to|=)\\s*)(${NUM})`, 'gi'))) generic.push(parseNum(mm[1]))
+    const sValid = distinct(strong.filter((v) => v > t0))
+    const gValid = distinct(generic.filter((v) => v > t0))
+    if (sValid.length === 1) tEnd = sValid[0]
+    else if (!sValid.length && gValid.length === 1) tEnd = gValid[0]
+    else return null
   }
   if (!(tEnd > t0)) return null
 
@@ -458,8 +479,14 @@ export function parseOdeQuestion(question) {
   for (const mm of q.matchAll(new RegExp(`steps?\\s+of\\s+(${NUM})`, 'gi'))) hs.push(parseNum(mm[1]))
   let h = null
   let convHs = distinct(hs.filter((v) => v > 0))
-  if (convHs.length === 1) h = convHs[0]
-  else if (convHs.length > 1) h = convHs[0]
+  if (convHs.length) {
+    // The methods' step size is usually the one mentioned most often; other
+    // values (e.g. an error-plot list h = 0.125, 0.25, 0.5) should not hijack it.
+    const counts = new Map()
+    for (const v of convHs) counts.set(v, hs.filter((x) => x === v).length)
+    h = convHs.reduce((best, v) => (counts.get(v) > counts.get(best) ? v : best), convHs[0])
+    convHs = [...convHs].sort((a, b) => b - a) // descending, for the order calculation
+  }
   if (h === null) {
     const nMatch = q.match(/using\s+(\d+)\s+steps/i) || q.match(/\b(\d+)\s+steps?\b/i)
     if (nMatch && Number(nMatch[1]) > 0) h = (tEnd - t0) / Number(nMatch[1])

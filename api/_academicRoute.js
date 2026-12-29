@@ -1,9 +1,12 @@
 // Decides when a request is real study work, and how much care it gets.
 // Plain code, no AI call, so it adds no waiting by itself.
 
-// Newest and strongest first. Each model has its own quota, so the later ones are
+// Strongest/fastest first. Each model has its own quota, so the later ones are
 // safety nets. Change the order in Vercel with ACADEMIC_MODELS_ORDER.
-const DEFAULT_ACADEMIC_MODELS = 'gemini-helium,gemini-3.5-flash-lite'
+// (Request logs, Dec 2026: helium stayed silent past the whole first-wait on most
+// hard questions, so 3.8-flash — strong and much quicker to start — goes first
+// and gets the long wait; helium is second, lite is the safety net.)
+const DEFAULT_ACADEMIC_MODELS = 'gemini-3.8-flash,gemini-helium,gemini-3.5-flash-lite'
 
 const SMALL_TALK_RE = /^(?:(?:hi|hii+|hello|hey|yo|good (?:morning|afternoon|evening|day|night)|how are you(?: doing)?|how far|how you dey|what'?s up|sup|thanks?(?: you)?|thank you(?: (?:so|very) much)?|ok(?:ay)?|alright|cool|nice|great|bye|goodbye|see you)(?:\s+(?:there|radius|bro|sir|man))?[\s,.!?]*)+$/i
 
@@ -49,11 +52,13 @@ export function academicThinking(env = {}) {
 }
 
 // How long to wait for the first word (milliseconds). Hard questions give the
-// strong model a little longer to start thinking, and hand over faster after it,
-// so primary + quick Gemini + backup still fit inside about 20 seconds.
+// primary model longer to start thinking. Every later model gets at least 5s:
+// aborting it after 2.5s (an earlier experiment) manufactured "silent" failures
+// that then triggered the Gemini-skip counter, keeping stronger models from
+// ever being tried while backups answered (seen in the request logs).
 export function academicFirstWait(isPrimary, hard = false) {
   if (isPrimary) return hard ? 14000 : 11000
-  return hard ? 2500 : 5000
+  return 5000
 }
 
 // Gemini models that accept a thinking level.

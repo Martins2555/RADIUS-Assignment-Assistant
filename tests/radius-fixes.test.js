@@ -99,6 +99,22 @@ test('a plain-language show-map request counts as an explicit drawing request wi
   assert.equal(final.drawn, 0)
 })
 
+test('a title-first graph spec written as plain text becomes a drawn graph, never raw JSON', () => {
+  // Regression: specs like {"title": ..., "series": ...} with no "type" key used
+  // to slip past detection and reach the student as literal code text.
+  const spec = { title: 'Exact vs Numerical (h=0.5)', xlabel: 't', ylabel: 'y', series: [{ name: 'Exact', points: [[0, 0.5], [1, 2.6], [2, 5.3]] }] }
+  for (const text of [
+    `Here is the graph:\n\ngraph ${JSON.stringify(spec)}\n\nDone.`,
+    `Here it is.\n\n\`\`\`graph ${JSON.stringify(spec)}\`\`\`\n\nDone.`,
+  ]) {
+    const final = finalizeDrawings(text, { question: 'plot the solution', tool: 'chat' })
+    assert.equal(final.drawn, 1)
+    assert.match(final.text, /```graph/)
+    assert.doesNotMatch(final.text, /^graph \{/m)
+    assert.match(final.text, /"type":"graph"|```graph\n\{"title"/)
+  }
+})
+
 test('unknown country map blocks are removed while surrounding answer text survives', () => {
   const text = 'The answer is 42.\n\n```diagram\n{"type":"country_map","country":"Africa","highlight":["Nigeria","Gabon"]}\n```\n\n```diagram\n{"type":"country_map","country":"Atlantis"}\n```\n\nThat is the result.'
   const cleaned = removeUnknownCountryMapBlocks(text)

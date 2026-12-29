@@ -22,7 +22,11 @@ import { parseLoose } from './jsonLoose.js'
 const KNOWN = new Set([...DIAGRAM_TYPES, 'miller', 'free_body', 'graph'])
 const PLAIN = new Set(['', 'json', 'jsonc', 'json5', 'javascript', 'js', 'text', 'plaintext', 'txt', 'diagram', 'graph', 'draw', 'drawing'])
 const CODE_LANGS = new Set(['python', 'py', 'java', 'c', 'cpp', 'c++', 'csharp', 'cs', 'go', 'rust', 'php', 'ruby', 'sql', 'bash', 'sh', 'shell', 'html', 'css', 'xml', 'yaml', 'yml', 'matlab', 'r', 'kotlin', 'swift', 'latex', 'tex', 'markdown', 'md', 'ts', 'typescript', 'tsx', 'jsx', 'scala', 'dart', 'lua', 'perl'])
-const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions'
+// First keys that can start a drawing object written without a fence. Graph
+// specs often start with "title", which used to slip past detection entirely
+// and reach the student as raw JSON text. Widening this is safe: readRegion
+// still checks isDrawingSpec and leaves non-drawings untouched.
+const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel'
 const DRAWING_START = new RegExp('["\']?(?:' + KEYS + ')["\']?\\s*:')
 // Same colours the exported image uses; only used to test that a drawing works.
 const CHECK_PAL = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }

@@ -189,6 +189,31 @@ describe('question handling', () => {
     expect(out.text).toContain('5.30161')
   })
 
+  it('parses the phrasings long assignment questions actually use', () => {
+    // Inline y' mid-sentence (not at a line start).
+    const p1 = parseOdeQuestion("Consider the equation y' = y - t^2 + 1 with y(0) = 0.5. Using RK4 with step size h = 0.5, find y(2).")
+    expect(p1).toBeTruthy()
+    expect(p1.methods).toEqual(['rk4'])
+    expect(checkOde("Consider the equation y' = y - t^2 + 1 with y(0) = 0.5. Using RK4 with step size h = 0.5, find y(2).").text).toContain('5.30161')
+    // f(t, y) form.
+    const p2 = parseOdeQuestion('Let f(t, y) = y - t^2 + 1, y(0) = 0.5, h = 0.5. Use the improved Euler method (Heun) up to t = 2.')
+    expect(p2).toBeTruthy()
+    expect(p2.methods).toEqual(['heun'])
+    // A bracketed list of step sizes must not be mistaken for the time interval,
+    // and the methods step size (mentioned most often) wins as primary h.
+    const p3 = parseOdeQuestion('Solve dy/dt = y - t^2 + 1 with y(0) = 0.5 for t in [0, 2]. Compare Euler, Heun and RK4 with h = 0.125, h = 0.25 and h = 0.5, using h = 0.5 for the tables.')
+    expect(p3).toBeTruthy()
+    expect(p3.tEnd).toBe(2)
+    expect(p3.h).toBe(0.5)
+    expect(p3.methods).toEqual(['euler', 'heun', 'rk4'])
+    // "between .. and .." interval + "initial value y = .. when t = .." condition.
+    const p4 = parseOdeQuestion('dy/dt = y - t^2 + 1, initial value y = 0.5 when t = 0, between 0 and 2, RK4, step size 0.5')
+    expect(p4).toBeTruthy()
+    expect(p4.tEnd).toBe(2)
+    expect(p4.y0).toBe(0.5)
+    expect(p4.h).toBe(0.5)
+  })
+
   it('reads a convergence question with several step sizes', () => {
     const p = parseOdeQuestion('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 1 and study the convergence and observed order.')
     expect(p).toBeTruthy()
