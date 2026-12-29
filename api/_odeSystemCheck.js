@@ -521,7 +521,12 @@ export function parseSystemQuestion(question) {
     const vPairs = []
     for (const re of vPatterns) for (const mm of q.matchAll(re)) vPairs.push([parseNum(mm[1]), parseNum(mm[2])])
     const vUniq = [...new Map(vPairs.map(([t, val]) => [`${t},${val}`, [t, val]])).values()]
-    if (vUniq.length === 1 && vUniq[0][0] === t0) vIc = vUniq[0]
+    // Take the velocity pair AT t0. Other y'(t)=... statements in the text
+    // (exact reference values like y'(1)=0.0209…, derivative formulas) are
+    // not initial conditions and must not reject the problem — but two
+    // DIFFERENT values claimed at t0 itself remain ambiguous and decline.
+    const atT0 = vUniq.filter(([t]) => t === t0)
+    if (atT0.length === 1) vIc = atT0[0]
     else if (!vUniq.length) {
       const vel = q.match(new RegExp(`(?:initial\\s+)?velocity\\s*(?:v0\\s*)?=\\s*(${NUM})`, 'i'))
       vIc = vel ? [t0, parseNum(vel[1])] : null

@@ -20,7 +20,7 @@ import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
-import { checkOde, looksLikeOdeQuestion, normalise } from './_odeCheck.js'
+import { checkOde, looksLikeOdeQuestion, normalise, problemIdFor } from './_odeCheck.js'
 import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
@@ -1914,6 +1914,19 @@ Today's date is ${todayText}. ${styleLine}`
             if (ode) odeSrc = 'history'
           }
         }
+        // Solver execution status for failures: log WHY an extracted
+        // problem could not be executed, against a stable hash of the
+        // submitted text, so a declined problem is diagnosable from logs.
+        let odeFailLabel = null
+        if (!ode && typedHasEquation) {
+          const reasons = []
+          if (secondCandIdx.length > 1) reasons.push('multi-candidate')
+          if (!/rk4|runge[- ]kutta|heun|\beuler\b/i.test(qn)) reasons.push('no-method')
+          if (!/\bh\s*=\s*-?[\d.]|step[- ]size/i.test(qn)) reasons.push('no-step')
+          if (!/(?:<=|<)\s*[tx]\s*(?:<=|<)|[tx]\s+in\s*\[|interval|between/i.test(qn)) reasons.push('no-interval')
+          if (!/[yz]\s*\(\s*-?[\d.]/i.test(qn)) reasons.push('no-ic')
+          odeFailLabel = `ode-fail:${(reasons.length ? reasons.join('+') : 'parser-decline')}@${problemIdFor(qn.slice(0, 600))}`
+        }
         if (ode) {
           text = ode.text
           odeSolved = true
@@ -1925,6 +1938,7 @@ Today's date is ${todayText}. ${styleLine}`
           if (odePid) trail.push(`ode-pid:${odePid}`)
         } else if (looksLikeOdeQuestion(detectorText)) {
           trail.push('ode:unparsed') // numerical ODE question the strict parser declined — visible in request logs
+          if (odeFailLabel) trail.push(odeFailLabel)
           // Never let unverified AI arithmetic pose as a checked worked
           // solution: this is exactly how wrong Heun/RK4 stages reached
           // students while the deterministic engine sat idle.
@@ -1933,6 +1947,8 @@ Today's date is ${todayText}. ${styleLine}`
           // it has not), with a short reminder at the end.
           const unverifiedBanner = '**Please verify every numerical step \u2014 unverified working:** this looks like a numerical ODE question (Euler/Heun/RK4), but the checked ODE solver could not read the equation, initial condition, interval and step size from the question as written, so the working below was written by the AI model and its arithmetic has NOT been verified by code. Ignore any claim in the text below that the working was checked or verified. Send the problem in one line, for example "dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, h = 0.5, Euler, Heun, RK4", and every stage will be computed and independently checked by code.'
           text = `${unverifiedBanner}\n\n---\n\n${text}\n\n**Please verify every numerical step:** see the unverified-working note at the top \u2014 none of the numerical working above was verified by code.`
+        } else if (odeFailLabel) {
+          trail.push(odeFailLabel) // extracted problem, but detector missed it: still log the execution failure
         }
       } catch (e) { console.error('ODE check failed:', e?.message) }
     }
