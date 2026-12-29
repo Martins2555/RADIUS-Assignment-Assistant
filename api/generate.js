@@ -21,6 +21,7 @@ import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
 import { checkOde, looksLikeOdeQuestion } from './_odeCheck.js'
+import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1815,6 +1816,7 @@ Today's date is ${todayText}. ${styleLine}`
           if (tr) { odeQuestion = `${tr}\n${guardQuestion}`; usable = true }
         }
         let ode = usable ? checkOde(odeQuestion) : null
+        if (!ode && usable) ode = checkOdeSystem(odeQuestion) // coupled system / second-order reduction
         if (!ode && usable && !hasFiles) {
           // Follow-up in the same chat ("now show the RK4 steps for that")
           // restates no equation — the previous user turn holds it. Retry
@@ -1828,7 +1830,7 @@ Today's date is ${todayText}. ${styleLine}`
             const recentUsers = (Array.isArray(history) ? history : [])
               .filter((t) => t && t.role === 'user' && typeof t.content === 'string')
               .map((t) => t.content).slice(-2).join('\n')
-            if (recentUsers && recentUsers !== odeQuestion) ode = checkOde(recentUsers)
+            if (recentUsers && recentUsers !== odeQuestion) ode = checkOde(recentUsers) || checkOdeSystem(recentUsers)
           }
         }
         if (ode) {

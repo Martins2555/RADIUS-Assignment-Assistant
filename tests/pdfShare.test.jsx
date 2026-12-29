@@ -43,4 +43,19 @@ describe('PDF page layout', () => {
     expect(bullet.page).toBe(point.page)
     expect(bullet.page).toBeGreaterThan(0)
   })
+
+  it('keeps a heading on the same page as the graph that follows it', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({})))
+    const heading = { type: 'heading', depth: 2, children: [{ type: 'text', value: 'Comparison graph' }] }
+    const drawingPara = para('RADIUSDRAWING0END')
+    const pictures = [{ width: 600, height: 200, data: new Uint8Array([1, 2, 3]) }]
+    // ~35 lines leave room for the heading alone but not heading + graph:
+    // without keep-with-next the heading strands at the bottom of page 1.
+    const filler = para('word '.repeat(20 * 35).trim())
+    await layoutPages({ type: 'root', children: [filler, heading, drawingPara] }, { pictures, mathImage: async () => null })
+    const headingText = texts.find((t) => t.text === 'Comparison')
+    expect(headingText).toBeTruthy()
+    expect(headingText.page).toBeGreaterThan(0) // moved with its graph to page 2
+    vi.unstubAllGlobals()
+  })
 })

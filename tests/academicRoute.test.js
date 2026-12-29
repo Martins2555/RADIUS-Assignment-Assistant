@@ -123,6 +123,17 @@ describe('routing through the real handler', () => {
     expect(res.body.result).toContain('5.30161')
     expect(res.body.result).not.toContain('A complete test answer')
   })
+  it('coupled and second-order questions are answered by the deterministic system solver', async () => {
+    const coupled = await ask('dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, Euler, Heun, RK4, h=0.25')
+    expect(coupled.code).toBe(200)
+    expect(coupled.body.result).toContain('-0.41608335') // verified RK4 y(2) ~ cos(2)
+    expect(coupled.body.result).not.toContain('A complete test answer')
+    const second = await ask("y'' = -y, y(0)=0, y'(0)=1, 0 <= t <= 2, RK4, h=0.25")
+    expect(second.code).toBe(200)
+    expect(second.body.result).toContain('0.90931168') // verified RK4 y(2) ~ sin(2)
+    expect(second.body.result).toContain('reducing it to the first-order system')
+    expect(second.body.result).not.toContain('A complete test answer')
+  })
 })
 
 describe('routing rules', () => {
