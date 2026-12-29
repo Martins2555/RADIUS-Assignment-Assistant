@@ -307,3 +307,31 @@ describe('LaTeX and typed variants of the report equation', () => {
     expect(parseSystemQuestion("y'' + 4y = 8cos t^2, y(0)=0, y'(0)=0, RK4, h=0.1, 0 <= t <= 1")).toBeNull()
   })
 })
+
+// --- RK4 stage breakdown & method-aware wording (2026-12-29) ---
+describe('full RK4 stage breakdown, no stray Heun wording', () => {
+  it('RK4-only second-order answer shows every stage pair and never mentions Heun', () => {
+    const out = checkOdeSystem(String.raw`y''+4y=8\cos(2t), y(0)=0, y'(0)=0, h=0.1, RK4, 0 <= t <= 1`)
+    expect(out.text).toContain('k₁(y)')
+    expect(out.text).toContain('k₄(y')
+    // step 1: k1=(0,8), k2=(0.4, 7.96003332), k3=(0.39800167, 7.88003332), k4=(0.78800333, 7.68133196)
+    expect(out.text).toContain('| 0.00000000 | 8.00000000 | 0.40000000 | 7.96003332 | 0.39800167 | 7.88003332 | 0.78800333 | 7.68133196 |')
+    // stage states for step 1 still documented
+    expect(out.text).toContain('First step stage coordinates')
+    expect(out.text).not.toContain('Heun')
+    expect(out.text).toContain('(each RK4 stage)')
+  })
+
+  it('all-methods answer names each method actually verified in the closing line', () => {
+    const out = checkOdeSystem("y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, Euler, Heun, RK4, h=0.1")
+    expect(out.text).toContain('each Euler slope')
+    expect(out.text).toContain('each Heun predictor/corrector')
+    expect(out.text).toContain('each RK4 stage')
+  })
+
+  it('coupled RK4-only answer also stays Heun-free', () => {
+    const out = checkOdeSystem('dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, RK4, h=0.25')
+    expect(out.text).not.toContain('Heun')
+    expect(out.text).toContain('k₂(z)')
+  })
+})
