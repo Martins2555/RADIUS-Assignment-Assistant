@@ -18,18 +18,35 @@ const parseNum = (s) => {
   return b === undefined ? a : a / b
 }
 const SUP = { '⁰': 0, '¹': 1, '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9 }
+const SUB = { '₀': 0, '₁': 1, '₂': 2, '₃': 3, '₄': 4, '₅': 5, '₆': 6, '₇': 7, '₈': 8, '₉': 9 }
 
 function normalise(q) {
   return String(q || '')
+    // LaTeX derivative fractions first: \frac{dy}{dt} (also \dfrac, spaced
+    // letters) becomes plain dy/dt — the generic \frac rule below would turn
+    // it into ((dy)/(dt)), which no equation pattern recognises.
+    .replace(/\\d?frac\s*\{\s*d\s*y\s*\}\s*\{\s*d\s*([tx])\s*\}/gi, 'dy/d$1')
     .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '(($1)/($2))')
     .replace(/\\(?:times|cdot|div)\b/g, (m) => (m.includes('div') ? '/' : '*'))
     .replace(/\\(?:le|leq)\b/g, '<=').replace(/\\(?:ge|geq)\b/g, '>=')
+    // LaTeX spacing/layout commands carry no meaning here.
+    .replace(/\\(?:qquad|quad|hspace|vspace)\b(?:\s*\{[^{}]*\})?/g, ' ')
+    .replace(/\\[,;:!]/g, ' ').replace(/\\(?:left|right)\b/g, '')
     .replace(/[−–]/g, '-').replace(/[×·⋅]/g, '*').replace(/π/g, 'pi')
+    // Copied/photographed symbols: prime ′, superscripts t², subscripts y₀.
+    .replace(/[′ʼ´]/g, "'")
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => `^${SUP[c]}`)
+    .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (c) => `${SUB[c]}`)
     .replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/∈/g, ' in ')
     .replace(/[$`]/g, ' ')
     .replace(/\n+/g, ' ; ')
     .replace(/\s+/g, ' ')
+    // Spaced-out derivative letters: "d y / d t" -> dy/dt.
+    .replace(/\bd\s*y\s*\/\s*d\s*([tx])\b/gi, 'dy/d$1')
+    // Plain-English powers and superscript-stripped typing: "t squared",
+    // "t2 + 1" (a following '=' is excluded so y0 = ... stays an IC).
+    .replace(/([tx])\s+squared\b/gi, '$1^2').replace(/([tx])\s+cubed\b/gi, '$1^3')
+    .replace(/\b([txy])(\d)(?=\s*(?:[-+*\/^),.;]|$))/g, '$1^$2')
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +413,12 @@ function distinct(values) { return [...new Set(values.map((v) => Math.round(v * 
 export function looksLikeOdeQuestion(question) {
   const q = normalise(question)
   const method = /rk4|runge[- ]kutta|heun|improved\s+euler|forward\s+euler|euler'?s\s+method|\beuler\b/i.test(q)
-  const equation = /dy\s*\//i.test(q) || /y'\s*=/i.test(q) || /f\s*\(\s*[tx]\s*,\s*y\s*\)\s*=/i.test(q)
+  // Any derivative-ish equation shape counts — this detector exists so a
+  // declined parse is logged and the reply carries an unverified-working
+  // warning, so it should err wide rather than miss (LaTeX \frac{dy}{dt}
+  // and the Unicode prime are already folded to dy/dt and y' by normalise).
+  const equation = /dy\s*\//i.test(q) || /y'/i.test(q) || /f\s*\(\s*[tx]\s*,\s*y\s*\)/i.test(q)
+    || /differential\s+equation|derivative/i.test(q)
   return method && equation
 }
 
@@ -415,7 +437,7 @@ export function parseOdeQuestion(question) {
   let fStr = null
   let varName = 't'
   const dep = q.match(/dy\s*\/\s*d([tx])\s*=\s*([^;\n]+)/i)
-  const prime = !dep && q.match(/y'\s*(?:\(\s*[tx]\s*\))?\s*=\s*([^;\n]+)/i)
+  const prime = !dep && q.match(/y(?:'\s*|\s+prime\s*)(?:\(\s*[tx]\s*\))?\s*=\s*([^;\n]+)/i)
   const funcForm = !dep && !prime && q.match(/f\s*\(\s*[tx]\s*,\s*y\s*\)\s*=\s*([^;\n]+)/i)
   const m = dep || prime || funcForm
   if (!m) return null
@@ -436,29 +458,66 @@ export function parseOdeQuestion(question) {
     if (!probes.some(Number.isFinite)) return null
   }
 
-  // Initial condition y(t0) = y0.
-  const ics = []
-  for (const mm of q.matchAll(new RegExp(`y\\s*\\(\\s*(${NUM})\\s*\\)\\s*=\\s*(${NUM})`, 'gi'))) ics.push([parseNum(mm[1]), parseNum(mm[2])])
-  for (const mm of q.matchAll(new RegExp(`\\by0\\s*=\\s*(${NUM})`, 'gi'))) ics.push([0, parseNum(mm[1])])
-  for (const mm of q.matchAll(new RegExp(`(?:initial|starting)[^.\\n]{0,50}?\\by\\s*=\\s*(${NUM})`, 'gi'))) ics.push([0, parseNum(mm[1])])
-  for (const mm of q.matchAll(new RegExp(`(?:when|at)\\s*[tx]\\s*=\\s*(${NUM})[^.;]{0,25}?\\by\\s*=\\s*(${NUM})`, 'gi'))) ics.push([parseNum(mm[1]), parseNum(mm[2])])
-  const icKeys = distinct(ics.map(([a, b]) => a * 1e6 + b))
-  if (ics.length !== icKeys.length && icKeys.length > 1) return null
-  if (!ics.length) return null
-  const [t0, y0] = ics[0]
-  if (!ics.every(([a, b]) => a === t0 && b === y0)) return null
-
-  // End time: an explicit interval wins; otherwise one unambiguous target.
+  // Interval first: it disambiguates the initial condition below (the pair
+  // at the interval start is the IC, even when the question also mentions
+  // exact/target values such as "y(1) = 2.64086" elsewhere — the old rule
+  // "every y(a) = b in the text must agree" rejected such questions).
   // Interval patterns must mention t/x (or the word interval/from/between) — a
   // bare "[a, b]" could be a list of step sizes, which an earlier version of
   // this parser mistook for the time interval on long assignment questions.
-  let tEnd = null
   const interval =
     q.match(new RegExp(`(${NUM})\\s*(?:<=|<)\\s*[tx]\\s*(?:<=|<)\\s*(${NUM})`, 'i')) ||
     q.match(new RegExp(`[tx]\\s+in\\s+\\[?\\s*(${NUM})\\s*(?:,|to|-)\\s*(${NUM})`, 'i')) ||
     q.match(new RegExp(`(?:interval|from)\\s*[^0-9]{0,12}(${NUM})\\s*(?:,|to|-)\\s*(${NUM})`, 'i')) ||
-    q.match(new RegExp(`between\\s+(${NUM})\\s+and\\s+(${NUM})`, 'i'))
-  if (interval) tEnd = parseNum(interval[2])
+    q.match(new RegExp(`between\\s+(${NUM})\\s+and\\s+(${NUM})`, 'i')) ||
+    // "on [0, 2]" / "over [0, 2]" — the on/over context keeps a bracketed
+    // step-size list ("for h in [0.125, 0.25, 0.5]") from being taken as this.
+    q.match(new RegExp(`(?:on|over)\\s+\\[\\s*(${NUM})\\s*(?:,|to|-)\\s*(${NUM})\\s*\\]`, 'i'))
+  const intervalStart = interval ? parseNum(interval[1]) : null
+
+  // Initial condition y(t0) = y0, scored by how explicitly it is stated:
+  // y0 = ... and "initial value y = ... when t = ..." are definitional (3);
+  // y(a) = b next to initial-condition wording is strong (2); a bare
+  // y(a) = b mention may just be a target/exact value quoted in the
+  // question, so it only counts when nothing stronger competes (1).
+  const icScores = new Map() // "t,y" -> best score
+  const addIc = (t, y, score) => {
+    const k = `${t},${y}`
+    icScores.set(k, Math.max(icScores.get(k) || 0, score))
+  }
+  for (const mm of q.matchAll(new RegExp(`y\\s*\\(\\s*(${NUM})\\s*\\)\\s*=\\s*(${NUM})`, 'gi'))) {
+    const around = q.slice(Math.max(0, mm.index - 50), mm.index + mm[0].length + 25)
+    const explicit = /(initial|starting|condition|given)\b/i.test(around)
+    addIc(parseNum(mm[1]), parseNum(mm[2]), explicit ? 2 : 1)
+  }
+  for (const mm of q.matchAll(new RegExp(`\\by0\\s*=\\s*(${NUM})`, 'gi'))) addIc(0, parseNum(mm[1]), 3)
+  for (const mm of q.matchAll(new RegExp(`(?:initial|starting)[^.\\n]{0,50}?\\by\\s*=\\s*(${NUM})`, 'gi'))) addIc(0, parseNum(mm[1]), 3)
+  for (const mm of q.matchAll(new RegExp(`(?:when|at)\\s*[tx]\\s*=\\s*(${NUM})[^.;]{0,25}?\\by\\s*=\\s*(${NUM})`, 'gi'))) addIc(parseNum(mm[1]), parseNum(mm[2]), 3)
+  if (!icScores.size) return null
+  const icPairs = [...icScores.entries()].map(([k, score]) => { const [t, y] = k.split(',').map(Number); return { t, y, score } })
+  let chosenIc = null
+  if (intervalStart !== null && Number.isFinite(intervalStart)) {
+    const atStart = icPairs.filter((c) => c.t === intervalStart)
+    if (atStart.length === 1) chosenIc = atStart[0]
+    else if (atStart.length > 1) return null // two different values at the interval start: ambiguous
+  }
+  if (!chosenIc) {
+    const topScore = Math.max(...icPairs.map((c) => c.score))
+    const top = icPairs.filter((c) => c.score === topScore)
+    if (top.length === 1) chosenIc = top[0]
+    else if (topScore >= 2) return null // conflicting explicitly-stated initial conditions
+    else {
+      const minT = Math.min(...top.map((c) => c.t))
+      const smallest = top.filter((c) => c.t === minT)
+      if (smallest.length !== 1) return null
+      chosenIc = smallest[0]
+    }
+  }
+  const t0 = chosenIc.t
+  const y0 = chosenIc.y
+
+  // End time: an explicit interval wins; otherwise one unambiguous target.
+  let tEnd = interval ? parseNum(interval[2]) : null
   if (tEnd === null || tEnd === undefined || !Number.isFinite(tEnd)) {
     const strong = []
     const generic = []
@@ -601,10 +660,22 @@ export function writeOde(r) {
         const err = Math.abs(yEnd - ex)
         return `\n| ${METHOD_NAME[method]} | ${f8(yEnd)} | ${f8(ex)} | ${err.toExponential(4)} | ${ex ? `${(100 * err / Math.abs(ex)).toExponential(3)}%` : '—'} |`
       }).join(''))
+    // Exact values at the step points, from the same verified closed form —
+    // assignments tabulate these, and a hand-computed copy is exactly where
+    // a wrong y(1.5) came from in the reported failures.
+    const firstRows = byMethod[p.methods[0]]
+    const stepTimes = [p.t0, ...firstRows.map((row) => row.t + row.h)]
+    const shownTimes = stepTimes.length <= 26 ? stepTimes : [...stepTimes.slice(0, 6), null, ...stepTimes.slice(-3)]
+    parts.push(`## Exact values at the step points\n\n| ${v} | Exact y(${v}) |\n|---|---|\n` +
+      shownTimes.map((t) => t === null ? '| … | … |' : `| ${g(t)} | ${f8(exactFn(t))} |`).join('\n'))
   }
   if (convergence) {
-    parts.push(`## Convergence study (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, all errors at the same point ${v} = ${g(p.tEnd)}${exactFn ? ' against the exact solution' : ' against the finest run'} — calculated from the results, not assumed.\n\n| h | y(${g(p.tEnd)}) | Absolute error | Observed order p |\n|---|---|---|---|` +
-      convergence.runs.map((run) => `\n| ${g(run.h)} | ${f8(run.yEnd)} | ${run.error.toExponential(4)} | ${run.order === null ? '—' : run.order.toFixed(2)} |`).join(''))
+    parts.push(`## Convergence study (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, all errors at the same point ${v} = ${g(p.tEnd)}${exactFn ? ' against the exact solution' : ' against the finest run'} — calculated from the results, not assumed.\n\n| h | y(${g(p.tEnd)}) | Absolute error | Error reduction ratio E(h)/E(h/2) | Observed order p |\n|---|---|---|---|---|` +
+      convergence.runs.map((run, i) => {
+        const prevError = i > 0 ? convergence.runs[i - 1].error : null
+        const ratio = prevError !== null && run.error > 0 ? prevError / run.error : null
+        return `\n| ${g(run.h)} | ${f8(run.yEnd)} | ${run.error.toExponential(4)} | ${ratio === null ? '—' : ratio.toFixed(2)} | ${run.order === null ? '—' : run.order.toFixed(2)} |`
+      }).join(''))
   }
   if (failures.length) {
     parts.push(`**Do not rely on this result: independent verification disagreed (${failures.slice(0, 4).join('; ')}${failures.length > 4 ? '; …' : ''}).**`)
@@ -622,6 +693,16 @@ export function writeOde(r) {
   }
   const graph = { type: 'graph', title: 'Numerical solution compared with the exact solution', xlabel: `${v} (${v === 't' ? 'time' : 'x'})`, ylabel: 'y', series }
   parts.push(`## Comparison graph\n\n\`\`\`graph\n${JSON.stringify(graph)}\n\`\`\``)
+  if (convergence) {
+    // The error-vs-step-size plot assignments ask for, drawn from the same
+    // verified convergence runs as the table — never re-plotted by hand.
+    const errSeries = [{
+      name: `${METHOD_NAME[convergence.method]} absolute error`,
+      points: [...convergence.runs].reverse().map((run) => [Number(run.h.toFixed(8)), Number(run.error.toFixed(8))]),
+    }]
+    const errGraph = { type: 'graph', title: `${METHOD_NAME[convergence.method]} global error against step size (at ${v} = ${g(p.tEnd)})`, xlabel: 'h (step size)', ylabel: 'absolute error', series: errSeries }
+    parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
+  }
   parts.push(`## Final answer\n\n` + p.methods.map((method) => {
     const yEnd = byMethod[method][byMethod[method].length - 1].yNext
     return `$$\\boxed{y(${g(p.tEnd)}) \\approx ${f5(yEnd)} \\quad (${METHOD_NAME[method]},\\ h = ${g(p.h)})}$$`
