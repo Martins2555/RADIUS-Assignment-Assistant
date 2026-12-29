@@ -125,6 +125,31 @@ describe('routing through the real handler', () => {
     expect(res.body.result).toContain('5.30161')
     expect(res.body.result).not.toContain('A complete test answer')
   })
+  it('a new typed equation is solved itself, never replaced by the previous turn\'s equation (trial 13)', async () => {
+    const res = await ask("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1", {
+      history: [
+        { role: 'user', content: "y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1" },
+        { role: 'assistant', content: 'An earlier answer.' },
+      ],
+    })
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('1.27710002') // new equation's exact y(1)
+    expect(res.body.result).not.toContain('1.81859485') // previous equation's exact y(1)
+  })
+  it('an unparseable NEW equation gets the unverified banner, not the previous turn\'s verified solution', async () => {
+    // No interval given, so the parsers decline the new equation. The old
+    // history-retry could silently solve the previous problem instead.
+    const res = await ask("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, RK4, h=0.1", {
+      history: [
+        { role: 'user', content: "y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1" },
+        { role: 'assistant', content: 'An earlier answer.' },
+      ],
+    })
+    expect(res.code).toBe(200)
+    expect(res.body.result.startsWith('**Please verify every numerical step')).toBe(true)
+    expect(res.body.result).not.toContain('1.81859485')
+    expect(res.body.result).not.toContain('First iteration in full')
+  })
   it('coupled and second-order questions are answered by the deterministic system solver', async () => {
     const coupled = await ask('dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, Euler, Heun, RK4, h=0.25')
     expect(coupled.code).toBe(200)
