@@ -432,7 +432,7 @@ function distinct(values) { return [...new Set(values.map((v) => Math.round(v * 
 // log can record "ode:unparsed" when the strict parser declines (diagnosis).
 export function looksLikeOdeQuestion(question) {
   const q = normalise(question)
-  const method = /rk4|runge[- ]kutta|heun|improved\s+euler|forward\s+euler|euler'?s\s+method|\beuler\b/i.test(q)
+  const method = /rk4|runge[- ]kutta|heun|improved\s+euler|forward\s+euler|euler'?s\s+method|\beuler\b|\bh\s*=\s*-?[\d.]/i.test(q)
   // Any derivative-ish equation shape counts — this detector exists so a
   // declined parse is logged and the reply carries an unverified-working
   // warning, so it should err wide rather than miss (LaTeX \frac{dy}{dt}
@@ -440,6 +440,18 @@ export function looksLikeOdeQuestion(question) {
   const equation = /dy\s*\//i.test(q) || /y'/i.test(q) || /f\s*\(\s*[tx]\s*,\s*y\s*\)/i.test(q)
     || /differential\s+equation|derivative/i.test(q)
   return method && equation
+}
+
+// Problem identity: a short hash of the EXTRACTED problem (equation,
+// initial conditions, interval, step size, methods). The same extracted
+// problem always yields the same ID — across conversations and retries —
+// so the answer header, the request log trail (ode-pid:…) and any later
+// check can prove exactly which problem was solved.
+export function problemIdFor(canonical) {
+  let h = 0x811c9dc5
+  const s = String(canonical)
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+  return h.toString(16).padStart(8, '0')
 }
 
 export function parseOdeQuestion(question) {
@@ -451,7 +463,11 @@ export function parseOdeQuestion(question) {
   if (/forward\s+euler|euler'?s\s+method|\beuler\b/i.test(withoutImproved)) methods.push('euler')
   if (/heun|improved\s+euler/i.test(q)) methods.push('heun')
   if (/rk4|runge[- ]kutta/i.test(q)) methods.push('rk4')
-  if (!methods.length) return null
+  // No method named: if the question still carries an equation, initial
+  // condition, interval and step size, classical RK4 is the default
+  // numerical method (the checks below still decline when any of those
+  // are missing, so exact-solution-only questions are unaffected).
+  if (!methods.length) methods.push('rk4')
 
   // Unsupported shapes must decline here (the handler then warns that the
   // working is unverified) rather than half-solve: systems (a second
@@ -596,13 +612,14 @@ export function parseOdeQuestion(question) {
   if (convHs.length < 2) convHs = null
 
   const wantsConvergence = /converg|observed order|order of (?:accuracy|convergence)|error analysis/i.test(q)
-  return { f: compiled.f, ast: compiled.ast, fStr, varName, t0, y0, tEnd, h, methods, convHs: wantsConvergence ? (convHs || [h, h / 2, h / 4]) : convHs }
+  return { f: compiled.f, ast: compiled.ast, fStr, varName, t0, y0, tEnd, h, methods, convHs: wantsConvergence ? (convHs || [h, h / 2, h / 4]) : convHs, problemId: problemIdFor(['scalar', fStr, `y(${t0})=${y0}`, `${t0}..${tEnd}`, `h=${h}`, methods.join(',')].join('|')) }
 }
 
 // ---------------------------------------------------------------------------
 // Solve + verify everything, then write the reply from that one result object.
 // ---------------------------------------------------------------------------
 export function solveOde(p) {
+  p.problemId = problemIdFor(['scalar', p.fStr, `y(${p.t0})=${p.y0}`, `${p.t0}..${p.tEnd}`, `h=${p.h}`, p.methods.join(',')].join('|'))
   const failures = []
   const byMethod = {}
   for (const method of p.methods) {
@@ -641,7 +658,7 @@ export function solveOde(p) {
       }
     }
   }
-  return { p, byMethod, analytic, exactFn, convergence, failures }
+  return { p, byMethod, analytic, exactFn, convergence, failures, problemId: p.problemId }
 }
 
 const f8 = (v) => v.toFixed(8)
@@ -699,6 +716,7 @@ export function writeOde(r) {
   const v = p.varName
   const parts = []
   parts.push(`## Problem\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
+  parts.push(`Problem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`)
   if (analytic) {
     const { A, q } = analytic
     const qStr = polyStr(q, v)
@@ -817,6 +835,7 @@ function writeOdeFailure(p) {
   const v = p.varName
   const parts = []
   parts.push(`## Problem\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
+  parts.push(`Problem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`)
   let lin = null
   try { lin = linearForm(p.ast) } catch { lin = null }
   const stableHint = lin && lin.A < -1e-12

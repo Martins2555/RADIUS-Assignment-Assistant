@@ -12,7 +12,7 @@
 // with a fabricated closed form). Anything outside these shapes declines
 // (returns null) so the handler can warn that the working is unverified.
 
-import { NUM, parseNum, normalise, compileExpression, analyticalSolution, linearForm } from './_odeCheck.js'
+import { NUM, parseNum, normalise, compileExpression, analyticalSolution, linearForm, problemIdFor } from './_odeCheck.js'
 
 const distinct = (values) => [...new Set(values.map((v) => Math.round(v * 1e12) / 1e12))]
 const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
@@ -479,7 +479,9 @@ function verifySecondExact(p, pair) {
 export function parseSystemQuestion(question) {
   const q = normalise(question)
   const methods = extractMethods(q)
-  if (!methods.length) return null
+  // No method named: RK4 default (downstream checks still require the
+  // equation, both initial conditions, interval and step size).
+  if (!methods.length) methods.push('rk4')
   const interval = extractInterval(q)
   const intervalStart = interval ? interval.start : null
 
@@ -572,6 +574,7 @@ export function parseSystemQuestion(question) {
       stateNames: ['y', "y'"], stateSymbols: ['y', 'v'],
       rhsStrs: [null, rhsRaw],
       displayEq: `${lhsRaw} = ${rhsRaw}`,
+      problemId: problemIdFor(['second', `${lhsRaw} = ${rhsRaw}`, `y(${t0})=${yIc[1]},y'(${t0})=${vIc[1]}`, `${t0}..${tEnd}`, `h=${step.h}`, methods.join(',')].join('|')),
       secondLinear,
       F: [(t, y, v) => v, (t, y, v) => F2(t, y, v)],
       s0: [yIc[1], vIc[1]],
@@ -605,6 +608,7 @@ export function parseSystemQuestion(question) {
     kind: 'coupled', varName: eqs.get('y').varName, t0, tEnd, h: step.h, convHs: step.convHs, methods,
     stateNames: ['y', 'z'], stateSymbols: ['y', 'z'],
     rhsStrs: [eqs.get('y').rhs, eqs.get('z').rhs],
+    problemId: problemIdFor(['coupled', `${eqs.get('y').rhs} ; ${eqs.get('z').rhs}`, `y(${t0})=${yIc[1]},z(${t0})=${zIc[1]}`, `${t0}..${tEnd}`, `h=${step.h}`, methods.join(',')].join('|')),
     F: [(t, y, z) => fy.f(t, y, z), (t, y, z) => fz.f(t, y, z)],
     s0: [yIc[1], zIc[1]],
   }
@@ -766,7 +770,7 @@ export function solveSystem(p) {
       }
     }
   }
-  return { p, byMethod, exactFns, convergence, failures }
+  return { p, byMethod, exactFns, convergence, failures, problemId: p.problemId }
 }
 
 // ---------------------------------------------------------------------------
@@ -781,9 +785,9 @@ function problemLine(p) {
   const v = p.varName
   if (p.kind === 'second') {
     const eqStr = p.displayEq || `y'' = ${p.rhsStrs[1]}`
-    return '## Problem\n\n$$' + eqStr + `, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = F(${v}, y, w)$, from rearranging the equation above), integrating both variables together with shared stage times, and verifying every stage by re-computation. In the tables the second variable w is labelled y′.`
+    return '## Problem\n\n$$' + eqStr + `, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = F(${v}, y, w)$, from rearranging the equation above), integrating both variables together with shared stage times, and verifying every stage by re-computation. In the tables the second variable w is labelled y′.\n\nProblem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`
   }
-  return `## Problem\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`
+  return `## Problem\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nProblem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`
 }
 
 function writeSystem(r) {

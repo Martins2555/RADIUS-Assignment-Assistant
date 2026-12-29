@@ -1836,9 +1836,47 @@ Today's date is ${todayText}. ${styleLine}`
         const typedHasEquation = hasOwnEquation(typedQ)
         let ode = null
         let odeSrc = null
+        // Latest-candidate rule: if the typed text contains several
+        // second-order problems (e.g. an earlier question quoted above a
+        // new one), the LAST candidate is the current question. Solving an
+        // earlier candidate instead is an extraction mismatch: stop, log
+        // ode:id-mismatch, and let the unverified banner run — never
+        // present a complete-looking answer to the wrong problem.
+        const qn = normalise(typedQ)
+        const segTexts = qn.split(';')
+        const segStarts = []
+        { let off = 0; for (const seg of segTexts) { segStarts.push(off); off += seg.length + 1 } }
+        const secondCandIdx = segTexts.map((s, i) => (/y''|d2\s*y|d\^2\s*y/.test(s) ? i : -1)).filter((i) => i >= 0)
+        const lastSecondStart = secondCandIdx.length ? segStarts[secondCandIdx[secondCandIdx.length - 1]] : -1
+        const tailQ = secondCandIdx.length > 1 ? qn.slice(lastSecondStart) : null
         if (typedQ) {
-          ode = checkOde(typedQ) || checkOdeSystem(typedQ) // scalar, then coupled/second-order
-          if (ode) odeSrc = 'typed'
+          if (tailQ) {
+            ode = checkOde(tailQ) || checkOdeSystem(tailQ)
+            if (ode) odeSrc = 'typed'
+            else trail.push('ode:id-mismatch')
+          } else {
+            ode = checkOde(typedQ) || checkOdeSystem(typedQ) // scalar, then coupled/second-order
+            if (ode) odeSrc = 'typed'
+          }
+        }
+        if (ode && odeSrc === 'typed' && lastSecondStart >= 0) {
+          // Execution check: the solved problem must be the latest
+          // candidate in the latest typed text (its extracted equation
+          // must appear in that final region).
+          const sp = ode.result && ode.result.p
+          const eqCandidates = []
+          if (sp) {
+            if (sp.displayEq) eqCandidates.push(sp.displayEq)
+            if (sp.fStr) eqCandidates.push(sp.fStr)
+            if (Array.isArray(sp.rhsStrs)) eqCandidates.push(...sp.rhsStrs.filter(Boolean))
+          }
+          const tailCompact = qn.slice(lastSecondStart).replace(/\s+/g, '')
+          const matchesTail = eqCandidates.some((e) => { const c = normalise(e).replace(/\s+/g, ''); return c && tailCompact.includes(c) })
+          if (eqCandidates.length && !matchesTail) {
+            trail.push('ode:id-mismatch')
+            ode = null
+            odeSrc = null
+          }
         }
         let detectorText = typedQ
         if (!ode && hasFiles && transcribePromise && !typedHasEquation) {
@@ -1883,6 +1921,8 @@ Today's date is ${todayText}. ${styleLine}`
           wasPartial = false // the code-written solution is complete
           trail.push(ode.flagged ? 'ode:flagged' : 'ode:solved')
           if (odeSrc) trail.push(`ode-src:${odeSrc}`)
+          const odePid = ode.result && (ode.result.problemId || (ode.result.p && ode.result.p.problemId))
+          if (odePid) trail.push(`ode-pid:${odePid}`)
         } else if (looksLikeOdeQuestion(detectorText)) {
           trail.push('ode:unparsed') // numerical ODE question the strict parser declined — visible in request logs
           // Never let unverified AI arithmetic pose as a checked worked

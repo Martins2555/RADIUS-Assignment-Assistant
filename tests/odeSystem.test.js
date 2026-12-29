@@ -393,3 +393,33 @@ describe('first-iteration block, split graphs, new-equation regression', () => {
     expect(yExact).toBeCloseTo(2 * Math.exp(-1) + 4 * Math.exp(-2), 6)
   })
 })
+
+// --- Problem identity + method-less default (trial 14 follow-up) ---
+describe('problem ID and method-less RK4 default', () => {
+  const NEW_Q = String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1`
+  const OLD_Q = "y''+4y=8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
+
+  it('same extracted problem always gets the same ID; different problems differ', () => {
+    const a = parseSystemQuestion(NEW_Q)
+    const b = parseSystemQuestion(NEW_Q)
+    const c = parseSystemQuestion(OLD_Q)
+    expect(a.problemId).toMatch(/^[0-9a-f]{8}$/)
+    expect(a.problemId).toBe(b.problemId)
+    expect(a.problemId).not.toBe(c.problemId)
+  })
+
+  it('the answer displays the problem ID of the extracted problem', () => {
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.result.problemId).toBe(parseSystemQuestion(NEW_Q).problemId)
+    expect(out.text).toContain(`Problem ID: \`${out.result.problemId}\``)
+    expect(out.text).toContain('extracted from your latest message')
+  })
+
+  it('a question naming no method defaults to RK4 when equation+ICs+interval+h are present', () => {
+    const out = checkOdeSystem(String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, h=0.1`)
+    expect(out).not.toBeNull()
+    expect(out.result.p.methods).toEqual(['rk4'])
+    expect(out.result.exactFns[0](1)).toBeCloseTo(2 * Math.exp(-1) + 4 * Math.exp(-2), 9)
+    expect(out.text).not.toContain('Heun')
+  })
+})
