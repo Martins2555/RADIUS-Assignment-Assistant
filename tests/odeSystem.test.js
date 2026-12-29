@@ -483,3 +483,52 @@ describe('reference values elsewhere in the text do not poison IC extraction', (
     expect(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(1)=0, 0<=t<=1, h=0.1, RK4")).toBeNull()
   })
 })
+
+// --- Trial (16): the minimal bracketed LaTeX form with NO space after ---
+// --- \leq ("t\leq1") must parse. The old \b in normalise's leq rule   ---
+// --- rejected a digit following the command, so the interval was     ---
+// --- never found and the engine declined.                            ---
+describe('trial-16 minimal LaTeX form (t\\leq1, digit right after the command)', () => {
+  const TRIAL16 = String.raw`[
+
+y''+3y'+2y=5e^{-t}
+
+]
+
+[
+
+y(0)=1,\quad y'(0)=0
+
+]
+
+[
+
+0\leq t\leq1,\quad h=0.1
+
+]`
+
+  it('parses and solves with the expected Problem ID', () => {
+    const p = parseSystemQuestion(TRIAL16)
+    expect(p).not.toBeNull()
+    expect(p.t0).toBe(0)
+    expect(p.tEnd).toBe(1)
+    expect(p.h).toBe(0.1)
+    expect(p.s0).toEqual([1, 0])
+    expect(p.problemId).toBe('2c0acc71')
+    expect(p.problemId).toBe(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, h=0.1").problemId)
+    const out = checkOdeSystem(TRIAL16)
+    expect(out).not.toBeNull()
+    expect(out.result.failures).toEqual([])
+    const r0 = out.result.byMethod.rk4[0]
+    expect(r0.sNext[0]).toBeCloseTo(1.01283562, 7)
+    expect(r0.sNext[1]).toBeCloseTo(0.23642171, 7)
+    expect(out.result.byMethod.rk4.at(-1).sNext[0]).toBeCloseTo(1.2771057548, 9)
+    expect(out.result.byMethod.rk4.at(-1).sNext[1]).toBeCloseTo(0.0209429016, 9)
+  })
+
+  it('spaced and short-command interval spellings still parse', () => {
+    expect(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 \\leq t \\leq 1, h=0.1")?.tEnd).toBe(1)
+    expect(parseSystemQuestion(String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0\le t\le1, h=0.1`)?.tEnd).toBe(1)
+    expect(parseSystemQuestion(String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0\leq t\leq 1, h=0.1`)?.tEnd).toBe(1)
+  })
+})

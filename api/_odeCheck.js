@@ -38,7 +38,10 @@ export function normalise(q) {
     // this the tokenizer chokes on the backslash and the whole parse declines.
     .replace(/\\(cos|sin|tan|exp|ln|log|sqrt|abs|arcsin|arccos|arctan|sinh|cosh|tanh)\b/gi, '$1')
     .replace(/\\pi\b/g, 'pi')
-    .replace(/\\(?:le|leq)\b/g, '<=').replace(/\\(?:ge|geq)\b/g, '>=')
+    // NB: no \b after the command — in "t\leq1" the next char is a digit,
+    // which \b rejects, leaving a literal \leq1 the interval patterns
+    // cannot read (trial 16). (?![a-zA-Z]) still protects \left etc.
+    .replace(/\\(leq|geq|le|ge)(?![a-zA-Z])/g, (m) => (m[1] === 'l' ? '<=' : '>='))
     // LaTeX spacing/layout commands carry no meaning here.
     .replace(/\\(?:qquad|quad|hspace|vspace)\b(?:\s*\{[^{}]*\})?/g, ' ')
     .replace(/\\[,;:!]/g, ' ').replace(/\\(?:left|right)\b/g, '')

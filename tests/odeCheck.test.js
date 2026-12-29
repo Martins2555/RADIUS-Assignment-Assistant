@@ -401,3 +401,16 @@ describe('problem ID and method-less default (scalar)', () => {
     expect(checkOde("dy/dt = 2y, y(0)=1, 0 <= t <= 1, h=0.1").result.problemId).not.toBe(out.result.problemId)
   })
 })
+
+// --- Trial (16): scalar interval written "0\leq t\leq2" (digit right ---
+// --- after \leq) must be read; shared normalise() fix.               ---
+describe('interval with a digit directly after \\leq / \\le', () => {
+  it('scalar problem with 0\\leq t\\leq2 solves', () => {
+    const out = checkOde(String.raw`dy/dt = y - t^2 + 1, y(0)=0.5, 0\leq t\leq2, h=0.5, RK4`)
+    expect(out).not.toBeNull()
+    expect(out.result.byMethod.rk4.at(-1).yNext).toBeCloseTo(5.30160523, 7)
+    const out2 = checkOde(String.raw`dy/dt = y - t^2 + 1, y(0)=0.5, 0\le t\le2, h=0.5, RK4`)
+    expect(out2).not.toBeNull()
+    expect(out2.result.byMethod.rk4.at(-1).yNext).toBeCloseTo(5.30160523, 7)
+  })
+})
