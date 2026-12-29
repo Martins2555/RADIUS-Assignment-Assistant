@@ -150,6 +150,53 @@ describe('routing through the real handler', () => {
     expect(res.body.result).not.toContain('1.81859485')
     expect(res.body.result).not.toContain('First iteration in full')
   })
+  it('conversation isolation: old then new equation — the new problem completely replaces the old (scenario A)', async () => {
+    const OLD_Q = "y''+4y=8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
+    const NEW_Q = "y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
+    const first = await ask(OLD_Q)
+    const pidOld = first.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]
+    expect(pidOld).toBeTruthy()
+    const second = await ask(NEW_Q, {
+      history: [
+        { role: 'user', content: OLD_Q },
+        { role: 'assistant', content: first.body.result },
+      ],
+    })
+    expect(second.body.result).toContain('1.27710002')
+    expect(second.body.result).not.toContain('1.81859485')
+    const pidNew = second.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]
+    expect(pidNew).toBeTruthy()
+    expect(pidNew).not.toBe(pidOld)
+  })
+  it('fresh conversation solves the new equation directly with the same problem ID (scenario B)', async () => {
+    const NEW_Q = "y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
+    const fresh = await ask(NEW_Q)
+    expect(fresh.body.result).toContain('1.27710002')
+    expect(fresh.body.result).toContain('0.02095606')
+    const pidFresh = fresh.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]
+    expect(pidFresh).toBeTruthy()
+    // Same extracted problem => same ID, regardless of conversation history.
+    const withHistory = await ask(NEW_Q, {
+      history: [
+        { role: 'user', content: "y''+4y=8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1" },
+        { role: 'assistant', content: 'earlier answer' },
+      ],
+    })
+    expect(withHistory.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]).toBe(pidFresh)
+  })
+  it('two problems in one typed text: the LATEST candidate is solved, never the earlier one', async () => {
+    const both = "y''+4y=8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1\ny''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
+    const res = await ask(both)
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('1.27710002')
+    expect(res.body.result).not.toContain('1.81859485')
+  })
+  it('method-less new equation (no RK4 named) still solves by the deterministic engine', async () => {
+    const res = await ask("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, h=0.1")
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('1.27710002')
+    expect(res.body.result.startsWith('**Please verify every numerical step')).toBe(false)
+  })
   it('coupled and second-order questions are answered by the deterministic system solver', async () => {
     const coupled = await ask('dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, Euler, Heun, RK4, h=0.25')
     expect(coupled.code).toBe(200)

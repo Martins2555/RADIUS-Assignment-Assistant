@@ -387,3 +387,17 @@ describe('method-aware closing line (scalar writer)', () => {
     expect(all.text).toContain('each RK4 stage coordinate')
   })
 })
+
+describe('problem ID and method-less default (scalar)', () => {
+  it('method-less question solves with RK4 and carries a stable problem ID', () => {
+    const q = "dy/dt = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, h=0.5"
+    const out = checkOde(q)
+    expect(out).not.toBeNull()
+    expect(out.result.p.methods).toEqual(['rk4'])
+    expect(out.result.byMethod.rk4.at(-1).yNext).toBeCloseTo(5.30160523, 6)
+    expect(out.result.problemId).toMatch(/^[0-9a-f]{8}$/)
+    expect(out.text).toContain(`Problem ID: \`${out.result.problemId}\``)
+    expect(checkOde(q).result.problemId).toBe(out.result.problemId)
+    expect(checkOde("dy/dt = 2y, y(0)=1, 0 <= t <= 1, h=0.1").result.problemId).not.toBe(out.result.problemId)
+  })
+})
