@@ -1,0 +1,171 @@
+import { describe, it, expect } from 'vitest'
+import {
+  compileExpression, solveEuler, solveHeun, solveRk4, verifyRows,
+  analyticalSolution, convergenceStudy, parseOdeQuestion, checkOde,
+} from '../api/_odeCheck.js'
+
+// Mandatory regression: dy/dt = y - t^2 + 1, y(0) = 0.5, h = 0.5, 0 <= t <= 2.
+// Analytical: y(t) = (t+1)^2 - 0.5 e^t.
+const f = compileExpression('y - t^2 + 1').f
+const base = { t0: 0, y0: 0.5, h: 0.5, tEnd: 2 }
+const exact = (t) => (t + 1) ** 2 - 0.5 * Math.exp(t)
+const near = (a, b, tol = 1e-8) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol)
+
+describe('mandatory regression ODE', () => {
+  it('Forward Euler h=0.5 gives y(2) = 4.43750', () => {
+    const rows = solveEuler(f, base)
+    near(rows[rows.length - 1].yNext, 4.4375)
+  })
+
+  it('Heun: predictor and corrected value are kept separate, y(2) = 4.91626', () => {
+    const rows = solveHeun(f, base)
+    // Step 1 starts at the initial condition.
+    near(rows[0].k1, 1.5)
+    near(rows[0].yPred, 1.25)
+    // Step 2 (the reported failure point): t=0.5, y=1.375.
+    const s = rows[1]
+    expect(s.t).toBe(0.5)
+    near(s.y, 1.375)
+    near(s.k1, 2.125)
+    near(s.yPred, 2.4375) // NOT 2.26250
+    near(s.k2, 2.4375)    // f(1.0, 2.4375)
+    near(s.yNext, 2.515625)
+    near(rows[rows.length - 1].yNext, 4.91625977, 1e-6)
+    expect(rows[rows.length - 1].yNext.toFixed(5)).toBe('4.91626')
+  })
+
+  it('RK4: every intermediate slope of step 1 is correct, y(0.5) = 1.42513021', () => {
+    const rows = solveRk4(f, base)
+    const s = rows[0]
+    near(s.k1, 1.5)
+    near(s.yStage2, 0.875)            // y at k2 stage: 0.5 + 0.25*1.5, NOT 1.25
+    near(s.tMid, 0.25)                // k2/k3 evaluate at t = 0.25, NOT 0.5
+    near(s.k2, 1.8125)
+    near(s.yStage3, 0.953125)
+    near(s.k3, 1.890625)
+    near(s.yStage4, 0.5 + 0.5 * 1.890625)
+    near(s.k4, 2.1953125)
+    near(s.yNext, 1.42513021, 1e-7)
+  })
+
+  it('RK4 h=0.5 gives y(2) = 5.30161 and the exact value is 5.30547', () => {
+    const rows = solveRk4(f, base)
+    near(rows[rows.length - 1].yNext, 5.30160523, 1e-7)
+    expect(rows[rows.length - 1].yNext.toFixed(5)).toBe('5.30161')
+    near(exact(2), 5.30547195, 1e-7)
+    expect(exact(2).toFixed(5)).toBe('5.30547')
+  })
+
+  it('analytical solution from the linear-form solver matches (t+1)^2 - 0.5e^t', () => {
+    const a = analyticalSolution(compileExpression('y - t^2 + 1').ast, 0, 0.5)
+    expect(a).toBeTruthy()
+    expect(a.A).toBe(1)
+    for (const t of [0, 0.5, 1, 1.7, 2]) near(a.fn(t), exact(t), 1e-9)
+  })
+
+  it('RK4 convergence at t=1: reference errors and observed order approaching 4', () => {
+    const runs = convergenceStudy(solveRk4, f, { t0: 0, y0: 0.5, tEnd: 1 }, [0.5, 0.25, 0.125], exact)
+    near(runs[0].yEnd, 2.63960266, 1e-7); near(runs[0].error, 0.00125642, 1e-7)
+    near(runs[1].yEnd, 2.64077195, 1e-7); near(runs[1].error, 0.00008714, 1e-7)
+    near(runs[2].yEnd, 2.64085337, 1e-7); near(runs[2].error, 0.00000571, 1e-8)
+    expect(runs[1].order).toBeGreaterThan(3.7)
+    expect(runs[1].order).toBeLessThan(4.0)
+    expect(runs[2].order).toBeGreaterThan(runs[1].order) // approaching 4, calculated not assumed
+    expect(runs[2].order).toBeLessThan(4.05)
+  })
+
+  it('independent verification accepts correct rows and catches a tampered stage', () => {
+    const rows = solveRk4(f, base)
+    expect(verifyRows(f, 'rk4', rows, 0, 0.5)).toEqual([])
+    expect(verifyRows(f, 'heun', solveHeun(f, base), 0, 0.5)).toEqual([])
+    expect(verifyRows(f, 'euler', solveEuler(f, base), 0, 0.5)).toEqual([])
+    const tampered = rows.map((r) => ({ ...r }))
+    tampered[0].k2 += 0.1 // the reported class of bug: wrong midpoint slope
+    expect(verifyRows(f, 'rk4', tampered, 0, 0.5).join(' ')).toContain('k2')
+    const wrongPred = solveHeun(f, base).map((r) => ({ ...r }))
+    wrongPred[1].yPred = 2.2625 // the reported wrong predictor
+    expect(verifyRows(f, 'heun', wrongPred, 0, 0.5).join(' ')).toContain('predictor')
+  })
+})
+
+describe('further ODEs', () => {
+  it('RK4 on y\' = y, y(0) = 1 tracks e^t', () => {
+    const g = compileExpression('y').f
+    const rows = solveRk4(g, { t0: 0, y0: 1, h: 0.5, tEnd: 1 })
+    expect(Math.abs(rows[rows.length - 1].yNext - Math.E)).toBeLessThan(0.002)
+    expect(verifyRows(g, 'rk4', rows, 0, 0.5)).toEqual([])
+  })
+
+  it('nonlinear y\' = -y^2, y(0) = 1: RK4 stays close to 1/(1+t)', () => {
+    const g = compileExpression('-y^2').f
+    const rows = solveRk4(g, { t0: 0, y0: 1, h: 0.25, tEnd: 1 })
+    expect(Math.abs(rows[rows.length - 1].yNext - 0.5)).toBeLessThan(0.001)
+    const e = solveEuler(g, { t0: 0, y0: 1, h: 0.1, tEnd: 1 })
+    expect(Math.abs(e[e.length - 1].yNext - 0.5)).toBeLessThan(0.05)
+  })
+
+  it('different initial condition, step and interval: y\' = t - y, y(1) = 2, h = 0.25 to t = 2', () => {
+    const g = compileExpression('t - y').f
+    const rows = solveRk4(g, { t0: 1, y0: 2, h: 0.25, tEnd: 2 })
+    // exact: y = t - 1 + 2e^{1-t} (particular t-1, y(1)=2); at t=2: 1 + 2/e
+    expect(Math.abs(rows[rows.length - 1].yNext - (1 + 2 / Math.E))).toBeLessThan(0.0005)
+  })
+
+  it('expression parser: implicit multiplication, powers, functions, fractions', () => {
+    near(compileExpression('2t + 3y').f(2, 1), 7)
+    near(compileExpression('-t^2 + 1').f(3, 0), -8)
+    near(compileExpression('y - t**2 + 1').f(2, 5), 2)
+    near(compileExpression('exp(-t) * y').f(1, Math.E), 1)
+    near(compileExpression('sin(t) + cos(t)').f(0, 0), 1)
+    expect(() => compileExpression('y + unknownname').f(0, 0)).toThrow()
+    expect(() => compileExpression('y +').f(0, 0)).toThrow()
+  })
+})
+
+describe('question handling', () => {
+  const reportQ = 'Solve dy/dt = y - t^2 + 1 with y(0) = 0.5 for 0 <= t <= 2 using Forward Euler, Improved Euler (Heun) and RK4 with h = 0.5. Compare with the exact solution.'
+
+  it('parses the report question', () => {
+    const p = parseOdeQuestion(reportQ)
+    expect(p).toBeTruthy()
+    expect(p.methods).toEqual(['euler', 'heun', 'rk4'])
+    expect(p.h).toBe(0.5)
+    expect(p.y0).toBe(0.5)
+    expect(p.tEnd).toBe(2)
+    near(p.f(0.5, 1.375), 2.125)
+  })
+
+  it('checkOde replaces the answer with one consistent set of numbers', () => {
+    const out = checkOde(reportQ)
+    expect(out.flagged).toBe(false)
+    expect(out.text).toContain('4.43750')
+    expect(out.text).toContain('4.91626')
+    expect(out.text).toContain('5.30161')
+    expect(out.text).toContain('5.30547')
+    expect(out.text).toContain('2.43750000')     // correct Heun predictor, step 2
+    expect(out.text).not.toContain('+ -')        // reconstructed equation is written cleanly
+    expect(out.text).not.toContain('2.26250')    // the reported wrong predictor
+    expect(out.text).not.toContain('1.64844')    // the reported wrong RK4 value
+    // Graph data comes from the same verified rows: RK4 endpoint is the table value.
+    const graph = JSON.parse(out.text.match(/```graph\n([\s\S]*?)\n```/)[1])
+    const rk4 = graph.series.find((s) => s.name.includes('RK4'))
+    near(rk4.points[rk4.points.length - 1][1], 5.30160523, 1e-7)
+    const exactSeries = graph.series.find((s) => s.name === 'Exact')
+    near(exactSeries.points[exactSeries.points.length - 1][1], 5.30547195, 1e-7)
+  })
+
+  it('leaves analytical-only and incomplete questions to the AI', () => {
+    expect(parseOdeQuestion('Find the analytical solution of dy/dt = y - t^2 + 1 with y(0) = 0.5')).toBeNull()
+    expect(parseOdeQuestion('Using RK4 with h = 0.5, solve dy/dt = y up to t = 2')).toBeNull() // no initial condition
+    expect(parseOdeQuestion('Explain the Runge-Kutta method')).toBeNull()
+  })
+
+  it('reads a convergence question with several step sizes', () => {
+    const p = parseOdeQuestion('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 1 and study the convergence and observed order.')
+    expect(p).toBeTruthy()
+    expect(p.convHs).toEqual([0.5, 0.25, 0.125])
+    const out = checkOde('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 1 and study the convergence and observed order.')
+    expect(out.text).toContain('Observed order')
+    expect(out.text).toContain('3.85')
+  })
+})

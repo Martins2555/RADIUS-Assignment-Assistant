@@ -20,6 +20,7 @@ import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
+import { checkOde } from './_odeCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1793,8 +1794,26 @@ Today's date is ${todayText}. ${styleLine}`
       } catch (e) { console.error('Heat check failed:', e?.message) }
     }
 
+    // ODE gate: a numerical-methods question (Euler/Heun/RK4) is solved by the
+    // deterministic engine in _odeCheck.js — every stage verified by re-computation,
+    // and the tables, graph and final answers all come from that one result.
+    let odeSolved = false
+    if (!action && !hasFiles && ['chat', 'pastq', 'verify'].includes(effTool)) {
+      try {
+        const ode = checkOde(guardQuestion)
+        if (ode) {
+          text = ode.text
+          odeSolved = true
+          trussSolved = !ode.flagged // the other answer checks are then not needed
+          wasPartial = false // the code-written solution is complete
+          trail.push(ode.flagged ? 'ode:flagged' : 'ode:solved')
+        }
+      } catch (e) { console.error('ODE check failed:', e?.message) }
+    }
+
     // Graph quality gate: fix what code can fix, ask the model once about the rest.
-    if (!heatSolved && /```graph/.test(text)) {
+    // (Skipped for heat/ODE answers: their graph data is already code-verified.)
+    if (!heatSolved && !odeSolved && /```graph/.test(text)) {
       try {
         const rv = reviewGraphs(text, guardQuestion)
         text = rv.text
