@@ -20,7 +20,7 @@ import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
-import { checkOde, looksLikeOdeQuestion } from './_odeCheck.js'
+import { checkOde, looksLikeOdeQuestion, normalise } from './_odeCheck.js'
 import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
@@ -1086,7 +1086,7 @@ Today's date is ${todayText}. ${styleLine}`
   const odeNoVerifyInstruction = (() => {
     try {
       if (action || !['chat', 'pastq', 'verify', 'graph'].includes(effTool)) return ''
-      const probeText = guardQuestion || assignmentText || ''
+      const probeText = (typeof rawAssignmentText === 'string' ? rawAssignmentText : '').replace(/^\[The student is replying to [\s\S]*?"\]\s*/i, '').trim()
       if (!looksLikeOdeQuestion(probeText)) return ''
       if (checkOde(probeText) || checkOdeSystem(probeText)) return '' // will be solved by code
       return '\n\n[Important: the checked ODE solver could not read this numerical ODE question, so any working you produce is UNVERIFIED model arithmetic. Present it only as unverified working to be checked by the student. NEVER state or imply that it was verified, checked, or recomputed by code, and do not include a "verification" section claiming independent checking.]'
@@ -1822,29 +1822,58 @@ Today's date is ${todayText}. ${styleLine}`
     let odeSolved = false
     if (!action && ['chat', 'pastq', 'verify', 'graph'].includes(effTool)) {
       try {
-        let odeQuestion = guardQuestion
-        let usable = !hasFiles
-        if (hasFiles && transcribePromise) {
+        // Source priority is strict: the CURRENT turn's typed text is the
+        // question. Older material — an uploaded previous document's
+        // transcription, earlier chat turns — may supply the equation only
+        // when the current turn carries no equation of its own. (Trial 13:
+        // a new equation was silently replaced by the previous turn's
+        // solution because history/transcription text was scanned first.)
+        // If the latest typed equation is present but unparseable, we do NOT
+        // fall back to older sources: the unverified banner path below runs.
+        const typedQ = (typeof rawAssignmentText === 'string' ? rawAssignmentText : '')
+          .replace(/^\[The student is replying to [\s\S]*?"\]\s*/i, '').trim()
+        const hasOwnEquation = (txt) => /y''|d2\s*y|d\^2\s*y|\bdy\s*\/|\by'\s*(?:\(|=)|f\s*\(\s*[tx]\s*,/.test(normalise(txt || ''))
+        const typedHasEquation = hasOwnEquation(typedQ)
+        let ode = null
+        let odeSrc = null
+        if (typedQ) {
+          ode = checkOde(typedQ) || checkOdeSystem(typedQ) // scalar, then coupled/second-order
+          if (ode) odeSrc = 'typed'
+        }
+        let detectorText = typedQ
+        if (!ode && hasFiles && transcribePromise && !typedHasEquation) {
           const wait = Math.max(0, Math.min(6000, DEADLINE - Date.now() - 4000))
           const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])
-          if (tr) { odeQuestion = `${tr}\n${guardQuestion}`; usable = true }
+          if (tr) {
+            detectorText = detectorText || tr
+            ode = checkOde(tr) || checkOdeSystem(tr)
+            if (ode) odeSrc = 'photo'
+            if (!ode && typedQ) {
+              const both = `${tr}\n${typedQ}`
+              ode = checkOde(both) || checkOdeSystem(both)
+              if (ode) odeSrc = 'photo+typed'
+            }
+          }
         }
-        let ode = usable ? checkOde(odeQuestion) : null
-        if (!ode && usable) ode = checkOdeSystem(odeQuestion) // coupled system / second-order reduction
-        if (!ode && usable && !hasFiles) {
+        if (!ode && !hasFiles && typedQ && !typedHasEquation) {
           // Follow-up in the same chat ("now show the RK4 steps for that")
-          // restates no equation — the previous user turn holds it. Retry
-          // with the last two user turns only when this turn names a method
-          // but carries no equation of its own: a restated new problem the
-          // parser declined must reach the warning below, never be silently
-          // replaced by an older problem's solution.
-          const mentionsMethod = /rk4|runge[- ]kutta|heun|\beuler\b/i.test(odeQuestion)
-          const hasEquation = /dy\s*\/\s*d|\by'\s*(?:\(|=)|y′|\\frac\s*\{\s*dy|f\s*\(\s*[tx]\s*,/i.test(odeQuestion)
-          if (mentionsMethod && !hasEquation) {
-            const recentUsers = (Array.isArray(history) ? history : [])
+          // restates no equation — the previous user turn holds it. Only
+          // reached when this turn names a method and carries no equation
+          // of its own (normalised detector, same forms the parsers accept,
+          // so a restated new problem can never be silently replaced by an
+          // older problem's solution).
+          const mentionsMethod = /rk4|runge[- ]kutta|heun|\beuler\b/i.test(typedQ)
+          if (mentionsMethod) {
+            const userTurns = (Array.isArray(history) ? history : [])
               .filter((t) => t && t.role === 'user' && typeof t.content === 'string')
-              .map((t) => t.content).slice(-2).join('\n')
-            if (recentUsers && recentUsers !== odeQuestion) ode = checkOde(recentUsers) || checkOdeSystem(recentUsers)
+              .map((t) => t.content)
+            const lastTurn = userTurns[userTurns.length - 1] || ''
+            if (lastTurn) ode = checkOde(lastTurn) || checkOdeSystem(lastTurn)
+            if (!ode && userTurns.length > 1) {
+              const two = userTurns.slice(-2).join('\n')
+              ode = checkOde(two) || checkOdeSystem(two)
+            }
+            if (ode) odeSrc = 'history'
           }
         }
         if (ode) {
@@ -1853,7 +1882,8 @@ Today's date is ${todayText}. ${styleLine}`
           trussSolved = !ode.flagged // the other answer checks are then not needed
           wasPartial = false // the code-written solution is complete
           trail.push(ode.flagged ? 'ode:flagged' : 'ode:solved')
-        } else if (usable && looksLikeOdeQuestion(odeQuestion)) {
+          if (odeSrc) trail.push(`ode-src:${odeSrc}`)
+        } else if (looksLikeOdeQuestion(detectorText)) {
           trail.push('ode:unparsed') // numerical ODE question the strict parser declined — visible in request logs
           // Never let unverified AI arithmetic pose as a checked worked
           // solution: this is exactly how wrong Heun/RK4 stages reached
