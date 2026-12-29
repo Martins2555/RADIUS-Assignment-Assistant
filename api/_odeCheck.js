@@ -1,7 +1,9 @@
 // Numerical ODE solving (Forward Euler, Improved Euler/Heun, RK4), done by code.
 //
 // The AI model is never the source of numerical truth here: the equation, initial
-// condition, step size and end time are read from the typed question, every step
+// condition, step size and end time are read from the typed question — or, for a
+// photo/PDF question, from the transcription the pipeline copied out of the image,
+// so both paths feed this one engine. Every step
 // and every intermediate stage (Heun predictor/corrector, RK4 k1..k4 with their
 // stage coordinates) is computed deterministically, then an independent
 // re-computation re-derives each stage from the formulas and compares. The
@@ -26,6 +28,7 @@ function normalise(q) {
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => `^${SUP[c]}`)
     .replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/∈/g, ' in ')
     .replace(/[$`]/g, ' ')
+    .replace(/\n+/g, ' ; ')
     .replace(/\s+/g, ' ')
 }
 
@@ -407,10 +410,12 @@ export function parseOdeQuestion(question) {
   const m = dep || prime
   if (!m) return null
   if (dep) varName = dep[1].toLowerCase()
-  fStr = m[dep ? 2 : 1]
-    .split(/,\s*(?=y\s*\(|y0\b|with\b|given\b|initial\b)/i)[0]
-    .split(/\s+(?:with|given|where|unless|find|using|use|take|for|solve)\b/i)[0]
-    .trim().replace(/[.,]+$/, '').trim()
+  fStr = m[dep ? 2 : 1].split(/,\s*(?=y\s*\(|y0\b|with\b|given\b|initial\b)/i)[0]
+  // The equation ends where the next statement begins (initial condition, step
+  // size, or instruction) — matters for transcribed/photo text on one line.
+  const cutAt = fStr.search(/\s+(?:y\s*\(\s*-?\d|h\s*=\s*-?\d|y0\s*=|with\b|given\b|where\b|unless\b|initial\b|find\b|using\b|use\b|take\b|for\b|solve\b)/i)
+  if (cutAt > 0) fStr = fStr.slice(0, cutAt)
+  fStr = fStr.trim().replace(/[.,]+$/, '').trim()
   let compiled
   try { compiled = compileExpression(fStr) } catch { return null }
   const probe = (() => { try { return compiled.f(0.3, 0.7) } catch { return NaN } })()
@@ -527,7 +532,9 @@ export function writeOde(r) {
     const qStr = polyStr(q, v)
     const qEmpty = q.every((c) => !c)
     const rhs = !A ? qStr : qEmpty ? `${g(A)}y` : qStr.startsWith('-') ? `${g(A)}y - ${qStr.slice(1)}` : `${g(A)}y + ${qStr}`
-    parts.push(`## Exact solution (for comparison)\n\nThis is a linear equation $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form, worked out by code.`)
+    parts.push(`## Exact solution (for comparison)\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form, worked out by code and verified by substituting it back into the equation. Equations outside this family are solved numerically below, with no claim of an exact closed form.`)
+  } else {
+    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS computes exact closed forms only for a defined family: **first-order linear** equations $y' = Ay + q(t)$ with constant $A$ and polynomial $q(t)$, solved by integrating factor. This equation is outside that family, so nothing below claims to be exact: the tables are deterministic numerical-method results, and every intermediate stage was independently re-computed and verified before being shown.`)
   }
   const formulas = {
     euler: `$$y_{n+1} = y_n + h\\,f(${v}_n, y_n)$$`,

@@ -1797,10 +1797,20 @@ Today's date is ${todayText}. ${styleLine}`
     // ODE gate: a numerical-methods question (Euler/Heun/RK4) is solved by the
     // deterministic engine in _odeCheck.js — every stage verified by re-computation,
     // and the tables, graph and final answers all come from that one result.
+    // Typed questions are read directly; photo/PDF questions feed the text the
+    // transcription pipeline already copied out of the image into the same engine
+    // (no separate AI-only calculation path).
     let odeSolved = false
-    if (!action && !hasFiles && ['chat', 'pastq', 'verify'].includes(effTool)) {
+    if (!action && ['chat', 'pastq', 'verify'].includes(effTool)) {
       try {
-        const ode = checkOde(guardQuestion)
+        let odeQuestion = guardQuestion
+        let usable = !hasFiles
+        if (hasFiles && transcribePromise) {
+          const wait = Math.max(0, Math.min(6000, DEADLINE - Date.now() - 4000))
+          const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])
+          if (tr) { odeQuestion = `${tr}\n${guardQuestion}`; usable = true }
+        }
+        const ode = usable ? checkOde(odeQuestion) : null
         if (ode) {
           text = ode.text
           odeSolved = true
@@ -1854,7 +1864,8 @@ Today's date is ${todayText}. ${styleLine}`
 
     // Photo questions: compare the answer with the exact results worked out from the question text
     // read off the photo. The reading started when the answer started, so it is normally done already.
-    if (transcribePromise) {
+    // Skipped when the ODE gate already solved it from that same transcription.
+    if (transcribePromise && !odeSolved) {
       try {
         const wait = Math.max(0, Math.min(6000, DEADLINE - Date.now() - 4000))
         const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])

@@ -160,6 +160,35 @@ describe('question handling', () => {
     expect(parseOdeQuestion('Explain the Runge-Kutta method')).toBeNull()
   })
 
+  it('states the exact-solution family explicitly, and only claims exact inside it', () => {
+    const inside = checkOde(reportQ)
+    expect(inside.text).toContain('known closed-form exact solution')
+    expect(inside.text).toContain('first-order linear')
+    // Outside the family (nonlinear): numerical results, clearly labelled as not exact.
+    const outsideQ = 'Using RK4 with h = 0.25, solve dy/dt = -y^2 + t with y(0) = 1 up to t = 1.'
+    const outside = checkOde(outsideQ)
+    expect(outside).toBeTruthy()
+    expect(outside.flagged).toBe(false)
+    expect(outside.text).toContain('No closed-form exact solution is shown')
+    expect(outside.text).toContain('outside that family')
+    expect(outside.text).not.toContain('(exact)')
+    expect(outside.text).toMatch(/\\boxed\{y\(1\) \\approx/)
+    // The numerical answer itself is right: 1/(1+t) is 0.5 at t=1 for the -y^2 part;
+    // with +t included the value is higher, and every stage still verifies.
+    expect(outside.result.failures).toEqual([])
+  })
+
+  it('parses a photo-style transcription (line breaks, copied symbols)', () => {
+    const tr = 'dy/dt = y - t^2 + 1\ny(0) = 0.5\nh = 0.5\nUse RK4 to find y(2)'
+    const p = parseOdeQuestion(tr)
+    expect(p).toBeTruthy()
+    expect(p.methods).toEqual(['rk4'])
+    expect(p.h).toBe(0.5)
+    expect(p.tEnd).toBe(2)
+    const out = checkOde(tr)
+    expect(out.text).toContain('5.30161')
+  })
+
   it('reads a convergence question with several step sizes', () => {
     const p = parseOdeQuestion('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 1 and study the convergence and observed order.')
     expect(p).toBeTruthy()
