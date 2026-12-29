@@ -365,3 +365,13 @@ describe('question handling', () => {
     expect(singular.text).toContain('could not be completed')
   })
 })
+
+describe('LaTeX-typed first-order question (production phrasing)', () => {
+  it('solves the mandatory regression equation typed with \\frac and \\cos-style LaTeX', () => {
+    const out = checkOde(String.raw`\frac{dy}{dt} = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, Euler, Heun, RK4, h=0.5`)
+    expect(out).not.toBeNull()
+    expect(out.flagged).toBe(false)
+    expect(out.result.byMethod.rk4.at(-1).yNext).toBeCloseTo(5.30160523, 6)
+    expect(out.result.byMethod.euler.at(-1).yNext).toBeCloseTo(4.4375, 6)
+  })
+})

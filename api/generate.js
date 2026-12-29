@@ -1078,7 +1078,21 @@ Today's date is ${todayText}. ${styleLine}`
       searchResults.map((r, i) => `[${i + 1}] ${r.title} (${r.url})\n${r.content}`).join('\n\n')
     : ''
 
-  if (assignmentText) currentParts.unshift({ text: assignmentText + searchBlock })
+  // Verification-status integrity, prompt side: if this is a numerical ODE
+  // question the deterministic parsers decline, tell the model BEFORE it
+  // answers that it must not claim code verification — otherwise its own
+  // "independently verified" section contradicts the unverified banner the
+  // ODE gate adds afterwards. The parsers are pure and cheap to run here.
+  const odeNoVerifyInstruction = (() => {
+    try {
+      if (action || !['chat', 'pastq', 'verify', 'graph'].includes(effTool)) return ''
+      const probeText = guardQuestion || assignmentText || ''
+      if (!looksLikeOdeQuestion(probeText)) return ''
+      if (checkOde(probeText) || checkOdeSystem(probeText)) return '' // will be solved by code
+      return '\n\n[Important: the checked ODE solver could not read this numerical ODE question, so any working you produce is UNVERIFIED model arithmetic. Present it only as unverified working to be checked by the student. NEVER state or imply that it was verified, checked, or recomputed by code, and do not include a "verification" section claiming independent checking.]'
+    } catch { return '' }
+  })()
+  if (assignmentText) currentParts.unshift({ text: assignmentText + odeNoVerifyInstruction + searchBlock })
   currentParts.push(...fetchedParts.filter(Boolean))
   contents.push({ role: 'user', parts: currentParts })
   logCtx = {
