@@ -20,6 +20,7 @@ import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
+import { checkOde } from './_odeCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1793,8 +1794,36 @@ Today's date is ${todayText}. ${styleLine}`
       } catch (e) { console.error('Heat check failed:', e?.message) }
     }
 
+    // ODE gate: a numerical-methods question (Euler/Heun/RK4) is solved by the
+    // deterministic engine in _odeCheck.js — every stage verified by re-computation,
+    // and the tables, graph and final answers all come from that one result.
+    // Typed questions are read directly; photo/PDF questions feed the text the
+    // transcription pipeline already copied out of the image into the same engine
+    // (no separate AI-only calculation path).
+    let odeSolved = false
+    if (!action && ['chat', 'pastq', 'verify'].includes(effTool)) {
+      try {
+        let odeQuestion = guardQuestion
+        let usable = !hasFiles
+        if (hasFiles && transcribePromise) {
+          const wait = Math.max(0, Math.min(6000, DEADLINE - Date.now() - 4000))
+          const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])
+          if (tr) { odeQuestion = `${tr}\n${guardQuestion}`; usable = true }
+        }
+        const ode = usable ? checkOde(odeQuestion) : null
+        if (ode) {
+          text = ode.text
+          odeSolved = true
+          trussSolved = !ode.flagged // the other answer checks are then not needed
+          wasPartial = false // the code-written solution is complete
+          trail.push(ode.flagged ? 'ode:flagged' : 'ode:solved')
+        }
+      } catch (e) { console.error('ODE check failed:', e?.message) }
+    }
+
     // Graph quality gate: fix what code can fix, ask the model once about the rest.
-    if (!heatSolved && /```graph/.test(text)) {
+    // (Skipped for heat/ODE answers: their graph data is already code-verified.)
+    if (!heatSolved && !odeSolved && /```graph/.test(text)) {
       try {
         const rv = reviewGraphs(text, guardQuestion)
         text = rv.text
@@ -1835,7 +1864,8 @@ Today's date is ${todayText}. ${styleLine}`
 
     // Photo questions: compare the answer with the exact results worked out from the question text
     // read off the photo. The reading started when the answer started, so it is normally done already.
-    if (transcribePromise) {
+    // Skipped when the ODE gate already solved it from that same transcription.
+    if (transcribePromise && !odeSolved) {
       try {
         const wait = Math.max(0, Math.min(6000, DEADLINE - Date.now() - 4000))
         const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])
