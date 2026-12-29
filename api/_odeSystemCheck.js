@@ -136,6 +136,340 @@ function coupledEquations(q) {
   return eqs
 }
 
+// ---------------------------------------------------------------------------
+// Exact solution for linear second-order equations with constant coefficients:
+//   y'' + B y' + C y = q(t),  q a sum of terms c·t^k·e^{αt}·{1, cos βt, sin βt}.
+// Particular solutions are built per exponential monomial c·t^k·e^{λt} by
+// solving the (complex) polynomial coefficient system; the homogeneous part
+// comes from the characteristic roots. The result is only ever used after
+// numeric substitution verification in solveSystem — anything that does not
+// decompose cleanly simply declares no closed form.
+// ---------------------------------------------------------------------------
+function astEvalLocal(node, t, s) {
+  switch (node.k) {
+    case 'num': return node.v
+    case 'var': return node.idx === -1 ? t : s[node.idx]
+    case 'neg': return -astEvalLocal(node.a, t, s)
+    case 'call': {
+      const fn = { exp: Math.exp, sin: Math.sin, cos: Math.cos, tan: Math.tan, sqrt: Math.sqrt, abs: Math.abs, ln: Math.log, log: Math.log }[node.fn]
+      return fn(astEvalLocal(node.a, t, s))
+    }
+    case 'bin': {
+      const l = astEvalLocal(node.l, t, s)
+      const r = astEvalLocal(node.r, t, s)
+      if (node.op === '+') return l + r
+      if (node.op === '-') return l - r
+      if (node.op === '*') return l * r
+      if (node.op === '/') return l / r
+      return l ** r
+    }
+    default: return NaN
+  }
+}
+
+function mapAst(node, fn) {
+  if (!node || typeof node !== 'object') return node
+  if (node.k === 'var') { const r = fn(node); if (r) return r; return { ...node } }
+  const out = { ...node }
+  if (node.a) out.a = mapAst(node.a, fn)
+  if (node.l) out.l = mapAst(node.l, fn)
+  if (node.r) out.r = mapAst(node.r, fn)
+  return out
+}
+
+function astHasStateVar(node, idxs) {
+  if (!node || typeof node !== 'object') return false
+  if (node.k === 'var') return node.idx !== -1 && idxs.includes(node.idx)
+  return astHasStateVar(node.a, idxs) || astHasStateVar(node.l, idxs) || astHasStateVar(node.r, idxs)
+}
+
+function linearInT(node) {
+  if (astHasStateVar(node, [0, 1, 2])) return null
+  const v0 = astEvalLocal(node, 0, [0, 0, 0])
+  const v1 = astEvalLocal(node, 1, [0, 0, 0])
+  if (!Number.isFinite(v0) || !Number.isFinite(v1)) return null
+  return { a: v1 - v0, b: v0 }
+}
+
+// Decompose a forcing AST into exponential monomials {c:[re,im], k, lam:[a,b]}.
+function decomposeForcing(ast) {
+  const flatAdd = []
+  const walkAdd = (node, sign) => {
+    if (node.k === 'bin' && node.op === '+') { walkAdd(node.l, sign); walkAdd(node.r, sign) }
+    else if (node.k === 'bin' && node.op === '-') { walkAdd(node.l, sign); walkAdd(node.r, -sign) }
+    else if (node.k === 'bin' && node.op === '/' && node.r.k === 'num' && node.r.v !== 0) walkAdd(node.l, sign / node.r.v)
+    else if (node.k === 'neg') walkAdd(node.a, -sign)
+    else flatAdd.push({ node, sign })
+  }
+  walkAdd(ast, 1)
+  const monomials = []
+  for (const { node, sign } of flatAdd) {
+    let coeff = sign
+    let tPow = 0
+    let expA = 0
+    let trig = null
+    const factors = []
+    const walkMul = (n) => { if (n.k === 'bin' && n.op === '*') { walkMul(n.l); walkMul(n.r) } else factors.push(n) }
+    walkMul(node)
+    let ok = true
+    while (factors.length && ok) {
+      const f = factors.pop()
+      if (f.k === 'num') coeff *= f.v
+      else if (f.k === 'var' && f.idx === -1) tPow += 1
+      else if (f.k === 'bin' && f.op === '^' && f.l.k === 'var' && f.l.idx === -1 && f.r.k === 'num' && Number.isInteger(f.r.v) && f.r.v >= 0) tPow += f.r.v
+      else if (f.k === 'bin' && f.op === '^' && f.l.k === 'num' && f.l.v > 0) {
+        // b^(linear in t) = e^{(ln b)·(linear)} — includes e^t, where the
+        // parser represents e as the numeric constant Math.E.
+        const lin = linearInT(f.r)
+        if (!lin) { ok = false; break }
+        const lnb = Math.log(f.l.v)
+        expA += lnb * lin.a
+        coeff *= Math.exp(lnb * lin.b)
+      }
+      else if (f.k === 'bin' && f.op === '/' && f.r.k === 'num' && f.r.v !== 0) { coeff /= f.r.v; factors.push(f.l) }
+      else if (f.k === 'call' && f.fn === 'exp') {
+        const lin = linearInT(f.a)
+        if (!lin) { ok = false; break }
+        expA += lin.a; coeff *= Math.exp(lin.b)
+      } else if (f.k === 'call' && (f.fn === 'cos' || f.fn === 'sin')) {
+        if (trig) { ok = false; break }
+        const lin = linearInT(f.a)
+        if (!lin) { ok = false; break }
+        trig = { type: f.fn, beta: lin.a, phase: lin.b }
+      } else ok = false
+    }
+    if (!ok) return null // an unclassifiable term: no exact solution, never skip it silently
+    if (coeff === 0) continue
+    if (!trig) monomials.push({ c: [coeff, 0], k: tPow, lam: [expA, 0] })
+    else if (trig.type === 'cos') {
+      monomials.push({ c: [coeff / 2 * Math.cos(trig.phase), coeff / 2 * Math.sin(trig.phase)], k: tPow, lam: [expA, trig.beta] })
+      monomials.push({ c: [coeff / 2 * Math.cos(trig.phase), -coeff / 2 * Math.sin(trig.phase)], k: tPow, lam: [expA, -trig.beta] })
+    } else {
+      monomials.push({ c: [coeff / 2 * Math.sin(trig.phase), -coeff / 2 * Math.cos(trig.phase)], k: tPow, lam: [expA, trig.beta] })
+      monomials.push({ c: [coeff / 2 * Math.sin(trig.phase), coeff / 2 * Math.cos(trig.phase)], k: tPow, lam: [expA, -trig.beta] })
+    }
+  }
+  return monomials
+}
+
+// Complex helpers ([re, im] pairs) and a small Gaussian solver.
+const cxAdd = (a, b) => [a[0] + b[0], a[1] + b[1]]
+const cxSub = (a, b) => [a[0] - b[0], a[1] - b[1]]
+const cxMul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]
+const cxScale = (a, s) => [a[0] * s, a[1] * s]
+const cxExp = (lam, t) => { const e = Math.exp(lam[0] * t); return [e * Math.cos(lam[1] * t), e * Math.sin(lam[1] * t)] }
+const cxAbs = (a) => Math.hypot(a[0], a[1])
+
+function solveComplexSystem(mat, rhs) {
+  const n = rhs.length
+  const aug = mat.map((row, i) => [...row.map((v) => [v[0], v[1]]), [rhs[i][0], rhs[i][1]]])
+  for (let col = 0; col < n; col++) {
+    let piv = col
+    for (let r = col + 1; r < n; r++) if (cxAbs(aug[r][col]) > cxAbs(aug[piv][col])) piv = r
+    if (cxAbs(aug[piv][col]) < 1e-14) return null
+    if (piv !== col) [aug[col], aug[piv]] = [aug[piv], aug[col]]
+    const d = aug[col][col]
+    const inv = [d[0] / (d[0] * d[0] + d[1] * d[1]), -d[1] / (d[0] * d[0] + d[1] * d[1])]
+    for (let j = col; j <= n; j++) aug[col][j] = cxMul(aug[col][j], inv)
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue
+      const factor = aug[r][col]
+      if (cxAbs(factor) < 1e-300) continue
+      for (let j = col; j <= n; j++) aug[r][j] = cxSub(aug[r][j], cxMul(factor, aug[col][j]))
+    }
+  }
+  return aug.map((row) => row[n])
+}
+
+function particularForMonomial(B, Cc, mono) {
+  const lam = mono.lam
+  const Lval = [lam[0] * lam[0] - lam[1] * lam[1] + B * lam[0] + Cc, 2 * lam[0] * lam[1] + B * lam[1]]
+  const Lp = [2 * lam[0] + B, 2 * lam[1]]
+  const tol = 1e-10 * Math.max(1, Math.abs(B), Math.abs(Cc), lam[0] * lam[0] + lam[1] * lam[1])
+  const s = cxAbs(Lval) > tol ? 0 : (cxAbs(Lp) > tol ? 1 : 2)
+  // Ansatz y_p = t^s · Q(t) · e^{λt} with Q of degree k: when λ is a
+  // characteristic root the lower coefficients are free homogeneous modes,
+  // so only Q's k+1 coefficients are unknowns, matched against the
+  // t^0..t^k coefficients of L(λ+D)[t^s Q].
+  const n = mono.k + 1
+  const mat = []
+  const rhs = []
+  for (let p = 0; p <= mono.k; p++) {
+    const row = Array.from({ length: n }, () => [0, 0])
+    for (let i = 0; i < n; i++) {
+      const j = i + s
+      if (p === j) row[i] = cxAdd(row[i], Lval)
+      if (p === j - 1) row[i] = cxAdd(row[i], cxScale(Lp, j))
+      if (p === j - 2) row[i] = cxAdd(row[i], [j * (j - 1), 0])
+    }
+    mat.push(row)
+    rhs.push(p === mono.k ? mono.c : [0, 0])
+  }
+  const sol = solveComplexSystem(mat, rhs)
+  if (!sol) return null
+  const q = Array.from({ length: s + n }, () => [0, 0])
+  sol.forEach((v, i) => { q[i + s] = v })
+  return { lam, q }
+}
+
+function evalExponentialTerms(terms, t) {
+  // terms: [{lam, k, c}] meaning c * t^k * e^{lam t}; returns [value, derivative] complex.
+  let y = [0, 0]
+  let yp = [0, 0]
+  for (const { lam, k, c } of terms) {
+    const e = cxExp(lam, t)
+    const tk = t ** k
+    y = cxAdd(y, cxMul(c, cxScale(e, tk)))
+    const derivCoeff = cxAdd(cxScale(lam, tk), [k * (k >= 1 ? t ** (k - 1) : 0), 0])
+    yp = cxAdd(yp, cxMul(c, cxMul(derivCoeff, e)))
+  }
+  return [y, yp]
+}
+
+function polyStrLocal(q, varName) {
+  const terms = []
+  for (let k = q.length - 1; k >= 0; k--) {
+    const c = q[k] || 0
+    if (!c) continue
+    const base = k === 0 ? '' : k === 1 ? varName : `${varName}^${k}`
+    const mag = Math.abs(c)
+    const magStr = mag === 1 && base ? '' : g(mag)
+    terms.push(`${terms.length ? (c < 0 ? ' - ' : ' + ') : (c < 0 ? '-' : '')}${magStr}${magStr && base ? ' ' : ''}${base}`)
+  }
+  return terms.length ? terms.join('') : '0'
+}
+
+function formatSecondFormula(varName, contribs, comboTerms) {
+  const terms = []
+  for (const { lam, q } of contribs) q.forEach((c, k) => terms.push({ lam, k, c }))
+  for (const t of comboTerms) terms.push(t)
+  const groups = new Map()
+  for (const { lam, k, c } of terms) {
+    const key = `${lam[0].toFixed(9)},${lam[1].toFixed(9)}`
+    if (!groups.has(key)) groups.set(key, { a: lam[0], b: lam[1], coeffs: new Map() })
+    const grp = groups.get(key)
+    const prev = grp.coeffs.get(k) || [0, 0]
+    grp.coeffs.set(k, cxAdd(prev, c))
+  }
+  const pieces = []
+  const addPiece = (poly, factorStrs) => {
+    const maxK = Math.max(-1, ...poly.keys())
+    if (maxK < 0) return
+    const coeffs = Array.from({ length: maxK + 1 }, (_, k) => poly.get(k) || 0)
+    if (coeffs.every((c) => Math.abs(c) <= 1e-12)) return
+    const first = coeffs.find((c) => Math.abs(c) > 1e-12)
+    const sign = first < 0 ? -1 : 1
+    const absCoeffs = coeffs.map((c) => Math.abs(c))
+    const parts = []
+    let ps = polyStrLocal(absCoeffs, varName)
+    // A multi-term polynomial times e^{at}/trig must be parenthesised, or
+    // "0.5 t + 0.75 e^{-t}" reads as a different function entirely.
+    const nTerms = coeffs.filter((c) => Math.abs(c) > 1e-12).length
+    if (ps !== '1' && nTerms >= 2 && factorStrs.some(Boolean)) ps = `(${ps})`
+    if (ps !== '1' && ps !== '(1)') parts.push(ps)
+    for (const f of factorStrs) if (f) parts.push(f)
+    pieces.push({ sign, mag: parts.join(' ') || '1' })
+  }
+  const expStr = (a) => {
+    if (Math.abs(a) <= 1e-12) return ''
+    if (Math.abs(a - 1) <= 1e-12) return `e^{${varName}}`
+    if (Math.abs(a + 1) <= 1e-12) return `e^{-${varName}}`
+    return `e^{${g(a)}${varName}}`
+  }
+  const consumed = new Set()
+  for (const [key, grp] of groups) {
+    if (consumed.has(key)) continue
+    const ks = [...new Set([...grp.coeffs.keys()])]
+    if (Math.abs(grp.b) > 1e-10) {
+      const conjKey = `${grp.a.toFixed(9)},${(-grp.b).toFixed(9)}`
+      const conj = groups.get(conjKey)
+      if (!conj) throw new Error('unpaired conjugate')
+      consumed.add(key); consumed.add(conjKey)
+      const allK = [...new Set([...grp.coeffs.keys(), ...conj.coeffs.keys()])]
+      const P = new Map()
+      const Q = new Map()
+      for (const k of allK) {
+        const cp = grp.coeffs.get(k) || [0, 0]
+        const cm = conj.coeffs.get(k) || [0, 0]
+        if (Math.abs(cm[0] - cp[0]) > 1e-7 * Math.max(1, Math.abs(cp[0])) || Math.abs(cm[1] + cp[1]) > 1e-7 * Math.max(1, Math.abs(cp[1]))) throw new Error('not conjugate pair')
+        if (Math.abs(2 * cp[0]) > 1e-12) P.set(k, 2 * cp[0])
+        if (Math.abs(-2 * cp[1]) > 1e-12) Q.set(k, -2 * cp[1])
+      }
+      const beta = Math.abs(grp.b)
+      const trigStr = (kind) => (Math.abs(beta - 1) <= 1e-12 ? `\\${kind}(${varName})` : `\\${kind}(${g(beta)} ${varName})`)
+      addPiece(P, [expStr(grp.a), trigStr('cos')])
+      addPiece(Q, [expStr(grp.a), trigStr('sin')])
+    } else {
+      consumed.add(key)
+      const poly = new Map()
+      for (const k of ks) {
+        const c = grp.coeffs.get(k) || [0, 0]
+        if (Math.abs(c[1]) > 1e-7 * Math.max(1, Math.abs(c[0]))) throw new Error('imaginary residue')
+        if (Math.abs(c[0]) > 1e-12) poly.set(k, c[0])
+      }
+      addPiece(poly, [expStr(grp.a)])
+    }
+  }
+  const joined = pieces.map((pc, i) => (i === 0 ? `${pc.sign < 0 ? '-' : ''}${pc.mag}` : ` ${pc.sign < 0 ? '-' : '+'} ${pc.mag}`)).join('')
+  return `y(${varName}) = ${joined || '0'}`
+}
+
+function buildSecondExact(lin, t0, s0, varName) {
+  const { B, Cc, monomials } = lin
+  const contribs = []
+  for (const mono of monomials) {
+    const pc = particularForMonomial(B, Cc, mono)
+    if (!pc) return null
+    contribs.push(pc)
+  }
+  const partTerms = []
+  for (const { lam, q } of contribs) q.forEach((c, k) => partTerms.push({ lam, k, c }))
+  const [yp0, ypd0] = evalExponentialTerms(partTerms, t0)
+  const scale0 = Math.max(1, Math.abs(yp0[0]), Math.abs(ypd0[0]))
+  if (Math.abs(yp0[1]) > 1e-7 * scale0 || Math.abs(ypd0[1]) > 1e-7 * scale0) return null
+  const disc = B * B - 4 * Cc
+  const discTol = 1e-12 * Math.max(1, B * B, Math.abs(Cc))
+  let basis
+  if (disc > discTol) {
+    const sq = Math.sqrt(disc)
+    basis = [{ lam: [(-B + sq) / 2, 0], k: 0, c: [1, 0] }, { lam: [(-B - sq) / 2, 0], k: 0, c: [1, 0] }]
+  } else if (disc < -discTol) {
+    const a = -B / 2
+    const b = Math.sqrt(-disc) / 2
+    basis = [{ lam: [a, b], k: 0, c: [1, 0] }, { lam: [a, -b], k: 0, c: [1, 0] }]
+  } else {
+    const r = -B / 2
+    basis = [{ lam: [r, 0], k: 0, c: [1, 0] }, { lam: [r, 0], k: 1, c: [1, 0] }]
+  }
+  const basisAt = (t) => basis.map((term) => evalExponentialTerms([term], t))
+  const at0 = basisAt(t0)
+  const mat = [[at0[0][0], at0[1][0]], [at0[0][1], at0[1][1]]]
+  const combo = solveComplexSystem(mat, [[s0[0] - yp0[0], 0], [s0[1] - ypd0[0], 0]])
+  if (!combo) return null
+  const comboTerms = basis.map((term, i) => ({ lam: term.lam, k: term.k, c: combo[i] }))
+  const allTerms = [...partTerms, ...comboTerms]
+  const pair = [
+    (t) => evalExponentialTerms(allTerms, t)[0][0],
+    (t) => evalExponentialTerms(allTerms, t)[1][0],
+  ]
+  let formula = null
+  try { formula = formatSecondFormula(varName, contribs, comboTerms) } catch { formula = null }
+  return { pair, formula }
+}
+
+function verifySecondExact(p, pair) {
+  const failures = []
+  const d = Math.max(1e-4, (p.tEnd - p.t0) * 1e-3)
+  for (const frac of [0.13, 0.47, 0.81]) {
+    const t = p.t0 + frac * (p.tEnd - p.t0)
+    const y2 = (pair[0](t + d) - 2 * pair[0](t) + pair[0](t - d)) / (d * d)
+    const rhs = p.F[1](t, pair[0](t), pair[1](t))
+    if (!(Math.abs(y2 - rhs) <= 2e-3 * Math.max(1, Math.abs(rhs)))) failures.push(`exact solution does not satisfy the equation near t = ${t.toFixed(4)}`)
+  }
+  if (Math.abs(pair[0](p.t0) - p.s0[0]) > 1e-7 || Math.abs(pair[1](p.t0) - p.s0[1]) > 1e-7) failures.push('exact solution misses an initial condition')
+  return failures
+}
+
 export function parseSystemQuestion(question) {
   const q = normalise(question)
   const methods = extractMethods(q)
@@ -143,11 +477,29 @@ export function parseSystemQuestion(question) {
   const interval = extractInterval(q)
   const intervalStart = interval ? interval.start : null
 
-  // Second-order form first: y'' = f(t, y, y')  ->  system y' = v, v' = f.
-  const second = q.match(/(?:y''|d2\s*y\s*\/\s*d[tx]\s*2|d\^2\s*y\s*\/\s*d[tx]\s*\^2)\s*=\s*([^;]+)/i)
-  if (second) {
-    const rhsRaw = trimRhs(second[1])
-    const rhs = rhsRaw.replace(/\bdy\s*\/\s*d[tx]\b/gi, 'v').replace(/\by'\s*(?:\(\s*[tx]\s*\))?/gi, 'v')
+  // Second-order form first, isolated (y'' = f) or standard form
+  // (y'' + 4y = ...): both rearrange to v' = F(t, y, v) by treating the
+  // acceleration coefficient, giving the system y' = v, v' = F.
+  let secondEq = null
+  for (const seg of q.split(';')) {
+    const tok = seg.match(/y''|d2\s*y\s*\/\s*d[tx]\s*2|d\^2\s*y\s*\/\s*d[tx]\s*\^2/i)
+    if (!tok) continue
+    const eqIdx = seg.indexOf('=', tok.index)
+    if (eqIdx === -1) continue
+    let lhsStart = tok.index
+    while (lhsStart > 0 && /[0-9yvd\s+\-*/^().']/.test(seg[lhsStart - 1])) lhsStart--
+    secondEq = { lhsRaw: seg.slice(lhsStart, eqIdx).trim(), rhsRaw: trimRhs(seg.slice(eqIdx + 1)) }
+    break
+  }
+  if (secondEq) {
+    const { lhsRaw, rhsRaw } = secondEq
+    if (/y''|d2\s*y\s*\/\s*d[tx]\s*2|d\^2\s*y\s*\/\s*d[tx]\s*\^2/i.test(rhsRaw)) return null
+    const toVarString = (s) => s
+      .replace(/y''|d2\s*y\s*\/\s*d[tx]\s*2|d\^2\s*y\s*\/\s*d[tx]\s*\^2/gi, 'a')
+      .replace(/\bdy\s*\/\s*d[tx]\b/gi, 'v')
+      .replace(/y'\s*(?:\(\s*[tx]\s*\))?/gi, 'v')
+    const lhsT = toVarString(lhsRaw)
+    const rhsT = toVarString(rhsRaw)
     const yIc = icFor(q, 'y', intervalStart)
     if (!yIc) return null
     const t0 = yIc[0]
@@ -171,15 +523,51 @@ export function parseSystemQuestion(question) {
     if (tEnd === null || !(tEnd > t0)) return null
     const step = extractStep(q, t0, tEnd)
     if (!step) return null
-    let compiled
-    try { compiled = compileExpression(rhs, ['y', 'v']) } catch { return null }
-    const probe = (() => { try { return compiled.f(0.3, 0.7, 0.2) } catch { return NaN } })()
-    if (!Number.isFinite(probe)) return null
+    let lhsC, rhsC
+    try {
+      lhsC = compileExpression(lhsT, ['y', 'v', 'a'])
+      rhsC = compileExpression(rhsT, ['y', 'v', 'a'])
+    } catch { return null }
+    const Lf = (t, y, v, a) => lhsC.f(t, y, v, a)
+    const Rf = (t, y, v, a) => rhsC.f(t, y, v, a)
+    const probePts = [[0.3, 0.7, 0.2], [1.1, -0.4, 0.9], [2.0, 0.3, -1.2]]
+    const coeffs = probePts.map(([t, y, v]) => Lf(t, y, v, 1) - Lf(t, y, v, 0))
+    if (!coeffs.every(Number.isFinite)) return null
+    const coeffA = coeffs[0]
+    if (Math.abs(coeffA) < 1e-9 || !coeffs.every((c) => Math.abs(c - coeffA) <= 1e-7 * Math.max(1, Math.abs(coeffA)))) return null
+    // The acceleration coefficient must be constant AND affine: probe a^2
+    // style traps (y''^2 would pass an a in {0,1} probe but not a = 2/-1).
+    const affineOK = probePts.slice(0, 2).every(([t, y, v]) =>
+      [-1, 0.5, 2, 3].every((a) => Number.isFinite(Lf(t, y, v, a)) && Math.abs((Lf(t, y, v, a) - Lf(t, y, v, 0)) - a * coeffA) <= 1e-7 * Math.max(1, Math.abs(coeffA))))
+    if (!affineOK) return null
+    const F2 = (t, y, v) => (Rf(t, y, v, 0) - Lf(t, y, v, 0)) / coeffA
+    if (!Number.isFinite(F2(0.3, 0.7, 0.2))) return null
+    // Constant-coefficient linear check for an exact closed form:
+    // y'' = alpha*y + beta*v + q(t) with alpha/beta constant?
+    let secondLinear = null
+    try {
+      const alphas = probePts.map(([t, y, v]) => F2(t, y + 1, v) - F2(t, y, v))
+      const betas = probePts.map(([t, y, v]) => F2(t, y, v + 1) - F2(t, y, v))
+      const consistent = (arr) => arr.every((x) => Number.isFinite(x) && Math.abs(x - arr[0]) <= 1e-7 * Math.max(1, Math.abs(arr[0])))
+      const alpha = alphas[0]
+      const beta = betas[0]
+      const residualOK = probePts.every(([t, y, v]) => Math.abs((F2(t, y, v) - alpha * y - beta * v) - F2(t, 0, 0)) <= 1e-7 * Math.max(1, Math.abs(F2(t, 0, 0))))
+      if (consistent(alphas) && consistent(betas) && residualOK) {
+        const lhs0Ast = mapAst(lhsC.ast, (node) => node.idx === 2 ? { k: 'num', v: 0 } : null)
+        const f2Ast = { k: 'bin', op: '/', l: { k: 'bin', op: '-', l: rhsC.ast, r: lhs0Ast }, r: { k: 'num', v: coeffA } }
+        const qAst = mapAst(f2Ast, (node) => (node.idx === 0 || node.idx === 1) ? { k: 'num', v: 0 } : null)
+        const monomials = decomposeForcing(qAst)
+        if (monomials) secondLinear = { B: -beta, Cc: -alpha, monomials }
+      }
+    } catch { secondLinear = null }
+    const varName = (lhsRaw.match(/\/\s*d([tx])/i)?.[1] || 't').toLowerCase()
     return {
-      kind: 'second', varName: 't', t0, tEnd, h: step.h, convHs: step.convHs, methods,
+      kind: 'second', varName, t0, tEnd, h: step.h, convHs: step.convHs, methods,
       stateNames: ['y', "y'"], stateSymbols: ['y', 'v'],
       rhsStrs: [null, rhsRaw],
-      F: [(t, y, v) => v, (t, y, v) => compiled.f(t, y, v)],
+      displayEq: `${lhsRaw} = ${rhsRaw}`,
+      secondLinear,
+      F: [(t, y, v) => v, (t, y, v) => F2(t, y, v)],
       s0: [yIc[1], vIc[1]],
     }
   }
@@ -335,7 +723,18 @@ export function solveSystem(p) {
     byMethod[method] = rows
     failures.push(...verifySystemRows(p, method, rows).map((x) => `${method}: ${x}`))
   }
-  const exactFns = decoupledExact(p)
+  let exactFns = decoupledExact(p)
+  if (p.kind === 'second' && p.secondLinear) {
+    // The exact closed form is a bonus: any internal flaw or failed check
+    // just means no exact values are shown — the verified numerics stand.
+    try {
+      const built = buildSecondExact(p.secondLinear, p.t0, p.s0, p.varName)
+      if (built && !verifySecondExact(p, built.pair).length) {
+        exactFns = built.pair
+        p.exactFormula = built.formula
+      }
+    } catch { /* keep exactFns as [null, null] */ }
+  }
   let convergence = null
   if (p.convHs && p.convHs.length > 1) {
     const method = p.methods.includes('rk4') ? 'rk4' : p.methods[p.methods.length - 1]
@@ -375,7 +774,8 @@ function displayRows(rows) {
 function problemLine(p) {
   const v = p.varName
   if (p.kind === 'second') {
-    return `## Problem\n\n$$y'' = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to the first-order system $y' = w$, $w' = ${p.rhsStrs[1]}$, integrating both variables together, and verifying every stage by re-computation. In the tables the second variable w is labelled y′.`
+    const eqStr = p.displayEq || `y'' = ${p.rhsStrs[1]}`
+    return '## Problem\n\n$$' + eqStr + `, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = F(${v}, y, w)$, from rearranging the equation above), integrating both variables together with shared stage times, and verifying every stage by re-computation. In the tables the second variable w is labelled y′.`
   }
   return `## Problem\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`
 }
@@ -387,11 +787,13 @@ function writeSystem(r) {
   const parts = [problemLine(p)]
   const bothExact = exactFns[0] && exactFns[1]
   if (bothExact) {
-    parts.push(`## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms, worked out and verified by code (substituted back into its equation, and checked against its initial condition).`)
+    parts.push(p.kind === 'second'
+      ? `## Exact solution (for comparison)\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: the closed form is ${'$$'}${p.exactFormula}${'$$'}` : ''}. Every value below marked "exact" comes from that closed form, worked out by code and verified by differentiating it twice, substituting back into the equation, and checking both initial conditions before anything was shown.`
+      : `## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms, worked out and verified by code (substituted back into its equation, and checked against its initial condition).`)
     const rows0 = byMethod[p.methods[0]]
     const times = [p.t0, ...rows0.map((row) => row.t + row.h)]
     const shownTimes = times.length <= 26 ? times : [...times.slice(0, 6), null, ...times.slice(-3)]
-    parts.push(`## Exact values at the step points\n\n| ${v} | Exact y(${v}) | Exact z(${v}) |\n|---|---|---|\n` +
+    parts.push(`## Exact values at the step points\n\n| ${v} | Exact ${n0}(${v}) | Exact ${n1}(${v}) |\n|---|---|---|\n` +
       shownTimes.map((t) => t === null ? '| … | … | … |' : `| ${g(t)} | ${f8(exactFns[0](t))} | ${f8(exactFns[1](t))} |`).join('\n'))
   } else if (p.kind === 'second') {
     parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only for decoupled first-order linear equations $y' = Ay + q(t)$; this second-order equation is solved by deterministic numerical integration of its reduced system, with every stage independently re-computed and verified before being shown. Nothing below claims to be exact.`)

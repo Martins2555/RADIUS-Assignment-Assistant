@@ -131,8 +131,29 @@ describe('routing through the real handler', () => {
     const second = await ask("y'' = -y, y(0)=0, y'(0)=1, 0 <= t <= 2, RK4, h=0.25")
     expect(second.code).toBe(200)
     expect(second.body.result).toContain('0.90931168') // verified RK4 y(2) ~ sin(2)
-    expect(second.body.result).toContain('reducing it to the first-order system')
+    expect(second.body.result).toContain('reducing it to a first-order system')
     expect(second.body.result).not.toContain('A complete test answer')
+    // Standard-form second-order equation from the critical bug report:
+    // must be solved deterministically, with the resonance exact values.
+    const report = await ask("y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, Euler, Heun, RK4, h=0.1")
+    expect(report.code).toBe(200)
+    expect(report.body.result).toContain('1.81859485')
+    expect(report.body.result).toContain('1.81853972')
+    expect(report.body.result).not.toContain('2.62770')
+    expect(report.body.result).not.toContain('A complete test answer')
+  })
+
+  it('an unparseable ODE question is labelled unverified from the first line, never as verified', async () => {
+    // Nonlinear in y'' — the deterministic parsers deliberately decline, so
+    // the AI answers; the reply must open with the unverified banner BEFORE
+    // any AI text that might claim the working was checked.
+    const res = await ask("y''^2 + y = t, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(res.code).toBe(200)
+    const text = res.body.result
+    expect(text.startsWith('**Please verify every numerical step')).toBe(true)
+    expect(text).toContain('NOT been verified by code')
+    expect(text).toContain('A complete test answer') // AI text still present, below the banner
+    expect(text.indexOf('NOT been verified')).toBeLessThan(text.indexOf('A complete test answer'))
   })
 })
 

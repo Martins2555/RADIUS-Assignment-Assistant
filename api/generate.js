@@ -1844,7 +1844,11 @@ Today's date is ${todayText}. ${styleLine}`
           // Never let unverified AI arithmetic pose as a checked worked
           // solution: this is exactly how wrong Heun/RK4 stages reached
           // students while the deterministic engine sat idle.
-          text += '\n\n**Please verify every numerical step:** this looks like a numerical ODE question (Euler/Heun/RK4), but the checked ODE solver could not read the equation, initial condition, interval and step size from the question as written — so the working above was written by the AI model and its arithmetic has NOT been verified by code. Send the problem in one line, for example "dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, h = 0.5, Euler, Heun, RK4", and every stage will be computed and independently checked by code.'
+          // Status integrity: label the WHOLE reply unverified from the first
+          // line (the AI text below may itself claim to have been checked —
+          // it has not), with a short reminder at the end.
+          const unverifiedBanner = '**Please verify every numerical step \u2014 unverified working:** this looks like a numerical ODE question (Euler/Heun/RK4), but the checked ODE solver could not read the equation, initial condition, interval and step size from the question as written, so the working below was written by the AI model and its arithmetic has NOT been verified by code. Ignore any claim in the text below that the working was checked or verified. Send the problem in one line, for example "dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, h = 0.5, Euler, Heun, RK4", and every stage will be computed and independently checked by code.'
+          text = `${unverifiedBanner}\n\n---\n\n${text}\n\n**Please verify every numerical step:** see the unverified-working note at the top \u2014 none of the numerical working above was verified by code.`
         }
       } catch (e) { console.error('ODE check failed:', e?.message) }
     }

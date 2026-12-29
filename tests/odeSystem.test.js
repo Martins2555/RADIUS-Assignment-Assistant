@@ -23,9 +23,12 @@ describe('second-order ODEs via reduction to a system', () => {
     near(rk4[1], Math.cos(2), 1e-4)
     const euler = out.result.byMethod.euler.at(-1).sNext
     expect(Math.abs(euler[0] - Math.sin(2))).toBeGreaterThan(Math.abs(rk4[0] - Math.sin(2)) * 10)
-    expect(out.text).toContain('reducing it to the first-order system')
-    expect(out.text).toContain('No closed-form exact solution is shown') // never fabricated
-    expect(out.text).not.toContain('## Exact values at the step points')
+    expect(out.text).toContain('reducing it to a first-order system')
+    // Linear constant-coefficient second-order equations now show their
+    // verified closed form (y'' = -y -> sin(t)) and exact step-point values.
+    expect(out.text).toContain('closed form is')
+    expect(out.text).toContain('\\sin(t)')
+    expect(out.text).toContain('## Exact values at the step points')
     expect(out.text).toContain('0.90931') // boxed RK4 y(2)
   })
 
@@ -150,5 +153,98 @@ describe('nonlinear and stiff scalar equations (scalar engine)', () => {
     const out = checkOde('dy/dt = 1/t, y(0)=0.5, 0 <= t <= 2, RK4, h=0.5')
     expect(out.flagged).toBe(true)
     expect(out.text).toContain('could not be completed')
+  })
+})
+
+// --- Critical bug report regression: y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0 ---
+// Standard-form second-order equations must parse, solve by coupled RK4 with
+// shared stage times, and show the exact resonance solution 2t·sin(2t).
+describe('standard-form second-order (bug report regression)', () => {
+  const REPORT_Q = "y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, Euler, Heun, RK4, h=0.1"
+
+  it('parses standard form by rearranging to y\'\' = ...', () => {
+    const p = parseSystemQuestion(REPORT_Q)
+    expect(p).not.toBeNull()
+    expect(p.kind).toBe('second')
+    expect(p.displayEq).toContain("y'' + 4y = 8cos(2t)")
+    expect(p.secondLinear.B).toBeCloseTo(0, 9)
+    expect(p.secondLinear.Cc).toBeCloseTo(4, 9)
+  })
+
+  it('first RK4 step: stage slopes use cos(2t) at the shared stage time', () => {
+    const out = checkOdeSystem(REPORT_Q)
+    const r0 = out.result.byMethod.rk4[0]
+    expect(r0.k1[0]).toBeCloseTo(0, 9)
+    expect(r0.k1[1]).toBeCloseTo(8, 9)
+    // stage 2 forcing at t=0.05 -> cos(0.1), not cos(0.05)
+    expect(r0.k2[0]).toBeCloseTo(0.4, 6)
+    expect(r0.k2[1]).toBeCloseTo(7.96003333, 5)
+    expect(r0.k3[0]).toBeCloseTo(0.39800167, 5)
+    expect(r0.k3[1]).toBeCloseTo(7.88003333, 5)
+    expect(r0.k4[0]).toBeCloseTo(0.78800333, 5)
+    expect(r0.k4[1]).toBeCloseTo(7.68133, 4)
+    expect(r0.sNext[0]).toBeCloseTo(0.03973344, 6)
+    expect(r0.sNext[1]).toBeCloseTo(0.78935775, 6)
+  })
+
+  it('exact resonance solution y = 2t sin(2t) and RK4 endpoint match the report', () => {
+    const out = checkOdeSystem(REPORT_Q)
+    const [ey, ev] = out.result.exactFns
+    expect(ey(1)).toBeCloseTo(1.81859485, 6)
+    expect(ev(1)).toBeCloseTo(0.15400751, 6)
+    expect(ey(0.1)).toBeCloseTo(0.03973387, 6)
+    const end = out.result.byMethod.rk4.at(-1).sNext
+    expect(end[0]).toBeCloseTo(1.81853972, 6)
+    expect(end[1]).toBeCloseTo(0.15411198, 6)
+    expect(out.result.failures).toEqual([])
+  })
+
+  it('answer text shows the closed form and correct exact values, never the wrong ones', () => {
+    const out = checkOdeSystem(REPORT_Q)
+    expect(out.text).toContain('closed form is')
+    expect(out.text).toContain('sin(2')
+    expect(out.text).toContain('1.81859485')
+    expect(out.text).toContain('0.15400751')
+    expect(out.text).not.toContain('2.62770')
+    expect(out.text).not.toContain('-0.78222')
+  })
+
+  it('convergence errors come from full precision and give fourth order', () => {
+    const q = "y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1, h=0.05, h=0.025, study convergence"
+    const out = checkOdeSystem(q)
+    const runs = out.result.convergence.runs
+    expect(runs[0].error).toBeCloseTo(0.00010447, 7)
+    expect(runs[1].error).toBeCloseTo(0.00000718, 7)
+    expect(runs[2].error).toBeCloseTo(0.00000047, 7)
+    expect(runs[1].order).toBeGreaterThan(3.5)
+    expect(runs[2].order).toBeGreaterThan(3.5)
+  })
+
+  it('rearranged variants parse to the same system', () => {
+    for (const q of [
+      "4y + y'' = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+      "2y'' + 8y = 16cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+      "y'' = 8cos(2t) - 4y, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+      "d^2y/dt^2 + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1",
+    ]) {
+      const out = checkOdeSystem(q)
+      expect(out, q).not.toBeNull()
+      const end = out.result.byMethod.rk4.at(-1).sNext
+      expect(end[0]).toBeCloseTo(1.81853972, 5)
+      expect(end[1]).toBeCloseTo(0.15411198, 5)
+    }
+  })
+
+  it('exact closed forms for damped families, with parenthesised polynomials', () => {
+    const out1 = checkOdeSystem("y'' + 2y' + y = e^t, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(out1.result.exactFns[0](1)).toBeCloseTo(1.13941976, 6)
+    expect(out1.text).toContain('(0.5')
+    expect(out1.text).toContain(') e^{-t}')
+    const out2 = checkOdeSystem("y'' + 2y' + y = e^(-t), y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")
+    expect(out2.result.exactFns[0](1)).toBeCloseTo(0.91969860, 6)
+  })
+
+  it('declines an equation nonlinear in the acceleration', () => {
+    expect(parseSystemQuestion("y''^2 + y = t, y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1")).toBeNull()
   })
 })
