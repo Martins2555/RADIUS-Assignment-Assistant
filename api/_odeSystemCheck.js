@@ -357,11 +357,17 @@ function formatSecondFormula(varName, contribs, comboTerms) {
     if (maxK < 0) return
     const coeffs = Array.from({ length: maxK + 1 }, (_, k) => poly.get(k) || 0)
     if (coeffs.every((c) => Math.abs(c) <= 1e-12)) return
-    const first = coeffs.find((c) => Math.abs(c) > 1e-12)
-    const sign = first < 0 ? -1 : 1
-    const absCoeffs = coeffs.map((c) => Math.abs(c))
+    // Factor out the sign of the HIGHEST-degree term by negating every
+    // coefficient (never by taking absolute values: for a mixed-sign
+    // polynomial like 5t - 3 that would print -(5t + 3), a different
+    // function). The rendered polynomial then starts positive and carries
+    // its internal signs correctly.
+    let hi = -1
+    for (let k = coeffs.length - 1; k >= 0; k--) if (Math.abs(coeffs[k]) > 1e-12) { hi = k; break }
+    const sign = coeffs[hi] < 0 ? -1 : 1
+    const flipped = coeffs.map((c) => sign * c)
     const parts = []
-    let ps = polyStrLocal(absCoeffs, varName)
+    let ps = polyStrLocal(flipped, varName)
     // A multi-term polynomial times e^{at}/trig must be parenthesised, or
     // "0.5 t + 0.75 e^{-t}" reads as a different function entirely.
     const nTerms = coeffs.filter((c) => Math.abs(c) > 1e-12).length
@@ -815,7 +821,19 @@ function writeSystem(r) {
       parts.push([`| n | tₙ | ${n0}ₙ | ${n1}ₙ | k₁(${n0}) | k₁(${n1}) | k₂(${n0}) | k₂(${n1}) | k₃(${n0}) | k₃(${n1}) | k₄(${n0}) | k₄(${n1}) | ${n0}ₙ₊₁ | ${n1}ₙ₊₁ |`, '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
         ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.s[1])} | ${f8(row.k1[0])} | ${f8(row.k1[1])} | ${f8(row.k2[0])} | ${f8(row.k2[1])} | ${f8(row.k3[0])} | ${f8(row.k3[1])} | ${f8(row.k4[0])} | ${f8(row.k4[1])} | ${f8(row.sNext[0])} | ${f8(row.sNext[1])} |` : '| … | … | … | … | … | … | … | … | … | … | … | … | … | … |')].join('\n'))
       const s = rows[0]
-      parts.push(`First step stage coordinates: $k_1$ at $(${g(s.t)}, ${f8(s.s[0])}, ${f8(s.s[1])})$; $k_2$ at $(${g(s.t + s.h / 2)}, ${f8(s.s2[0])}, ${f8(s.s2[1])})$; $k_3$ at $(${g(s.t + s.h / 2)}, ${f8(s.s3[0])}, ${f8(s.s3[1])})$; $k_4$ at $(${g(s.t + s.h)}, ${f8(s.s4[0])}, ${f8(s.s4[1])})$.`)
+      const h2 = g(s.h / 2)
+      parts.push([
+        `First iteration in full (stage $k_{i,j}$: stage $i$, variable $j$ — variable 1 is ${n0}, variable 2 is ${n1}; both variables share the same stage times and stage states):`,
+        '',
+        `- Stage 1 at ${v} = ${g(s.t)}: $k_{1,1} = ${f8(s.k1[0])}$, $k_{1,2} = ${f8(s.k1[1])}$`,
+        `- Stage 2 state at ${v} = ${g(s.t + s.h / 2)}: ${n0} = ${f8(s.s[0])} + ${h2}(${f8(s.k1[0])}) = ${f8(s.s2[0])}; ${n1} = ${f8(s.s[1])} + ${h2}(${f8(s.k1[1])}) = ${f8(s.s2[1])}`,
+        `- Stage 2 slopes: $k_{2,1} = ${f8(s.k2[0])}$, $k_{2,2} = ${f8(s.k2[1])}$`,
+        `- Stage 3 state at ${v} = ${g(s.t + s.h / 2)}: ${n0} = ${f8(s.s[0])} + ${h2}(${f8(s.k2[0])}) = ${f8(s.s3[0])}; ${n1} = ${f8(s.s[1])} + ${h2}(${f8(s.k2[1])}) = ${f8(s.s3[1])}`,
+        `- Stage 3 slopes: $k_{3,1} = ${f8(s.k3[0])}$, $k_{3,2} = ${f8(s.k3[1])}$`,
+        `- Stage 4 state at ${v} = ${g(s.t + s.h)}: ${n0} = ${f8(s.s[0])} + ${g(s.h)}(${f8(s.k3[0])}) = ${f8(s.s4[0])}; ${n1} = ${f8(s.s[1])} + ${g(s.h)}(${f8(s.k3[1])}) = ${f8(s.s4[1])}`,
+        `- Stage 4 slopes: $k_{4,1} = ${f8(s.k4[0])}$, $k_{4,2} = ${f8(s.k4[1])}$`,
+        `- Update: ${n0} = ${f8(s.s[0])} + (${g(s.h)}/6)(${f8(s.k1[0])} + 2(${f8(s.k2[0])}) + 2(${f8(s.k3[0])}) + ${f8(s.k4[0])}) = ${f8(s.sNext[0])}; ${n1} = ${f8(s.s[1])} + (${g(s.h)}/6)(${f8(s.k1[1])} + 2(${f8(s.k2[1])}) + 2(${f8(s.k3[1])}) + ${f8(s.k4[1])}) = ${f8(s.sNext[1])}`,
+      ].join('\n'))
     } else if (method === 'heun') {
       parts.push([`| n | tₙ | ${n0}ₙ | ${n1}ₙ | predictor ${n0} | predictor ${n1} | corrected ${n0}ₙ₊₁ | corrected ${n1}ₙ₊₁ |`, '|---|---|---|---|---|---|---|---|',
         ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.s[1])} | ${f8(row.sPred[0])} | ${f8(row.sPred[1])} | ${f8(row.sNext[0])} | ${f8(row.sNext[1])} |` : '| … | … | … | … | … | … | … | … |')].join('\n'))
@@ -846,26 +864,38 @@ function writeSystem(r) {
     parts.push(`**Do not rely on this result: independent verification disagreed (${failures.slice(0, 4).join('; ')}${failures.length > 4 ? '; …' : ''}).**`)
     return parts.join('\n\n')
   }
-  const series = []
-  if (bothExact) {
-    for (let i = 0; i < 2; i++) {
+  // One graph per variable on its own axis — overlaying y and y' on a
+  // shared axis (the old combined graph) hides how each variable behaves.
+  const methodLabel = p.methods.length === 1 ? METHOD_SHORT[p.methods[0]] : null
+  for (let i = 0; i < 2; i++) {
+    const series = []
+    if (bothExact) {
       const pts = []
       for (let k = 0; k <= 40; k++) { const t = p.t0 + (p.tEnd - p.t0) * k / 40; pts.push([Number(t.toFixed(8)), Number(exactFns[i](t).toFixed(8))]) }
       series.push({ name: `${p.stateNames[i]} exact`, points: pts, line: true, markers: false })
     }
-  }
-  for (const method of p.methods) {
-    const rows = byMethod[method]
-    for (let i = 0; i < 2; i++) {
+    for (const method of p.methods) {
+      const rows = byMethod[method]
       series.push({
         name: `${p.stateNames[i]} ${METHOD_SHORT[method]}`,
         points: [[Number(p.t0.toFixed(8)), Number(p.s0[i].toFixed(8))], ...rows.map((row) => [Number((row.t + row.h).toFixed(8)), Number(row.sNext[i].toFixed(8))])],
         line: true,
       })
     }
+    const title = bothExact
+      ? `${p.stateNames[i]}(${v}): exact${methodLabel ? ` and ${methodLabel}` : ''} numerical`
+      : `${p.stateNames[i]}(${v}): ${p.methods.map((m) => METHOD_SHORT[m]).join(', ')} numerical`
+    const graph = { type: 'graph', title, xlabel: `${v} (${v === 't' ? 'time' : 'x'})`, ylabel: p.stateNames[i], series }
+    const block = `\`\`\`graph\n${JSON.stringify(graph)}\n\`\`\``
+    if (i === 0) {
+      const heading = bothExact
+        ? (methodLabel ? `Exact and ${methodLabel} numerical solution comparison` : 'Exact and numerical solution comparison')
+        : 'Numerical solution comparison'
+      parts.push(`## ${heading}\n\n${block}`)
+    } else {
+      parts.push(block)
+    }
   }
-  const graph = { type: 'graph', title: p.kind === 'second' ? 'Second-order solution compared across methods' : 'Coupled solution compared across methods', xlabel: `${v} (${v === 't' ? 'time' : 'x'})`, ylabel: `${n0}, ${n1}`, series }
-  parts.push(`## Comparison graph\n\n\`\`\`graph\n${JSON.stringify(graph)}\n\`\`\``)
   if (convergence) {
     const errGraph = {
       type: 'graph',

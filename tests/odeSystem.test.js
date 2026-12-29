@@ -317,7 +317,8 @@ describe('full RK4 stage breakdown, no stray Heun wording', () => {
     // step 1: k1=(0,8), k2=(0.4, 7.96003332), k3=(0.39800167, 7.88003332), k4=(0.78800333, 7.68133196)
     expect(out.text).toContain('| 0.00000000 | 8.00000000 | 0.40000000 | 7.96003332 | 0.39800167 | 7.88003332 | 0.78800333 | 7.68133196 |')
     // stage states for step 1 still documented
-    expect(out.text).toContain('First step stage coordinates')
+    expect(out.text).toContain('First iteration in full')
+    expect(out.text).toContain('$k_{2,2} = 7.96003332$')
     expect(out.text).not.toContain('Heun')
     expect(out.text).toContain('(each RK4 stage)')
   })
@@ -333,5 +334,62 @@ describe('full RK4 stage breakdown, no stray Heun wording', () => {
     const out = checkOdeSystem('dy/dt = z, dz/dt = -y, y(0)=1, z(0)=0, 0 <= t <= 2, RK4, h=0.25')
     expect(out.text).not.toContain('Heun')
     expect(out.text).toContain('k₂(z)')
+  })
+})
+
+// --- Trial (12) follow-up: explicit first iteration, per-variable graphs,
+// and a different second-order equation as a generality regression ---
+describe('first-iteration block, split graphs, new-equation regression', () => {
+  const NEW_Q = String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1, h=0.05, h=0.025, study convergence`
+
+  it('shows the complete first iteration in k_{i,j} notation for both variables', () => {
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.text).toContain('First iteration in full')
+    expect(out.text).toContain('$k_{1,1} = 0.00000000$')
+    expect(out.text).toContain('$k_{1,2} = 3.00000000$')
+    expect(out.text).toContain('$k_{2,1} = 0.15000000$')
+    expect(out.text).toContain('$k_{2,2} = 2.30614712$')
+    expect(out.text).toContain('$k_{4,1} = 0.23952251$')
+    expect(out.text).toContain('$k_{4,2} = 1.78255810$')
+    expect(out.text).not.toContain('Heun')
+  })
+
+  it('y\'\'+3y\'+2y=5e^{-t}: exact solution matches the independently derived analytic one', () => {
+    // Analytic: y(t) = (5t - 3)e^{-t} + 4e^{-2t}; y'(t) = (8 - 5t)e^{-t} - 8e^{-2t}
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.result.failures).toEqual([])
+    expect(out.result.exactFns[0](1)).toBeCloseTo(2 * Math.exp(-1) + 4 * Math.exp(-2), 9)
+    expect(out.result.exactFns[1](1)).toBeCloseTo(3 * Math.exp(-1) - 8 * Math.exp(-2), 9)
+    expect(out.text).toContain('(5 t - 3) e^{-t}')
+    expect(out.text).not.toContain('-(5 t + 3)')
+    const end = out.result.byMethod.rk4.at(-1).sNext
+    expect(end[0]).toBeCloseTo(1.27710002, 4)
+    expect(Math.abs(end[0] - out.result.exactFns[0](1))).toBeLessThan(1e-4)
+    expect(Math.abs(end[1] - out.result.exactFns[1](1))).toBeLessThan(1e-4)
+  })
+
+  it('convergence on the new equation demonstrates fourth order', () => {
+    const out = checkOdeSystem(NEW_Q)
+    const runs = out.result.convergence.runs
+    expect(runs.map((r) => r.h)).toEqual([0.1, 0.05, 0.025])
+    for (const r of runs.slice(1)) expect(r.order).toBeGreaterThan(3.5)
+    expect(runs[1].error).toBeLessThan(runs[0].error / 10)
+    expect(runs[2].error).toBeLessThan(runs[1].error / 10)
+  })
+
+  it('separate per-variable graphs plus the error graph, accurate heading', () => {
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.text).toContain('## Exact and RK4 numerical solution comparison')
+    expect(out.text).not.toContain('compared across methods')
+    const blocks = [...out.text.matchAll(/```graph\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]))
+    expect(blocks.length).toBe(3)
+    expect(blocks[0].ylabel).toBe('y')
+    expect(blocks[1].ylabel).toBe("y'")
+    expect(blocks[0].series.map((s) => s.name)).toEqual(['y exact', 'y RK4'])
+    expect(blocks[1].series.map((s) => s.name)).toEqual(["y' exact", "y' RK4"])
+    expect(blocks[2].title).toContain('max error against step size')
+    // graph data agrees with the verified exact endpoint
+    const yExact = blocks[0].series[0].points.at(-1)[1]
+    expect(yExact).toBeCloseTo(2 * Math.exp(-1) + 4 * Math.exp(-2), 6)
   })
 })
