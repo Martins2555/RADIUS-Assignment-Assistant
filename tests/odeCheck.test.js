@@ -4,6 +4,7 @@ import {
   analyticalSolution, convergenceStudy, parseOdeQuestion, checkOde,
   verifyAnalytical, looksLikeOdeQuestion,
 } from '../api/_odeCheck.js'
+import { renderGraph } from '../src/graphs.js'
 
 // Mandatory regression: dy/dt = y - t^2 + 1, y(0) = 0.5, h = 0.5, 0 <= t <= 2.
 // Analytical: y(t) = (t+1)^2 - 0.5 e^t.
@@ -291,5 +292,71 @@ describe('question handling', () => {
     // Conflicting explicitly-stated initial conditions still decline.
     expect(parseOdeQuestion('dy/dt = y - t^2 + 1, initial condition y(0) = 0.5, also given y(0) = 2, 0 <= t <= 2, RK4, h = 0.5')).toBeNull()
     expect(looksLikeOdeQuestion('Explain the Runge-Kutta method')).toBe(false)
+  })
+
+  // Follow-up presentation requests: show the closed form itself, connect
+  // the error-graph points, and keep widening gate-reliability coverage.
+  it('displays the actual closed-form analytical solution, from the same coefficients as the values', () => {
+    const out = checkOde(reportQ)
+    expect(out.text).toContain('The closed form is $$y(t) = t^2 + 2 t + 1 - 0.5e^{t}$$')
+    const a = analyticalSolution(compileExpression('y - t^2 + 1').ast, 0, 0.5)
+    expect(a.P).toEqual([1, 2, 1]) // P(t) = t^2 + 2t + 1
+    near(a.C, -0.5)
+    near(a.P[0] + a.P[1] * 1.5 + a.P[2] * 1.5 ** 2 + a.C * Math.exp(1.5), a.fn(1.5), 1e-12)
+    // Other shapes of the supported family.
+    expect(checkOde("y' = t - y, y(1) = 2, h = 0.25 to t = 2, RK4").text).toContain('y(t) = t - 1 + 2e^{-(t - 1)}')
+    expect(checkOde('dy/dt = y, y(0) = 3, 0 <= t <= 1, RK4, h = 0.5').text).toContain('y(t) = 3e^{t}')
+    expect(checkOde('dy/dt = t^2 + 1, y(0) = 0.5, 0 <= t <= 2, RK4, h = 0.5').text).toContain('y(t) = 0.333333 t^3 + t + 0.5')
+    // Outside the family: no closed form is displayed or claimed.
+    const outside = checkOde('dy/dt = t*y, y(0) = 1, 0 <= t <= 1, RK4, h = 0.25')
+    expect(outside.text).not.toContain('The closed form is')
+    expect(outside.text).toContain('No closed-form exact solution is shown')
+    expect(outside.flagged).toBe(false)
+    expect(outside.result.failures).toEqual([])
+  })
+
+  it('connects the points on the comparison and error graphs (line series, markers kept)', () => {
+    const conv = checkOde('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 2 and study the convergence and observed order.')
+    const graphs = [...conv.text.matchAll(/```graph\n([\s\S]*?)\n```/g)].map((x) => JSON.parse(x[1]))
+    expect(graphs.length).toBe(2)
+    for (const g of graphs) for (const s of g.series) expect(s.line).toBe(true)
+    const pal = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }
+    const errSvg = renderGraph(graphs[1], pal).svg
+    expect(errSvg).toContain('<polyline') // points connected
+    expect(errSvg).toContain('<circle') // markers still drawn on the points
+    const dotsOnly = renderGraph({ ...graphs[1], series: graphs[1].series.map((s) => ({ name: s.name, points: s.points })) }, pal).svg
+    expect(dotsOnly).not.toContain('<polyline')
+  })
+
+  it('parses more student phrasings, and declines unsupported shapes instead of half-solving them', () => {
+    const shouldParse = [
+      'Use fourth order Runge Kutta to solve dy/dt = y - t^2 + 1 with y(0)=0.5 for t in [0,2], step-size 0.5.',
+      'dy/dt = y - t^2 + 1, initially y = 0.5 at t = 0, 0 <= t <= 2, RK4, h = 0.5',
+      'Given dy/dt = y - t^2 + 1 and y(0) = 0.5, compute with Heun, RK4, h=0.5 up to t=2.',
+      'Solve using the RK4 method: dy/dt = y - t^2 + 1, y(0) = 0.5, h = 0.5, 0 <= t <= 2.',
+      'dy/dt = y - t^2 + 1, y(0) = 0.5, up to t = 2. Use RK4 with 4 steps.',
+      'dy/dt = y - t^2 + 1; y(0) = 0.5; 0 <= t <= 2; RK4, h = 0.5; dy/dt = y - t^2 + 1',
+    ]
+    for (const q of shouldParse) {
+      const p = parseOdeQuestion(q)
+      expect(p, q).toBeTruthy()
+      expect(p.h).toBe(0.5)
+      expect(p.tEnd).toBe(2)
+      expect(checkOde(q).flagged).toBe(false)
+    }
+    // Unsupported or ambiguous: decline (so the handler's unverified-working
+    // warning applies) — never solve half of it and present that as whole.
+    const shouldDecline = [
+      'dy/dt = y; dz/dt = -z; y(0) = 1; z(0) = 2; 0 <= t <= 1; RK4, h = 0.5', // system
+      "Solve y'' = -y with y(0)=1 using RK4, h=0.5, up to t=2", // second derivative
+      'dy/dt + y = t, y(0) = 1, 0 <= t <= 2, RK4, h = 0.5', // implicit LHS
+      'Q1: dy/dt = y; y(0)=1; RK4 h=0.5 up to t=1; Q2: dy/dt = -y; y(0)=2; Euler h=0.25 up to t=2', // two problems
+      'dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, RK4', // no step size
+      'dy/dt = 1/t, y(0) = 0.5, 0 <= t <= 2, RK4, h = 0.5', // singular at t0: solver must fail safe
+    ]
+    for (const q of shouldDecline) {
+      expect(parseOdeQuestion(q) === null || checkOde(q) === null, q).toBe(true)
+      expect(looksLikeOdeQuestion(q), q).toBe(true) // detector fires, so the warning path engages
+    }
   })
 })
