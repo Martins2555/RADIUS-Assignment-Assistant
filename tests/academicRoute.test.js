@@ -93,6 +93,36 @@ describe('routing through the real handler', () => {
     await ask(TRUSS)
     expect(calls.slice(0, 2)).toMatchObject([{ level: 'medium' }, { level: 'low' }])
   })
+
+  // ODE gate (bug report 2026-12-29): the deterministic engine must fire on
+  // the phrasings students actually type, replacing the AI's arithmetic.
+  const LATEX_ODE = '$$\\frac{dy}{dt}=y-t^2+1,\\qquad y(0)=0.5$$ on $0\\le t\\le 2$. Use Euler, Heun and RK4 with h=0.5 and discuss convergence.'
+  it('a LaTeX-phrased ODE question is answered by the deterministic solver, not the model', async () => {
+    const res = await ask(LATEX_ODE)
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('5.30161') // verified RK4 final
+    expect(res.body.result).toContain('3.77539063') // verified Heun step 3
+    expect(res.body.result).toContain('Error reduction ratio')
+    expect(res.body.result).not.toContain('A complete test answer')
+  })
+  it('an ODE question the solver cannot read carries an unverified-working warning', async () => {
+    const res = await ask('Using RK4, solve dy/dt = y - t^2 + 1 with y(0) = 0.5 up to t = 2')
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('A complete test answer')
+    expect(res.body.result).toContain('Please verify every numerical step')
+    expect(res.body.result).toContain('NOT been verified by code')
+  })
+  it('a follow-up naming only the method reuses the equation from the previous turn', async () => {
+    const res = await ask('Please show me the RK4 steps for that same problem again and list every stage value', {
+      history: [
+        { role: 'user', content: LATEX_ODE },
+        { role: 'assistant', content: 'An earlier answer with its own numbers.' },
+      ],
+    })
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('5.30161')
+    expect(res.body.result).not.toContain('A complete test answer')
+  })
 })
 
 describe('routing rules', () => {

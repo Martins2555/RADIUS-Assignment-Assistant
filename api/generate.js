@@ -1805,7 +1805,7 @@ Today's date is ${todayText}. ${styleLine}`
     // transcription pipeline already copied out of the image into the same engine
     // (no separate AI-only calculation path).
     let odeSolved = false
-    if (!action && ['chat', 'pastq', 'verify'].includes(effTool)) {
+    if (!action && ['chat', 'pastq', 'verify', 'graph'].includes(effTool)) {
       try {
         let odeQuestion = guardQuestion
         let usable = !hasFiles
@@ -1814,7 +1814,23 @@ Today's date is ${todayText}. ${styleLine}`
           const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])
           if (tr) { odeQuestion = `${tr}\n${guardQuestion}`; usable = true }
         }
-        const ode = usable ? checkOde(odeQuestion) : null
+        let ode = usable ? checkOde(odeQuestion) : null
+        if (!ode && usable && !hasFiles) {
+          // Follow-up in the same chat ("now show the RK4 steps for that")
+          // restates no equation — the previous user turn holds it. Retry
+          // with the last two user turns only when this turn names a method
+          // but carries no equation of its own: a restated new problem the
+          // parser declined must reach the warning below, never be silently
+          // replaced by an older problem's solution.
+          const mentionsMethod = /rk4|runge[- ]kutta|heun|\beuler\b/i.test(odeQuestion)
+          const hasEquation = /dy\s*\/\s*d|\by'\s*(?:\(|=)|y′|\\frac\s*\{\s*dy|f\s*\(\s*[tx]\s*,/i.test(odeQuestion)
+          if (mentionsMethod && !hasEquation) {
+            const recentUsers = (Array.isArray(history) ? history : [])
+              .filter((t) => t && t.role === 'user' && typeof t.content === 'string')
+              .map((t) => t.content).slice(-2).join('\n')
+            if (recentUsers && recentUsers !== odeQuestion) ode = checkOde(recentUsers)
+          }
+        }
         if (ode) {
           text = ode.text
           odeSolved = true
@@ -1823,6 +1839,10 @@ Today's date is ${todayText}. ${styleLine}`
           trail.push(ode.flagged ? 'ode:flagged' : 'ode:solved')
         } else if (usable && looksLikeOdeQuestion(odeQuestion)) {
           trail.push('ode:unparsed') // numerical ODE question the strict parser declined — visible in request logs
+          // Never let unverified AI arithmetic pose as a checked worked
+          // solution: this is exactly how wrong Heun/RK4 stages reached
+          // students while the deterministic engine sat idle.
+          text += '\n\n**Please verify every numerical step:** this looks like a numerical ODE question (Euler/Heun/RK4), but the checked ODE solver could not read the equation, initial condition, interval and step size from the question as written — so the working above was written by the AI model and its arithmetic has NOT been verified by code. Send the problem in one line, for example "dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, h = 0.5, Euler, Heun, RK4", and every stage will be computed and independently checked by code.'
         }
       } catch (e) { console.error('ODE check failed:', e?.message) }
     }

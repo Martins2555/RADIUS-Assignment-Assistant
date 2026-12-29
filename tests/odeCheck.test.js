@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   compileExpression, solveEuler, solveHeun, solveRk4, verifyRows,
   analyticalSolution, convergenceStudy, parseOdeQuestion, checkOde,
+  verifyAnalytical, looksLikeOdeQuestion,
 } from '../api/_odeCheck.js'
 
 // Mandatory regression: dy/dt = y - t^2 + 1, y(0) = 0.5, h = 0.5, 0 <= t <= 2.
@@ -221,5 +222,74 @@ describe('question handling', () => {
     const out = checkOde('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 1 and study the convergence and observed order.')
     expect(out.text).toContain('Observed order')
     expect(out.text).toContain('3.85')
+  })
+
+  // Bug report 2026-12-29: the engine was right but the gate never fired on
+  // the student's phrasing, so unverified AI arithmetic (wrong Heun step 3,
+  // wrong RK4 stages, wrong exact y(1.5), ratios ~4 instead of ~16) reached
+  // the PDF. These are the report's own acceptance values and phrasings.
+  it('acceptance: Heun step 3 and final, RK4 refined runs at t=2, ratios approach 16', () => {
+    const heun = solveHeun(f, base)
+    near(heun[2].y, 2.515625)
+    near(heun[2].k1, 2.515625)
+    near(heun[2].yPred, 3.7734375)
+    near(heun[2].k2, 2.5234375)
+    near(heun[2].yNext, 3.775390625) // the report's wrong value was 3.77578125
+    near(heun[heun.length - 1].yNext, 4.916259765625)
+
+    const runs = convergenceStudy(solveRk4, f, { t0: 0, y0: 0.5, tEnd: 2 }, [0.5, 0.25, 0.125], exact)
+    near(runs[0].yEnd, 5.30160523, 1e-7); near(runs[0].error, 0.00386672, 1e-7)
+    near(runs[1].yEnd, 5.30520972, 1e-7); near(runs[1].error, 0.00026223, 1e-7)
+    near(runs[2].yEnd, 5.30545499, 1e-7); near(runs[2].error, 0.00001696, 1e-7)
+    near(runs[0].error / runs[1].error, 14.7456, 0.01) // error-reduction ratios -> 16
+    near(runs[1].error / runs[2].error, 15.4619, 0.01)
+    expect(runs[2].order).toBeGreaterThan(3.9)
+
+    const a = analyticalSolution(compileExpression('y - t^2 + 1').ast, 0, 0.5)
+    near(a.fn(1.5), 4.00915546, 1e-7) // the report's wrong value was 4.0168693
+    expect(verifyAnalytical(f, a.fn, 0, 2)).toEqual([]) // closed form satisfies the ODE itself
+
+    const out = checkOde(reportQ)
+    expect(out.text).toContain('3.77539063')
+    expect(out.text).toContain('4.00915546') // exact-at-step-points table
+    expect(out.text).not.toContain('3.77578125')
+    expect(out.text).not.toContain('4.0168693')
+    expect(out.text).not.toContain('5.11666687') // the report's wrong RK4 final
+    const conv = checkOde('For dy/dt = y - t^2 + 1, y(0) = 0.5, use RK4 with h = 0.5, h = 0.25 and h = 0.125 up to t = 2 and study the convergence and observed order.')
+    expect(conv.text).toContain('Error reduction ratio')
+    expect(conv.text).toContain('14.75')
+    expect(conv.text).toContain('15.46')
+    // The error-vs-step-size graph is drawn from the same verified runs.
+    const errGraph = JSON.parse(conv.text.match(/## Error against step size[\s\S]*?```graph\n([\s\S]*?)\n```/)[1])
+    near(errGraph.series[0].points[0][1], 0.00001696, 1e-7)
+    near(errGraph.series[0].points[2][1], 0.00386672, 1e-7)
+  })
+
+  it('parses LaTeX, Unicode and superscript-stripped phrasings that bypassed the gate', () => {
+    const variants = [
+      '$$\\frac{dy}{dt}=y-t^2+1,\\qquad y(0)=0.5$$ on $0\\le t\\le 2$. Use Euler, Heun and RK4 with h=0.5 and discuss convergence.',
+      '\\dfrac{dy}{dt}=y-t^2+1, y(0)=0.5, 0<=t<=2, forward euler, heun, rk4, h=0.5',
+      'Consider y\u2032 = y \u2212 t\u00b2 + 1 with initial condition y(0) = 0.5 on 0 \u2264 t \u2264 2. Use Forward Euler, Improved Euler and RK4 with step h = 0.5.',
+      'Let y\u2032(t) = y \u2212 t\u00b2 + 1, y(0)=0.5, 0 \u2264 t \u2264 2. Apply Euler, Heun and Runge-Kutta 4 with h = 0.5.',
+      'dy/dx = y - x^2 + 1, y\u2080 = 0.5, 0 \u2264 x \u2264 2, Euler Heun RK4 h=0.5',
+      'Solve dy/dt = y - t2 + 1, y(0) = 0.5, 0 <= t <= 2 using Euler, Heun, RK4, h=0.5.',
+      'dy/dt = y - t squared + 1 with y(0) = 0.5 from t=0 to t=2 using Euler, Heun, RK4, h=0.5',
+      // Exact/target values quoted in the question must not poison the IC.
+      'dy/dt = y - t^2 + 1 with y(0) = 0.5 on [0, 2]. Compare Euler, Heun, RK4 (h=0.5) with the exact solution y(1) = 2.64086 and y(2) = 5.30547.',
+    ]
+    for (const q of variants) {
+      const p = parseOdeQuestion(q)
+      expect(p, q).toBeTruthy()
+      expect(p.h).toBe(0.5)
+      expect(p.tEnd).toBe(2)
+      expect(p.y0).toBe(0.5)
+      expect(looksLikeOdeQuestion(q), q).toBe(true)
+      expect(checkOde(q).flagged).toBe(false)
+    }
+    expect(checkOde(variants[0]).text).toContain('5.30161')
+    expect(checkOde(variants[2]).text).toContain('5.30161')
+    // Conflicting explicitly-stated initial conditions still decline.
+    expect(parseOdeQuestion('dy/dt = y - t^2 + 1, initial condition y(0) = 0.5, also given y(0) = 2, 0 <= t <= 2, RK4, h = 0.5')).toBeNull()
+    expect(looksLikeOdeQuestion('Explain the Runge-Kutta method')).toBe(false)
   })
 })
