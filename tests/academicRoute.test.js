@@ -61,7 +61,7 @@ describe('routing through the real handler', () => {
   it('hard maths goes to the strongest model with high thinking', async () => {
     const res = await ask(TRUSS)
     expect(res.code).toBe(200)
-    expect(calls[0]).toMatchObject({ model: 'gemini-helium', level: 'medium', max: 16384 })
+    expect(calls[0]).toMatchObject({ model: 'gemini-3.8-flash', level: 'medium', max: 16384 })
   })
   it('simple questions take the fast route, in both modes', async () => {
     for (const [q, mode] of [['What is 15% of 240?', 'calculative'], ['Solve 5x + 3 = 18', 'calculative'], ['A car travels 120 km in 2 hours. Find its speed.', 'calculative'], ['What is osmosis?', 'non-calculative']]) {
@@ -76,20 +76,20 @@ describe('routing through the real handler', () => {
     expect(calls[0].model).toBe('openai/gpt-oss-120b')
   })
   it('a busy strong model hands over to the next Gemini, not to a small one', async () => {
-    replies = { 'gemini-helium': 429 }
+    replies = { 'gemini-3.8-flash': 429 }
     const res = await ask(TRUSS)
     expect(res.code).toBe(200)
-    expect(calls.map((c) => c.model).slice(0, 2)).toEqual(['gemini-helium', 'gemini-3.5-flash-lite'])
+    expect(calls.map((c) => c.model).slice(0, 2)).toEqual(['gemini-3.8-flash', 'gemini-helium'])
     await ask(TRUSS)
-    expect(calls[0].model).toBe('gemini-helium') // no cooldown carried into the next request
+    expect(calls[0].model).toBe('gemini-3.8-flash') // no cooldown carried into the next request
   })
   it('an unavailable model is skipped', async () => {
-    replies = { 'gemini-helium': 404 }
+    replies = { 'gemini-3.8-flash': 404 }
     await ask(TRUSS)
-    expect(calls.map((c) => c.model)).toEqual(['gemini-helium', 'gemini-3.5-flash-lite'])
+    expect(calls.map((c) => c.model)).toEqual(['gemini-3.8-flash', 'gemini-helium'])
   })
   it('a model that rejects the thinking level is retried at low', async () => {
-    replies = { 'gemini-helium': 400 }
+    replies = { 'gemini-3.8-flash': 400 }
     await ask(TRUSS)
     expect(calls.slice(0, 2)).toMatchObject([{ level: 'medium' }, { level: 'low' }])
   })
@@ -110,7 +110,7 @@ describe('routing rules', () => {
   })
   it('settings can change the models and thinking', () => {
     expect(academicModels({ ACADEMIC_MODELS_ORDER: 'a, b' })).toEqual(['a', 'b'])
-    expect(academicModels({ ACADEMIC_MODELS_ORDER: ' , ' })[0]).toBe('gemini-helium')
+    expect(academicModels({ ACADEMIC_MODELS_ORDER: ' , ' })[0]).toBe('gemini-3.8-flash')
     expect(academicThinking({ THINK_HARD: 'low' })).toBe('low')
     expect(takesThinkingLevel('gemini-helium')).toBe(true)
     expect(isHardAcademic({ text: 'What is osmosis?' })).toBe(false)
@@ -138,10 +138,10 @@ describe('streaming: time allowed to think', () => {
     return tried
   }
   it('waits 9 seconds for the strong model on a hard question', async () => {
-    expect(await stream(() => 9000)).toEqual(['gemini-helium'])
+    expect(await stream(() => 9000)).toEqual(['gemini-3.8-flash'])
   })
-  it('hands over after 11 seconds of silence', async () => {
-    expect((await stream((m) => (m === 'gemini-helium' ? 40000 : 2000))).slice(0, 2)).toEqual(['gemini-helium', 'gemini-3.5-flash-lite'])
+  it('hands over after the primary wait of silence', async () => {
+    expect((await stream((m) => (m === 'gemini-3.8-flash' ? 40000 : 2000))).slice(0, 2)).toEqual(['gemini-3.8-flash', 'gemini-helium'])
   })
 })
 
@@ -179,7 +179,9 @@ describe('when Google is busy', () => {
   for (const [name, behaviour] of [['all busy', () => 503], ['all silent', () => 'silent'], ['mixed', (m) => (m === 'gemini-helium' ? 'silent' : 503)]]) {
     it(`still answers from the backup and says so (${name})`, async () => {
       const { tried, out, firstWordAt } = await outage(behaviour, 3000)
-      expect(firstWordAt).toBeLessThanOrEqual(20000)
+      // Fair Gemini waits (14s primary + 5s + 5s) come first; the backup must
+      // still be reached well inside the deadline when every Gemini is silent.
+      expect(firstWordAt).toBeLessThanOrEqual(30000)
       expect(tried).toContain('backup')
       expect(out).toContain('A complete backup answer')
       expect(out).toContain('Please verify')
