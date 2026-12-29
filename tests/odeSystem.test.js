@@ -423,3 +423,63 @@ describe('problem ID and method-less RK4 default', () => {
     expect(out.text).not.toContain('Heun')
   })
 })
+
+// --- Trial (15): reference-value lines (y'(1)=...) must not reject the ---
+// --- problem; the velocity IC is the pair at t0.                       ---
+describe('reference values elsewhere in the text do not poison IC extraction', () => {
+  const TRIAL15_SHAPE = [
+    'Solve the following second-order non-homogeneous ordinary differential equation using the classical fourth-order Runge-Kutta method (RK4).',
+    '',
+    'Given', '', '[', String.raw`y''+3y'+2y=5e^{-t}`, ']', '',
+    'Initial conditions:', '', '[', String.raw`y(0)=1,\qquad y'(0)=0`, ']', '',
+    'Integration interval:', '', '[', String.raw`0\leq t\leq1`, ']', '',
+    'Step size:', '', '[', 'h=0.1', ']', '',
+    'Requirements', '',
+    '3. Solve the coupled system using classical RK4 with (h=0.1).', '',
+    '8. Perform a convergence study using:', '',
+    '[', String.raw`h=0.1,\qquad h=0.05,\qquad h=0.025`, ']', '',
+    'Expected analytical reference', '',
+    '[', String.raw`\boxed{y(t)=-3e^{-t}+4e^{-2t}+5te^{-t}}`, ']', '',
+    '[', String.raw`\boxed{y'(t)=8e^{-t}-8e^{-2t}-5te^{-t}}`, ']', '',
+    'At (t=1), the exact reference values are:', '',
+    '[', 'y(1)=1.2771000153', ']', '',
+    '[', "y'(1)=0.0209560576", ']', '',
+  ].join('\n')
+
+  it('the trial-15 shaped text solves deterministically with the reference values', () => {
+    const out = checkOdeSystem(TRIAL15_SHAPE)
+    expect(out).not.toBeNull()
+    expect(out.result.failures).toEqual([])
+    expect(out.result.p.s0).toEqual([1, 0])
+    expect(out.result.exactFns[0](1)).toBeCloseTo(1.2771000153, 9)
+    expect(out.result.exactFns[1](1)).toBeCloseTo(0.0209560576, 9)
+    const end = out.result.byMethod.rk4.at(-1).sNext
+    expect(end[0]).toBeCloseTo(1.2771057548, 9)
+    expect(end[1]).toBeCloseTo(0.0209429016, 9)
+    // same extracted problem as the clean one-liner => same problem ID
+    expect(out.result.problemId).toBe(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1").problemId)
+  })
+
+  it('first iteration matches the independently calculated stages', () => {
+    const out = checkOdeSystem(TRIAL15_SHAPE)
+    const r0 = out.result.byMethod.rk4[0]
+    expect(r0.k1[0]).toBeCloseTo(0, 9)
+    expect(r0.k1[1]).toBeCloseTo(3, 9)
+    expect(r0.k2[0]).toBeCloseTo(0.15, 9)
+    expect(r0.k2[1]).toBeCloseTo(2.30614712, 7)
+    expect(r0.k3[0]).toBeCloseTo(0.11530736, 7)
+    expect(r0.k3[1]).toBeCloseTo(2.39522505, 7)
+    expect(r0.k4[0]).toBeCloseTo(0.23952251, 7)
+    expect(r0.k4[1]).toBeCloseTo(1.78255810, 7)
+    expect(r0.sNext[0]).toBeCloseTo(1.01283562, 7)
+    expect(r0.sNext[1]).toBeCloseTo(0.23642171, 7)
+    const runs = out.result.convergence.runs
+    expect(runs[1].order).toBeGreaterThan(3.5)
+    expect(runs[2].order).toBeGreaterThan(3.5)
+  })
+
+  it('two different velocity values claimed AT t0 still decline (ambiguous)', () => {
+    expect(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, y'(0)=5, 0<=t<=1, h=0.1, RK4")).toBeNull()
+    expect(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(1)=0, 0<=t<=1, h=0.1, RK4")).toBeNull()
+  })
+})

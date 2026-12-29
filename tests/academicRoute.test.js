@@ -335,3 +335,21 @@ describe('when Google is busy', () => {
     })
   }
 })
+  it('trial-15 shaped long challenge (with reference values) is solved by the deterministic engine', async () => {
+    const text = [
+      'Solve the following second-order non-homogeneous ordinary differential equation using the classical fourth-order Runge-Kutta method (RK4).',
+      '', 'Given', '', '[', "y''+3y'+2y=5e^{-t}", ']', '',
+      'Initial conditions:', '', '[', String.raw`y(0)=1,\qquad y'(0)=0`, ']', '',
+      'Integration interval:', '', '[', String.raw`0\leq t\leq1`, ']', '',
+      'Step size:', '', '[', 'h=0.1', ']', '',
+      'At (t=1), the exact reference values are:', '',
+      '[', 'y(1)=1.2771000153', ']', '', '[', "y'(1)=0.0209560576", ']',
+    ].join('\n')
+    const res = await ask(text)
+    expect(res.code).toBe(200)
+    expect(res.body.result.startsWith('**Please verify every numerical step')).toBe(false)
+    expect(res.body.result).toContain('1.27710002')
+    expect(res.body.result).toContain('1.27710575')
+    expect(res.body.result).toContain('First iteration in full')
+    expect(res.body.result).toMatch(/Problem ID: `[0-9a-f]{8}`/)
+  })
