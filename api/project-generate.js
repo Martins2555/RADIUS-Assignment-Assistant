@@ -1,6 +1,7 @@
 import { createServerClient as createClient } from './_supabase.js'
 import { sideLimitOk } from './_sideLimit.js'
 import { resolvePlan } from './_plan.js'
+import { polishResponse } from './_responseStyle.js'
 
 // Project mode without uploads: the student gives a topic and RADIUS writes
 // study notes for it, stored as a normal "ready" file of the project. Every
@@ -25,7 +26,7 @@ Write complete, accurate, exam-ready study notes in markdown, in this order:
 ## Common Mistakes (4 to 6 short points)
 ## Quick Revision Summary (8 to 12 short bullets)
 
-Rules: use only standard, well-established knowledge and never invent sources, statistics, names or dates. Write equations in $$ ... $$ blocks on their own lines and symbols inside sentences with single $. Never use the long dash character. Use plain, simple English. Aim for about 1800 to 2500 words. Output only the notes, with no introduction and no closing remarks.`
+Rules: use only standard, well-established knowledge and never invent sources, statistics, names or dates. Write equations in $$ ... $$ blocks on their own lines and symbols inside sentences with single $. Never use the long dash character. Use plain, simple English. Write confidently and directly: state established facts as facts, with no hedging words ("I think", "maybe", "probably"). Aim for about 1800 to 2500 words. Output only the notes, with no introduction and no closing remarks.`
 }
 
 async function callGemini(model, prompt) {
@@ -128,6 +129,7 @@ export default async function handler(req, res) {
   }
 
   let text = result.text.trim().replace(/\u2014/g, ',').slice(0, 60000)
+  try { text = polishResponse(text) } catch (e) { console.error('Style polish failed:', e?.message) }
   if (text.length < 200) return res.status(502).json({ error: 'The notes came out too short. Please try again.' })
   if (result.truncated) text += '\n\n[Note: these notes were cut short. Generate again with a narrower topic for the rest.]'
 
