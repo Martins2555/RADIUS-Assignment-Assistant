@@ -196,7 +196,7 @@ let clipCounter = 0
 // `problems` (for the server, which asks the model to fix it) and, when the
 // student asked for it, in `notes` (shown under the graph).
 // ---------------------------------------------------------------------------
-const KNOWN_KEYS = new Set(['type', 'title', 'caption', 'subtitle', 'xlabel', 'ylabel', 'xmin', 'xmax', 'ymin', 'ymax', 'xstep', 'ystep', 'equal', 'markers', 'legend', 'grid', 'curves', 'functions', 'series', 'points', 'vlines', 'hlines', 'lines', 'expect', 'y2label', 'y2min', 'y2max', 'y2step', 'shade'])
+const KNOWN_KEYS = new Set(['type', 'title', 'caption', 'subtitle', 'xlabel', 'ylabel', 'xmin', 'xmax', 'ymin', 'ymax', 'xstep', 'ystep', 'equal', 'logx', 'logy', 'markers', 'legend', 'grid', 'curves', 'functions', 'series', 'points', 'vlines', 'hlines', 'lines', 'expect', 'y2label', 'y2min', 'y2max', 'y2step', 'shade'])
 const LIMITS = { curves: 6, series: 8, seriesPoints: 1500, points: 40, lines: 6, guides: 8, shades: 3 }
 const num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN)
 const lc = (v) => String(v ?? '').trim().toLowerCase()
@@ -593,7 +593,7 @@ function describeGraph(R, view, shownLabels, y2v) {
   const marks = shownLabels.map((m) => `${m.text} at (${fmtVal(m.x)}, ${fmtVal(m.y)})`)
   let out = parts.length ? `Drawn: ${parts.join('; ')}.` : ''
   if (marks.length) out += `${out ? ' ' : ''}Marked: ${marks.join('; ')}.`
-  out += `${out ? ' ' : ''}Axes: x from ${fmtVal(view.xmin)} to ${fmtVal(view.xmax)}, y from ${fmtVal(view.ymin)} to ${fmtVal(view.ymax)}.`
+  out += `${out ? ' ' : ''}Axes: x from ${fmtVal(view.xmin)} to ${fmtVal(view.xmax)}, y from ${fmtVal(view.ymin)} to ${fmtVal(view.ymax)}${view.logx || view.logy ? ` (${[view.logx ? 'x' : '', view.logy ? 'y' : ''].filter(Boolean).join(' and ')} logarithmic)` : ''}.`
   if (R.y2 && y2v) out += ` Right axis from ${fmtVal(y2v.min)} to ${fmtVal(y2v.max)}.`
   return out
 }
@@ -676,6 +676,21 @@ function autoView(R, spec) {
     ymin = lo
     ymax = hi
   }
+  // Log axes: expand to whole decades around the positive data (or the
+  // caller's positive bounds), so ticks land on powers of ten.
+  const decadeAxis = (on, specLo, specHi, loIn, hiIn, data) => {
+    if (!on) return [loIn, hiIn]
+    const pos = data.filter((v) => v > 0 && Number.isFinite(v))
+    let lo = isNum(specLo) && specLo > 0 ? specLo : (pos.length ? Math.min(...pos) : loIn)
+    let hi = isNum(specHi) && specHi > 0 ? specHi : (pos.length ? Math.max(...pos) : hiIn)
+    if (!(lo > 0) || !(hi >= lo)) return [loIn, hiIn]
+    if (!(isNum(specLo) && specLo > 0)) lo = Math.pow(10, Math.floor(Math.log10(lo)))
+    if (!(isNum(specHi) && specHi > 0)) hi = Math.pow(10, Math.ceil(Math.log10(hi)))
+    if (hi <= lo) hi = lo * 10
+    return [lo, hi]
+  }
+  ;[xmin, xmax] = decadeAxis(spec.logx === true, Number(spec.xmin), Number(spec.xmax), xmin, xmax, dataX)
+  ;[ymin, ymax] = decadeAxis(spec.logy === true, Number(spec.ymin), Number(spec.ymax), ymin, ymax, dataY)
   return { xmin, xmax, ymin, ymax }
 }
 
@@ -797,7 +812,7 @@ export function renderGraph(spec, p, viewOverride) {
   const bottom = top + ph
   const H = bottom + 50
   const pw = right - left
-  if (!viewOverride && (spec.equal === true || R.curves.some((c) => c.param)) && spec.equal !== false) {
+  if (!viewOverride && (spec.equal === true || R.curves.some((c) => c.param)) && spec.equal !== false && spec.logx !== true && spec.logy !== true) {
     const cx = (view.xmin + view.xmax) / 2
     const cy = (view.ymin + view.ymax) / 2
     const perUnit = Math.max((view.xmax - view.xmin) / pw, (view.ymax - view.ymin) / ph)
@@ -807,8 +822,13 @@ export function renderGraph(spec, p, viewOverride) {
     view.ymax = cy + (perUnit * ph) / 2
   }
   const { xmin, xmax, ymin, ymax } = view
-  const X = (x) => left + ((x - xmin) / (xmax - xmin)) * pw
-  const Y = (y) => top + ((ymax - y) / (ymax - ymin)) * ph
+  const logX = spec.logx === true && xmin > 0
+  const logY = spec.logy === true && ymin > 0 && !R.y2
+  const tx = logX ? (x) => Math.log10(Math.max(x, xmin * 0.1)) : (x) => x
+  const ty = logY ? (y) => Math.log10(Math.max(y, ymin * 0.1)) : (y) => y
+  const X = (x) => left + ((tx(x) - tx(xmin)) / (tx(xmax) - tx(xmin))) * pw
+  const Y = (y) => top + ((ty(ymax) - ty(y)) / (ty(ymax) - ty(ymin))) * ph
+  view.logx = logX; view.logy = logY
   // Right axis: it follows the left axis when the graph is zoomed, so both scales always line up.
   let y2v = null
   if (R.y2) {
@@ -855,17 +875,38 @@ export function renderGraph(spec, p, viewOverride) {
     }
     return st
   }
-  const sx = fitStep(spec.xstep, xmax - xmin, xmin, xmax, pw, (n) => n * 6.4, 8)
-  const sy = fitStep(spec.ystep, ymax - ymin, ymin, ymax, ph, () => 11, 7)
-  for (let v = Math.ceil(xmin / sx - 1e-9) * sx; v <= xmax + sx * 1e-9; v += sx) {
-    const px = X(v)
-    body += `<line x1="${r1(px)}" y1="${top}" x2="${r1(px)}" y2="${bottom}" stroke="${p.grid}" stroke-width="1"/>`
-    body += `<text x="${r1(px)}" y="${bottom + 15}" text-anchor="middle" font-size="11" fill="${p.sub}" font-family="${FONT}">${tickLabel(v, sx)}</text>`
+  const decadeTicks = (lo, hi) => {
+    const out = []
+    for (let e = Math.ceil(Math.log10(lo) - 1e-9); ; e++) { const v = Math.pow(10, e); if (v > hi * (1 + 1e-9)) break; out.push(v) }
+    return out
   }
-  for (let v = Math.ceil(ymin / sy - 1e-9) * sy; v <= ymax + sy * 1e-9; v += sy) {
-    const py = Y(v)
-    body += `<line x1="${left}" y1="${r1(py)}" x2="${right}" y2="${r1(py)}" stroke="${p.grid}" stroke-width="1"/>`
-    body += `<text x="${left - 6}" y="${r1(py + 4)}" text-anchor="end" font-size="11" fill="${p.sub}" font-family="${FONT}">${tickLabel(v, sy)}</text>`
+  if (logX) {
+    for (const v of decadeTicks(xmin, xmax)) {
+      const px = X(v)
+      body += `<line x1="${r1(px)}" y1="${top}" x2="${r1(px)}" y2="${bottom}" stroke="${p.grid}" stroke-width="1"/>`
+      body += `<text x="${r1(px)}" y="${bottom + 15}" text-anchor="middle" font-size="11" fill="${p.sub}" font-family="${FONT}">${fmtVal(v)}</text>`
+    }
+  } else {
+    const sx = fitStep(spec.xstep, xmax - xmin, xmin, xmax, pw, (n) => n * 6.4, 8)
+    for (let v = Math.ceil(xmin / sx - 1e-9) * sx; v <= xmax + sx * 1e-9; v += sx) {
+      const px = X(v)
+      body += `<line x1="${r1(px)}" y1="${top}" x2="${r1(px)}" y2="${bottom}" stroke="${p.grid}" stroke-width="1"/>`
+      body += `<text x="${r1(px)}" y="${bottom + 15}" text-anchor="middle" font-size="11" fill="${p.sub}" font-family="${FONT}">${tickLabel(v, sx)}</text>`
+    }
+  }
+  if (logY) {
+    for (const v of decadeTicks(ymin, ymax)) {
+      const py = Y(v)
+      body += `<line x1="${left}" y1="${r1(py)}" x2="${right}" y2="${r1(py)}" stroke="${p.grid}" stroke-width="1"/>`
+      body += `<text x="${left - 6}" y="${r1(py + 4)}" text-anchor="end" font-size="11" fill="${p.sub}" font-family="${FONT}">${fmtVal(v)}</text>`
+    }
+  } else {
+    const sy = fitStep(spec.ystep, ymax - ymin, ymin, ymax, ph, () => 11, 7)
+    for (let v = Math.ceil(ymin / sy - 1e-9) * sy; v <= ymax + sy * 1e-9; v += sy) {
+      const py = Y(v)
+      body += `<line x1="${left}" y1="${r1(py)}" x2="${right}" y2="${r1(py)}" stroke="${p.grid}" stroke-width="1"/>`
+      body += `<text x="${left - 6}" y="${r1(py + 4)}" text-anchor="end" font-size="11" fill="${p.sub}" font-family="${FONT}">${tickLabel(v, sy)}</text>`
+    }
   }
   if (y2v) {
     const sy2 = fitStep(spec.y2step, y2v.max - y2v.min, y2v.min, y2v.max, ph, () => 11, 7)
