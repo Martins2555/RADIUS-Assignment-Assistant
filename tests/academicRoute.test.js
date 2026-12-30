@@ -102,7 +102,7 @@ describe('routing through the real handler', () => {
   it('a LaTeX-phrased ODE question is answered by the deterministic solver, not the model', async () => {
     const res = await ask(LATEX_ODE)
     expect(res.code).toBe(200)
-    expect(res.body.result).toContain('5.30161') // verified RK4 final
+    expect(res.body.result).toContain('5.30160523') // verified RK4 final
     expect(res.body.result).toContain('3.77539063') // verified Heun step 3
     expect(res.body.result).toContain('Error reduction ratio')
     expect(res.body.result).not.toContain('A complete test answer')
@@ -122,7 +122,7 @@ describe('routing through the real handler', () => {
       ],
     })
     expect(res.code).toBe(200)
-    expect(res.body.result).toContain('5.30161')
+    expect(res.body.result).toContain('5.30160523')
     expect(res.body.result).not.toContain('A complete test answer')
   })
   it('a new typed equation is solved itself, never replaced by the previous turn\'s equation (trial 13)', async () => {
@@ -154,8 +154,8 @@ describe('routing through the real handler', () => {
     const OLD_Q = "y''+4y=8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
     const NEW_Q = "y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
     const first = await ask(OLD_Q)
-    const pidOld = first.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]
-    expect(pidOld).toBeTruthy()
+    expect(first.body.result).toContain('1.81859485')
+    expect(first.body.result).not.toContain('Problem ID')
     const second = await ask(NEW_Q, {
       history: [
         { role: 'user', content: OLD_Q },
@@ -164,17 +164,15 @@ describe('routing through the real handler', () => {
     })
     expect(second.body.result).toContain('1.27710002')
     expect(second.body.result).not.toContain('1.81859485')
-    const pidNew = second.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]
-    expect(pidNew).toBeTruthy()
-    expect(pidNew).not.toBe(pidOld)
+    expect(second.body.result).not.toContain('Problem ID')
+    expect(second.body.result.startsWith('## Given')).toBe(true)
   })
-  it('fresh conversation solves the new equation directly with the same problem ID (scenario B)', async () => {
+  it('fresh conversation solves the new equation directly; the internal ID is never shown (scenario B)', async () => {
     const NEW_Q = "y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
     const fresh = await ask(NEW_Q)
     expect(fresh.body.result).toContain('1.27710002')
     expect(fresh.body.result).toContain('0.02095606')
-    const pidFresh = fresh.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]
-    expect(pidFresh).toBeTruthy()
+    expect(fresh.body.result).not.toContain('Problem ID')
     // Same extracted problem => same ID, regardless of conversation history.
     const withHistory = await ask(NEW_Q, {
       history: [
@@ -182,7 +180,8 @@ describe('routing through the real handler', () => {
         { role: 'assistant', content: 'earlier answer' },
       ],
     })
-    expect(withHistory.body.result.match(/Problem ID: `([0-9a-f]{8})`/)?.[1]).toBe(pidFresh)
+    expect(withHistory.body.result).not.toContain('Problem ID')
+    expect(withHistory.body.result).toContain('1.27710002')
   })
   it('two problems in one typed text: the LATEST candidate is solved, never the earlier one', async () => {
     const both = "y''+4y=8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, RK4, h=0.1\ny''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1"
@@ -351,7 +350,8 @@ describe('when Google is busy', () => {
     expect(res.body.result).toContain('1.27710002')
     expect(res.body.result).toContain('1.27710575')
     expect(res.body.result).toContain('First iteration in full')
-    expect(res.body.result).toMatch(/Problem ID: `[0-9a-f]{8}`/)
+    expect(res.body.result).not.toMatch(/Problem ID/)
+    expect(res.body.result.startsWith('## Given')).toBe(true)
   })
 describe('trial 16 exact minimal input through the real handler', () => {
   it('bracketed LaTeX form with t\\leq1 is solved deterministically, no unverified banner', async () => {
@@ -379,6 +379,7 @@ y(0)=1,\quad y'(0)=0
     expect(res.body.result).toContain('0.23642171')
     expect(res.body.result).toContain('1.27710575')
     expect(res.body.result).toContain('First iteration in full')
-    expect(res.body.result).toContain('Problem ID: `2c0acc71`')
+    expect(res.body.result).not.toContain('Problem ID')
+    expect(res.body.result.trimEnd().endsWith("y'(1) = 0.02094290 (Runge–Kutta 4 (RK4), h = 0.1)")).toBe(true)
   })
 })
