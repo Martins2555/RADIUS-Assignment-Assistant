@@ -23,6 +23,7 @@ import { checkHeat } from './_heatCheck.js'
 import { checkOde, looksLikeOdeQuestion, normalise, problemIdFor } from './_odeCheck.js'
 import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
+import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES } from './_responseStyle.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -987,6 +988,8 @@ ${nicknameLine}
 
 REPLY OPENING: start straight with the answer. After the first reply of a chat do not open with a greeting, and never write lead-in lines such as 'Here is the diagram:', 'Here is the explanation' or 'Here is the labelled stress-strain diagram'. The diagram or the working simply follows.
 
+${PRESENTATION_RULES}
+
 FINAL ANSWER: copy every result exactly from your working and from any value a diagram prints. A Final Answer that differs from the working above it is wrong, so re-read the working before you write it.
 
 ${memoryBlock}
@@ -1010,7 +1013,8 @@ Reply briefly and directly. For a greeting or small talk, answer in one or two w
 Uploads: chat supports photos, PDFs and PowerPoint .pptx files (slide text is extracted); Projects also support text files. Legacy .ppt is unsupported; tell students to save/export it as .pptx before uploading. Never claim supported uploads cannot be read.
 Write any maths with $...$ and $$...$$. Never use the long dash character. Never draw with text characters.
 ${nicknameLine}
-Today's date is ${todayText}. ${styleLine}`
+Today's date is ${todayText}. ${styleLine}
+${LEAN_PRESENTATION_RULES}`
   const solving = academic && (mode === 'calculative' || effTool === 'verify') && effTool !== 'graph'
   const systemInstruction = lightMsg ? leanSystemInstruction : solving ? `${fullSystemInstruction}\n\n${SOLVE_RULES}` : fullSystemInstruction
 
@@ -1765,6 +1769,19 @@ Today's date is ${todayText}. ${styleLine}`
     }
 
     text = text.replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '')
+
+    // Presentation polish (api/_responseStyle.js): hedging frames ("I think ...",
+    // "maybe", "probably") and trailing filler closings ("I hope this helps",
+    // "Let me know if ...") are removed from model-written text in code, not just
+    // discouraged in the prompt. This runs BEFORE the deterministic gates below,
+    // so the code-written truss/heat/ODE solutions that can replace this text are
+    // never altered. Writer/Slides prompts mandate their own closing offer line,
+    // so closing-stripping is skipped for those tools.
+    try {
+      const beforeLen = text.length
+      text = polishResponse(text, { stripClosings: !['writer', 'slides'].includes(effTool) })
+      if (text.length !== beforeLen) trail.push('style:polished')
+    } catch (e) { console.error('Style polish failed:', e?.message) }
 
     // Whatever shape the model used for a drawing, send it as one clean block.
     // The final pass also repairs cut-off drawings, swaps one that cannot be
