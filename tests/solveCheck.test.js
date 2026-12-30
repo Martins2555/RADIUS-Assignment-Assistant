@@ -60,7 +60,7 @@ describe('truss gate', () => {
     const out = checkTruss(reply, layoutQ)
     expect(out.fixed).toBe(true)
     expect(out.text).toContain('| DE | -33.54 | C |')
-    expect(out.text).toContain('Truss as read from your question')
+    expect(out.text).toContain('## Step 1: Given data')
   })
 
   it('always code-solves and labels the assumption when the question does not give the layout', () => {
@@ -96,7 +96,7 @@ describe('second check', () => {
     const note = arithmeticNote(slips)
     expect(note).toContain('Check one line')
     expect(note).toContain('works out to 5')
-    expect(note).toContain('Regenerate below the answer')
+    expect(note).toContain('tap Regenerate for a fresh working')
     expect(arithmeticNote([])).toBe('')
   })
   it('says so when the second solution does not arrive', async () => {

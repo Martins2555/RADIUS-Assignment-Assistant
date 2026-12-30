@@ -718,16 +718,15 @@ export function writeOde(r) {
   const { p, byMethod, analytic, exactFn, convergence, failures } = r
   const v = p.varName
   const parts = []
-  parts.push(`## Problem\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
-  parts.push(`Problem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`)
+  parts.push(`## Given\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
   if (analytic) {
     const { A, q } = analytic
     const qStr = polyStr(q, v)
     const qEmpty = q.every((c) => !c)
     const rhs = !A ? qStr : qEmpty ? `${g(A)}y` : qStr.startsWith('-') ? `${g(A)}y - ${qStr.slice(1)}` : `${g(A)}y + ${qStr}`
-    parts.push(`## Exact solution (for comparison)\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form, worked out by code and verified by substituting it back into the equation. Equations outside this family are solved numerically below, with no claim of an exact closed form.\n\nThe closed form is ${'$$'}${closedFormStr(analytic, p)}${'$$'} — worked out by code, then differentiated and substituted back into the equation and checked against the initial condition before any value below was written.`)
+    parts.push(`## Exact solution (for comparison)\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form. Equations outside this family are solved numerically below, with no claim of an exact closed form.\n\nThe closed form is ${'$$'}${closedFormStr(analytic, p)}${'$$'}.`)
   } else {
-    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS computes exact closed forms only for a defined family: **first-order linear** equations $y' = Ay + q(t)$ with constant $A$ and polynomial $q(t)$, solved by integrating factor. This equation is outside that family, so nothing below claims to be exact: the tables are deterministic numerical-method results, and every intermediate stage was independently re-computed and verified before being shown.`)
+    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS computes exact closed forms only for a defined family: **first-order linear** equations $y' = Ay + q(t)$ with constant $A$ and polynomial $q(t)$, solved by integrating factor. This equation is outside that family, so nothing below claims to be exact: the tables below are numerical-method results.`)
   }
   const formulas = {
     euler: `$$y_{n+1} = y_n + h\\,f(${v}_n, y_n)$$`,
@@ -749,7 +748,7 @@ export function writeOde(r) {
       parts.push(['| n | tₙ | yₙ | k₁ | k₂ | k₃ | k₄ | yₙ₊₁ |', '|---|---|---|---|---|---|---|---|',
         ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.y)} | ${f8(row.k1)} | ${f8(row.k2)} | ${f8(row.k3)} | ${f8(row.k4)} | ${f8(row.yNext)} |` : '| … | … | … | … | … | … | … | … |')].join('\n'))
     }
-    if (elided) parts.push(`_…middle steps omitted from the table; they were all computed and verified the same way._`)
+    if (elided) parts.push(`_…middle steps omitted from the table._`)
     if (method === 'rk4' && rows[0]) {
       const s = rows[0]
       parts.push(`First step stage coordinates: $k_1$ at $(${g(s.t)}, ${f8(s.y)})$; $k_2$ at $(${g(s.tMid)}, ${f8(s.yStage2)})$; $k_3$ at $(${g(s.tMid)}, ${f8(s.yStage3)})$; $k_4$ at $(${g(s.t + s.h)}, ${f8(s.yStage4)})$.`)
@@ -815,18 +814,10 @@ export function writeOde(r) {
     const errGraph = { type: 'graph', title: `${shortName} global error against step size at ${v} = ${g(p.tEnd)}`, xlabel: 'h step size', ylabel: 'absolute error', series: errSeries }
     parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
   }
-  parts.push(`## Final answer\n\n` + p.methods.map((method) => {
+  parts.push(`## Final Answer\n\n` + p.methods.map((method) => {
     const yEnd = byMethod[method][byMethod[method].length - 1].yNext
-    return `$$\\boxed{y(${g(p.tEnd)}) \\approx ${f5(yEnd)} \\quad (${METHOD_NAME[method]},\\ h = ${g(p.h)})}$$`
-  }).join('\n\n') + (exactFn ? `\n\n$$\\boxed{y(${g(p.tEnd)}) = ${f5(exactFn(p.tEnd))} \\quad \\text{(exact)}}$$` : ''))
-  // Name only the methods actually used — an RK4-only answer must not
-  // talk about Heun predictors it never computed.
-  const verifyBits = []
-  if (p.methods.includes('euler')) verifyBits.push('each Euler slope')
-  if (p.methods.includes('heun')) verifyBits.push('each Heun predictor/corrector')
-  if (p.methods.includes('rk4')) verifyBits.push('each RK4 stage coordinate')
-  const verifyPhrase = verifyBits.length > 1 ? `${verifyBits.slice(0, -1).join(', ')} and ${verifyBits[verifyBits.length - 1]}` : verifyBits[0]
-  parts.push(`_Every number above was computed by code and then re-computed independently (${verifyPhrase}) before being shown._`)
+    return `y(${g(p.tEnd)}) = ${f8(yEnd)} (${METHOD_NAME[method]}, h = ${g(p.h)})`
+  }).join('\n\n') + (exactFn ? `\n\ny(${g(p.tEnd)}) = ${f8(exactFn(p.tEnd))} (exact)` : ''))
   return parts.join('\n\n')
 }
 
@@ -837,8 +828,7 @@ export function writeOde(r) {
 function writeOdeFailure(p) {
   const v = p.varName
   const parts = []
-  parts.push(`## Problem\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
-  parts.push(`Problem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`)
+  parts.push(`## Given\n\n$$\\frac{dy}{d${v}} = ${p.fStr}, \\qquad y(${g(p.t0)}) = ${g(p.y0)}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`)
   let lin = null
   try { lin = linearForm(p.ast) } catch { lin = null }
   const stableHint = lin && lin.A < -1e-12

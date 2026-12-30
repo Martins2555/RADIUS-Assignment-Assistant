@@ -298,7 +298,7 @@ export function imageCheckNote(reply, transcript) {
     if (!wrong.length) return ''
     const list = K.items.map((it) => `${it.label} = ${sig(it.value, 4)} ${it.unit}`).join('; ')
     const bad = wrong.map((it) => it.label).join(', ')
-    return `\n\n> **Calculator check:** I read your photo as: ${K.given.length ? K.given.join(' | ') : 'the values in the question'}. RADIUS's own calculator gets **${list}**. The working above does not match on: ${bad}. Please use the calculator values, or tap Regenerate.`
+    return `\n\n> **Calculator check:** I read your photo as: ${K.given.length ? K.given.join(' | ') : 'the values in the question'}. RADIUS's own calculator gets **${list}**. The working does not match on: ${bad}. Please use the calculator values, or tap Regenerate.`
   } catch (e) {
     return ''
   }
@@ -441,5 +441,5 @@ export function arithmeticNote(slips) {
   const detail = plain
     ? `${s.line.replace(/\s*\*\s*/g, ' \u00D7 ')} works out to ${fix}`
     : `it says ${s.stated}, but its own numbers give ${fix}`
-  return `\n\n_Check one line${slips.length > 1 ? ` (${slips.length} steps to check)` : ''}: ${detail}. Use ${fix}, or tap Regenerate below the answer for a fresh working._`
+  return `\n\n_Check one line${slips.length > 1 ? ` (${slips.length} steps to check)` : ''}: ${detail}. Use ${fix}, or tap Regenerate for a fresh working._`
 }

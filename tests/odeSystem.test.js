@@ -146,7 +146,7 @@ describe('nonlinear and stiff scalar equations (scalar engine)', () => {
     expect(out.text).toContain('Stability warning')
     expect(out.text).toContain('Stability is not accuracy')
     expect(out.text).toContain('0.278529') // RK4 limit 2.785293/10
-    expect(out.text).not.toContain('## Final answer')
+    expect(out.text).not.toContain('## Final Answer')
   })
 
   it('singular equation fails safe deterministically instead of declining to the AI', () => {
@@ -325,14 +325,18 @@ describe('full RK4 stage breakdown, no stray Heun wording', () => {
     expect(out.text).toContain("k_{2,2} = w' =")
     expect(out.text).toContain('= 7.96003332$')
     expect(out.text).not.toContain('Heun')
-    expect(out.text).toContain('each RK4 stage recomputed independently')
+    expect(out.text).not.toContain('recomputed independently')
+    expect(out.text).not.toContain('Checked by code')
   })
 
-  it('all-methods answer names each method actually verified in the closing line', () => {
+  it('all-methods answer ends with the final answer and carries no verification footer', () => {
     const out = checkOdeSystem("y'' + 4y = 8cos(2t), y(0)=0, y'(0)=0, 0 <= t <= 1, Euler, Heun, RK4, h=0.1")
-    expect(out.text).toContain('each Euler slope')
-    expect(out.text).toContain('each Heun predictor/corrector')
-    expect(out.text).toContain('each RK4 stage')
+    expect(out.text).toContain('## Final Answer')
+    expect(out.text).not.toContain('each Euler slope')
+    expect(out.text).not.toContain('each Heun predictor/corrector')
+    expect(out.text).not.toContain('recomputed independently')
+    expect(out.text).not.toContain('Checked by code')
+    expect(out.text).not.toContain('computed by code')
   })
 
   it('coupled RK4-only answer also stays Heun-free', () => {
@@ -419,11 +423,12 @@ describe('problem ID and method-less RK4 default', () => {
     expect(a.problemId).not.toBe(c.problemId)
   })
 
-  it('the answer displays the problem ID of the extracted problem', () => {
+  it('the problem ID stays internal and out of the student answer', () => {
     const out = checkOdeSystem(NEW_Q)
     expect(out.result.problemId).toBe(parseSystemQuestion(NEW_Q).problemId)
-    expect(out.text).toContain(`Problem ID: \`${out.result.problemId}\``)
-    expect(out.text).toContain('extracted from your latest message')
+    expect(out.text).not.toContain('Problem ID')
+    expect(out.text).not.toContain('extracted from your latest message')
+    expect(out.text.startsWith('## Given')).toBe(true)
   })
 
   it('a question naming no method defaults to RK4 when equation+ICs+interval+h are present', () => {
@@ -567,7 +572,8 @@ describe('report fixes: maxima, derivation, split tables, comparison table', () 
 
   it('full derivation: characteristic roots, particular, constants, y\'(t), substitution and IC checks', () => {
     const out = checkOdeSystem(NEW_Q)
-    expect(out.text.startsWith('Problem ID: `2c0acc71`')).toBe(true)
+    expect(out.text.startsWith('## Given')).toBe(true)
+    expect(out.text).not.toContain('Problem ID')
     expect(out.text).toContain('Characteristic equation')
     expect(out.text).toContain('Root check')
     expect(out.text).toContain('$C_1 = -3$')
@@ -586,10 +592,12 @@ describe('report fixes: maxima, derivation, split tables, comparison table', () 
     expect(out.text).toContain('| 1 | 1.27710575 | 1.27710002 | +5.7395e-6 |')
   })
 
-  it('verification wording names exactly what was checked', () => {
+  it('no verification footer: the answer ends with the final answer', () => {
     const out = checkOdeSystem(NEW_Q)
-    expect(out.text).toContain('_Checked by code before being shown: each RK4 stage recomputed independently')
-    expect(out.text).toContain('checked by substitution into the equation and against both initial conditions')
-    expect(out.text).not.toContain('Every number above was computed by code and then re-computed independently (each RK4 stage)')
+    expect(out.text).not.toContain('Checked by code')
+    expect(out.text).not.toContain('recomputed independently')
+    expect(out.text).not.toContain('computed by code')
+    expect(out.text).not.toContain('before being shown')
+    expect(out.text.trimEnd().endsWith("y'(1) = 0.02094290 (Runge–Kutta 4 (RK4), h = 0.1)")).toBe(true)
   })
 })

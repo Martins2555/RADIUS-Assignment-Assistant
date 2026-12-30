@@ -35,13 +35,13 @@ async function ask(extra = {}) {
 
 describe('solve and check through the real handler', () => {
   for (const stream of [false, true]) {
-    it(`runs code, solves twice and adds Checked (stream: ${stream})`, async () => {
+    it(`runs code, solves twice and keeps the agree verdict internal (stream: ${stream})`, async () => {
       verdict = 'agree'
       const out = await ask({ stream })
       expect(calls.map((c) => c.kind).sort()).toEqual(['blind', 'compare', 'main'])
       expect(calls.find((c) => c.kind === 'main')).toMatchObject({ tools: true, rules: true })
       expect(out).toContain('33.54')
-      expect(out).toContain('Checked:')
+      expect(out).not.toContain('Checked:') // agree verdict is internal metadata, never shown
       expect(out).not.toContain('executableCode')
     })
   }
@@ -50,6 +50,7 @@ describe('solve and check through the real handler', () => {
     const out = await ask()
     expect(out).toContain('Please verify')
     expect(out).not.toContain('Checked:')
+    expect(out).toContain('"result":"**Please verify before using this:**') // warning first in the reply, final answer last
   })
   it('leaves simple chat alone', async () => {
     await ask({ assignmentText: 'tell me a joke', mode: 'non-calculative' })

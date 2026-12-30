@@ -276,7 +276,7 @@ function solution(spec, solved, question) {
   const steps = worked.map((s, i) => `## Step ${i + 3}: Joint ${s.j}\n\n${s.text}`)
   let n = steps.length + 3
   const parts = [
-    `## Step 1: Truss as read from your question\n\nJoints: ${points}${spec.lengthUnit ? ` ${spec.lengthUnit}` : ''}. Supports: ${supports}. Loads: ${loads}. Check these against your question.${drawingBlock({ ...spec, solve: true })}`,
+    `## Step 1: Given data\n\nJoints: ${points}${spec.lengthUnit ? ` ${spec.lengthUnit}` : ''}. Supports: ${supports}. Loads: ${loads}. Check these against your question.${drawingBlock({ ...spec, solve: true })}`,
     `## Step 2: Support reactions (whole truss)\n\n$$\\sum F_x = 0, \\quad \\sum F_y = 0, \\quad \\sum M = 0$$\n\n$$${reactions}$$${freeBody(spec, solved, unit)}`,
     'Every member is first assumed to be in tension, so a negative value means compression.',
     ...steps,

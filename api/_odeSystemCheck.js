@@ -850,17 +850,16 @@ function systemRhsDisplay(p) {
 
 function problemLine(p) {
   const v = p.varName
-  const idLine = `Problem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`
   if (p.kind === 'second') {
     const eqStr = p.displayEq || `y'' = ${p.rhsStrs[1]}`
-    return `${idLine}\n\n## Problem\n\n$$${eqStr}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = ${systemRhsDisplay(p)}$, from rearranging the equation above), integrating both variables together with shared stage times, and recomputing every stage independently before showing it. In the tables the second variable w is labelled y′.`
+    return `## Given\n\n$$${eqStr}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = ${systemRhsDisplay(p)}$, from rearranging the equation above), integrating both variables together with shared stage times. In the tables the second variable w is labelled y′.`
   }
-  return `${idLine}\n\n## Problem\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`
+  return `## Given\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`
 }
 
 function exactSectionSecond(p, exactFns) {
   const v = p.varName
-  const fallback = `## Exact solution (for comparison)\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: $$${p.exactFormula}$$ — every value below marked "exact" comes from that closed form, worked out by code and verified by differentiating it twice, substituting back into the equation, and checking both initial conditions before anything was shown.` : '.'}`
+  const fallback = `## Exact solution (for comparison)\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: $$${p.exactFormula}$$ — every value below marked "exact" comes from that closed form.` : '.'}`
   const parts = p.exactParts
   if (!parts || !p.exactFormula) return fallback
   try {
@@ -920,7 +919,7 @@ function exactSectionSecond(p, exactFns) {
       if (!(Math.abs(lhs - rhs) <= 1e-6 * Math.max(1, Math.abs(rhs)))) throw new Error('substitution display mismatch')
       subLines.push(`at ${v} = ${g(t)}: $${linOp} = ${f8(y2)}${signedVal(B * y1)}${signedVal(Cc * yv)} = ${f8(lhs)}$, and $q(${v}) = ${f8(rhs)}$ ✓`)
     }
-    lines.push(`Check by substitution (computed by code — the operator applied to the closed form equals the forcing):\n\n${subLines.map((x) => `- ${x}`).join('\n')}`)
+    lines.push(`Check by substitution (the operator applied to the closed form equals the forcing):\n\n${subLines.map((x) => `- ${x}`).join('\n')}`)
     const yh0 = evalExponentialTerms(comboTerms, p.t0)
     const yp0 = evalExponentialTerms(partTerms, p.t0)
     if (Math.abs(yh0[0][1]) > 1e-7 || Math.abs(yp0[0][1]) > 1e-7 || Math.abs(yh0[1][1]) > 1e-7 || Math.abs(yp0[1][1]) > 1e-7) throw new Error('complex IC parts')
@@ -939,12 +938,12 @@ function writeSystem(r) {
     if (p.kind === 'second') {
       parts.push(exactSectionSecond(p, exactFns))
     } else {
-      parts.push(`## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms, worked out and verified by code (substituted back into its equation, and checked against its initial condition).`)
+      parts.push(`## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms; each closed form satisfies its equation and its initial condition.`)
     }
   } else if (p.kind === 'second') {
-    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only for decoupled first-order linear equations $y' = Ay + q(t)$; this second-order equation is solved by deterministic numerical integration of its reduced system, with every stage independently re-computed and verified before being shown. Nothing below claims to be exact.`)
+    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only for decoupled first-order linear equations $y' = Ay + q(t)$; this second-order equation is solved by numerical integration of its reduced system. Nothing below claims to be exact.`)
   } else {
-    parts.push(`## Exact solution — not shown for this system\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only when each variable own equation is first-order linear in that variable alone; this coupled system is integrated numerically as a whole, with every stage independently re-computed and verified before being shown. Nothing below claims to be exact.`)
+    parts.push(`## Exact solution — not shown for this system\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only when each variable own equation is first-order linear in that variable alone; this coupled system is integrated numerically as a whole. Nothing below claims to be exact.`)
   }
   const formulas = {
     euler: `$$s_{n+1} = s_n + h\\,F(${v}_n, s_n)$$ applied to both variables together`,
@@ -1002,7 +1001,7 @@ function writeSystem(r) {
       parts.push([`| n | tₙ | ${n0}ₙ | ${n1}ₙ | ${n0}ₙ₊₁ | ${n1}ₙ₊₁ |`, '|---|---|---|---|---|---|',
         ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.s[1])} | ${f8(row.sNext[0])} | ${f8(row.sNext[1])} |` : '| … | … | … | … | … | … | … | … |')].join('\n'))
     }
-    if (shown.includes(null)) parts.push(`_…middle steps omitted from the table; they were all computed and verified the same way._`)
+    if (shown.includes(null)) parts.push(`_…middle steps omitted from the table._`)
   }
   if (bothExact) {
     const cmpMethod = p.methods.includes('rk4') ? 'rk4' : p.methods[0]
@@ -1082,26 +1081,10 @@ function writeSystem(r) {
     }
     parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
   }
-  parts.push(`## Final answer\n\n` + p.methods.map((method) => {
+  parts.push(`## Final Answer\n\n` + p.methods.map((method) => {
     const end = byMethod[method][byMethod[method].length - 1].sNext
-    return `$$\\boxed{y(${g(p.tEnd)}) \\approx ${f5(end[0])},\\qquad ${n1}(${g(p.tEnd)}) \\approx ${f5(end[1])} \\quad (${METHOD_NAME[method]},\\ h = ${g(p.h)})}$$`
+    return `${n0}(${g(p.tEnd)}) = ${f8(end[0])} (${METHOD_NAME[method]}, h = ${g(p.h)})\n\n${n1}(${g(p.tEnd)}) = ${f8(end[1])} (${METHOD_NAME[method]}, h = ${g(p.h)})`
   }).join('\n\n'))
-  // Name only the methods actually used — an RK4-only answer must not
-  // talk about Heun predictors it never computed.
-  const verifyBits = []
-  if (p.methods.includes('euler')) verifyBits.push('each Euler slope')
-  if (p.methods.includes('heun')) verifyBits.push('each Heun predictor/corrector')
-  if (p.methods.includes('rk4')) verifyBits.push('each RK4 stage')
-  const verifyPhrase = verifyBits.length > 1 ? `${verifyBits.slice(0, -1).join(', ')} and ${verifyBits[verifyBits.length - 1]}` : verifyBits[0]
-  // Name exactly what was checked: the stages were recomputed independently;
-  // exact values, errors, maxima and orders were computed from a closed
-  // form that was itself checked (substitution + both initial conditions)
-  // before use. Graph points are plotted from these same computed values.
-  const checkedBits = [`${verifyPhrase} recomputed independently from the system equations`]
-  if (bothExact) checkedBits.push('the exact values, comparison errors, maxima and observed orders computed from the closed-form solution, which was checked by substitution into the equation and against both initial conditions before use')
-  else if (convergence) checkedBits.push('the convergence errors computed against the finest run')
-  checkedBits.push('all graph points plotted from these computed values')
-  parts.push(`_Checked by code before being shown: ${checkedBits.join('; ')}._`)
   return parts.join('\n\n')
 }
 

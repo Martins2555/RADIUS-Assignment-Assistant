@@ -141,8 +141,8 @@ describe('question handling', () => {
     const out = checkOde(reportQ)
     expect(out.flagged).toBe(false)
     expect(out.text).toContain('4.43750')
-    expect(out.text).toContain('4.91626')
-    expect(out.text).toContain('5.30161')
+    expect(out.text).toContain('4.91625977')
+    expect(out.text).toContain('5.30160523')
     expect(out.text).toContain('5.30547')
     expect(out.text).toContain('2.43750000')     // correct Heun predictor, step 2
     expect(out.text).not.toContain('+ -')        // reconstructed equation is written cleanly
@@ -174,7 +174,7 @@ describe('question handling', () => {
     expect(outside.text).toContain('No closed-form exact solution is shown')
     expect(outside.text).toContain('outside that family')
     expect(outside.text).not.toContain('(exact)')
-    expect(outside.text).toMatch(/\\boxed\{y\(1\) \\approx/)
+    expect(outside.text).toMatch(/y\(1\) = [0-9.]+ \(Runge–Kutta 4 \(RK4\)/)
     // The numerical answer itself is right: 1/(1+t) is 0.5 at t=1 for the -y^2 part;
     // with +t included the value is higher, and every stage still verifies.
     expect(outside.result.failures).toEqual([])
@@ -188,7 +188,7 @@ describe('question handling', () => {
     expect(p.h).toBe(0.5)
     expect(p.tEnd).toBe(2)
     const out = checkOde(tr)
-    expect(out.text).toContain('5.30161')
+    expect(out.text).toContain('5.30160523')
   })
 
   it('parses the phrasings long assignment questions actually use', () => {
@@ -196,7 +196,7 @@ describe('question handling', () => {
     const p1 = parseOdeQuestion("Consider the equation y' = y - t^2 + 1 with y(0) = 0.5. Using RK4 with step size h = 0.5, find y(2).")
     expect(p1).toBeTruthy()
     expect(p1.methods).toEqual(['rk4'])
-    expect(checkOde("Consider the equation y' = y - t^2 + 1 with y(0) = 0.5. Using RK4 with step size h = 0.5, find y(2).").text).toContain('5.30161')
+    expect(checkOde("Consider the equation y' = y - t^2 + 1 with y(0) = 0.5. Using RK4 with step size h = 0.5, find y(2).").text).toContain('5.30160523')
     // f(t, y) form.
     const p2 = parseOdeQuestion('Let f(t, y) = y - t^2 + 1, y(0) = 0.5, h = 0.5. Use the improved Euler method (Heun) up to t = 2.')
     expect(p2).toBeTruthy()
@@ -288,8 +288,8 @@ describe('question handling', () => {
       expect(looksLikeOdeQuestion(q), q).toBe(true)
       expect(checkOde(q).flagged).toBe(false)
     }
-    expect(checkOde(variants[0]).text).toContain('5.30161')
-    expect(checkOde(variants[2]).text).toContain('5.30161')
+    expect(checkOde(variants[0]).text).toContain('5.30160523')
+    expect(checkOde(variants[2]).text).toContain('5.30160523')
     // Conflicting explicitly-stated initial conditions still decline.
     expect(parseOdeQuestion('dy/dt = y - t^2 + 1, initial condition y(0) = 0.5, also given y(0) = 2, 0 <= t <= 2, RK4, h = 0.5')).toBeNull()
     expect(looksLikeOdeQuestion('Explain the Runge-Kutta method')).toBe(false)
@@ -376,27 +376,31 @@ describe('LaTeX-typed first-order question (production phrasing)', () => {
   })
 })
 
-describe('method-aware closing line (scalar writer)', () => {
-  it('RK4-only answer never mentions Heun; all-methods names all three', () => {
+describe('clean presentation (scalar writer)', () => {
+  it('RK4-only answer never mentions Heun and ends with the final answer, no verification footer', () => {
     const rk4Only = checkOde("dy/dt = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, RK4, h=0.5")
     expect(rk4Only.text).not.toContain('Heun')
-    expect(rk4Only.text).toContain('(each RK4 stage coordinate)')
+    expect(rk4Only.text).not.toContain('each RK4 stage coordinate')
+    expect(rk4Only.text).toContain('y(2) = 5.30160523 (Runge–Kutta 4 (RK4), h = 0.5)')
+    expect(rk4Only.text.trimEnd().endsWith('y(2) = 5.30547195 (exact)')).toBe(true)
     const all = checkOde("dy/dt = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, Euler, Heun, RK4, h=0.5")
-    expect(all.text).toContain('each Euler slope')
-    expect(all.text).toContain('each Heun predictor/corrector')
-    expect(all.text).toContain('each RK4 stage coordinate')
+    expect(all.text).toContain('## Final Answer')
+    expect(all.text).toContain('y(2) = 5.30547195 (exact)')
+    expect(all.text).not.toContain('computed by code')
+    expect(all.text).not.toContain('re-computed independently')
   })
 })
 
 describe('problem ID and method-less default (scalar)', () => {
-  it('method-less question solves with RK4 and carries a stable problem ID', () => {
+  it('method-less question solves with RK4 and keeps a stable internal problem ID (never shown)', () => {
     const q = "dy/dt = y - t^2 + 1, y(0)=0.5, 0 <= t <= 2, h=0.5"
     const out = checkOde(q)
     expect(out).not.toBeNull()
     expect(out.result.p.methods).toEqual(['rk4'])
     expect(out.result.byMethod.rk4.at(-1).yNext).toBeCloseTo(5.30160523, 6)
     expect(out.result.problemId).toMatch(/^[0-9a-f]{8}$/)
-    expect(out.text).toContain(`Problem ID: \`${out.result.problemId}\``)
+    expect(out.text).not.toContain('Problem ID')
+    expect(out.text.startsWith('## Given')).toBe(true)
     expect(checkOde(q).result.problemId).toBe(out.result.problemId)
     expect(checkOde("dy/dt = 2y, y(0)=1, 0 <= t <= 1, h=0.1").result.problemId).not.toBe(out.result.problemId)
   })

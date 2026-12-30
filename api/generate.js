@@ -1963,7 +1963,7 @@ ${LEAN_PRESENTATION_RULES}`
           // line (the AI text below may itself claim to have been checked —
           // it has not), with a short reminder at the end.
           const unverifiedBanner = '**Please verify every numerical step \u2014 unverified working:** this looks like a numerical ODE question (Euler/Heun/RK4), but the checked ODE solver could not read the equation, initial condition, interval and step size from the question as written, so the working below was written by the AI model and its arithmetic has NOT been verified by code. Ignore any claim in the text below that the working was checked or verified. Send the problem in one line, for example "dy/dt = y - t^2 + 1, y(0) = 0.5, 0 <= t <= 2, h = 0.5, Euler, Heun, RK4", and every stage will be computed and independently checked by code.'
-          text = `${unverifiedBanner}\n\n---\n\n${text}\n\n**Please verify every numerical step:** see the unverified-working note at the top \u2014 none of the numerical working above was verified by code.`
+          text = `${unverifiedBanner}\n\n---\n\n${text}`
         } else if (odeFailLabel) {
           trail.push(odeFailLabel) // extracted problem, but detector missed it: still log the execution failure
         }
@@ -2020,7 +2020,8 @@ ${LEAN_PRESENTATION_RULES}`
         const tr = await Promise.race([transcribePromise, new Promise((r) => setTimeout(() => r(''), wait))])
         const note = tr ? imageCheckNote(text, tr) : ''
         if (note) {
-          text += note
+          // Posted at the top so the answer still ends with its final answer.
+          text = `${note.trim()}\n\n---\n\n${text}`
           trail.push('image-check:mismatch')
         }
       } catch (e) { console.error('Image check failed:', e?.message) }
@@ -2034,19 +2035,23 @@ ${LEAN_PRESENTATION_RULES}`
         const slips = auditArithmetic(text)
         arithmeticFlags = slips.length
         if (slips.length) {
-          text += arithmeticNote(slips)
+          const aNote = arithmeticNote(slips).trim()
+          if (aNote) text = `${aNote}\n\n---\n\n${text}`
           console.log(`Arithmetic check flagged ${slips.length} line(s): ${slips[0].line}`)
         }
       } catch (e) { console.error('Arithmetic check failed:', e?.message) }
     }
 
     if (solving && !trussSolved && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
-      text += '\n\n**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.'
+      text = '**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.\n\n---\n\n' + text
     } else if (blind && !trussSolved && !wasPartial) {
       const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
-      // "Could not finish" is logged for diagnosis but not shown: a warning that
-      // says nothing about the answer only confuses students. Agree/disagree lines stay.
-      if (note && !note.startsWith('**Not double-checked:**')) text += `\n\n${note}`
+      // Presentation rule: internal verification stays internal. An "agree"
+      // note is logged (trail below) but never shown; a disagreement or
+      // different-assumptions warning is substantive, so it goes at the TOP
+      // and the answer still ends with its final answer. "Could not finish"
+      // is logged only, as before.
+      if (note && !note.startsWith('**Not double-checked:**') && !note.startsWith('**Checked:**')) text = `${note}\n\n---\n\n${text}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
     }
 
