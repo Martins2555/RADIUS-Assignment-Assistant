@@ -724,9 +724,9 @@ export function writeOde(r) {
     const qStr = polyStr(q, v)
     const qEmpty = q.every((c) => !c)
     const rhs = !A ? qStr : qEmpty ? `${g(A)}y` : qStr.startsWith('-') ? `${g(A)}y - ${qStr.slice(1)}` : `${g(A)}y + ${qStr}`
-    parts.push(`## Exact solution (for comparison)\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form. Equations outside this family are solved numerically below, with no claim of an exact closed form.\n\nThe closed form is ${'$$'}${closedFormStr(analytic, p)}${'$$'}.`)
+    parts.push(`## Analytical Solution\n\nThis equation is in the family that has a known closed-form exact solution: **first-order linear**, $y' = Ay + q(t)$, with constant $A$ and polynomial $q(t)$. It reads $y' = ${rhs}$. With the integrating factor $e^{-A${v}}$, the initial condition gives the exact solution; every value below marked "exact" comes from that closed form. Equations outside this family are solved numerically below, with no claim of an exact closed form.\n\nThe closed form is ${'$$'}${closedFormStr(analytic, p)}${'$$'}.`)
   } else {
-    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS computes exact closed forms only for a defined family: **first-order linear** equations $y' = Ay + q(t)$ with constant $A$ and polynomial $q(t)$, solved by integrating factor. This equation is outside that family, so nothing below claims to be exact: the tables below are numerical-method results.`)
+    parts.push(`## Analytical Solution\n\nNo closed-form analytical solution is available for this equation. A closed-form solution exists for a defined family: **first-order linear** equations $y' = Ay + q(t)$ with constant $A$ and polynomial $q(t)$, solved by an integrating factor. This equation is outside that family, so the values below are numerical-method results, with no claim of exactness.`)
   }
   const formulas = {
     euler: `$$y_{n+1} = y_n + h\\,f(${v}_n, y_n)$$`,
@@ -735,7 +735,7 @@ export function writeOde(r) {
   }
   for (const method of p.methods) {
     const rows = byMethod[method]
-    parts.push(`## ${METHOD_NAME[method]} with h = ${g(p.h)}\n\n${formulas[method]}`)
+    parts.push(`## Numerical Solution Using ${METHOD_NAME[method]} (h = ${g(p.h)})\n\n${formulas[method]}`)
     const shown = displayRows(rows)
     const elided = shown.includes(null)
     if (method === 'euler') {
@@ -760,7 +760,7 @@ export function writeOde(r) {
   }
   if (exactFn) {
     const ex = exactFn(p.tEnd)
-    parts.push(`## Errors at ${v} = ${g(p.tEnd)}\n\n| Method | Numerical y(${g(p.tEnd)}) | Exact | Absolute error | Relative error |\n|---|---|---|---|---|` +
+    parts.push(`## Error Analysis\n\n| Method | Numerical y(${g(p.tEnd)}) | Exact | Absolute error | Relative error |\n|---|---|---|---|---|` +
       p.methods.map((method) => {
         const yEnd = byMethod[method][byMethod[method].length - 1].yNext
         const err = Math.abs(yEnd - ex)
@@ -772,11 +772,11 @@ export function writeOde(r) {
     const firstRows = byMethod[p.methods[0]]
     const stepTimes = [p.t0, ...firstRows.map((row) => row.t + row.h)]
     const shownTimes = stepTimes.length <= 26 ? stepTimes : [...stepTimes.slice(0, 6), null, ...stepTimes.slice(-3)]
-    parts.push(`## Exact values at the step points\n\n| ${v} | Exact y(${v}) |\n|---|---|\n` +
+    parts.push(`## Exact Values at the Step Points\n\n| ${v} | Exact y(${v}) |\n|---|---|\n` +
       shownTimes.map((t) => t === null ? '| … | … |' : `| ${g(t)} | ${f8(exactFn(t))} |`).join('\n'))
   }
   if (convergence) {
-    parts.push(`## Convergence study (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, all errors at the same point ${v} = ${g(p.tEnd)}${exactFn ? ' against the exact solution' : ' against the finest run'} — calculated from the results, not assumed.\n\n| h | y(${g(p.tEnd)}) | Absolute error | Error reduction ratio E(h)/E(h/2) | Observed order p |\n|---|---|---|---|---|` +
+    parts.push(`## Convergence Analysis (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, all errors at the same point ${v} = ${g(p.tEnd)}${exactFn ? ' against the exact solution' : ' against the finest run'}.\n\n| h | y(${g(p.tEnd)}) | Absolute error | Error reduction ratio E(h)/E(h/2) | Observed order p |\n|---|---|---|---|---|` +
       convergence.runs.map((run, i) => {
         const prevError = i > 0 ? convergence.runs[i - 1].error : null
         const ratio = prevError !== null && run.error > 0 ? prevError / run.error : null
@@ -784,7 +784,7 @@ export function writeOde(r) {
       }).join(''))
   }
   if (failures.some((x) => x.startsWith('stability:'))) {
-    parts.push(`## Stability warning — read this before using the tables above\n\nThe arithmetic above follows the explicit formulas exactly, but at this step size the explicit method is **unstable** for this equation: errors grow at every step instead of decaying, so the values cannot be trusted as an approximation even though each stage checks out. Stability is not accuracy — a stable step can still be inaccurate, and an unstable step is wrong no matter how carefully it is computed. For a decay rate this fast, explicit Euler/Heun need $h \\\\le ${g(2 / Math.abs(analytic.A))}$ and RK4 needs $h \\\\le ${g(2.785293 / Math.abs(analytic.A))}$; re-run with a step size below the limit (and then check convergence by halving h) before using any result.`)
+    parts.push(`## Stability Warning\n\nThe arithmetic above follows the explicit formulas exactly, but at this step size the explicit method is **unstable** for this equation: errors grow at every step instead of decaying, so the values cannot be trusted as an approximation even though each stage checks out. Stability is not accuracy — a stable step can still be inaccurate, and an unstable step is wrong no matter how carefully it is computed. For a decay rate this fast, explicit Euler/Heun need $h \\\\le ${g(2 / Math.abs(analytic.A))}$ and RK4 needs $h \\\\le ${g(2.785293 / Math.abs(analytic.A))}$; re-run with a step size below the limit (and then check convergence by halving h) before using any result.`)
   }
   if (failures.length) {
     parts.push(`**Do not rely on this result: independent verification disagreed (${failures.slice(0, 4).join('; ')}${failures.length > 4 ? '; …' : ''}).**`)
@@ -801,7 +801,7 @@ export function writeOde(r) {
     series.push({ name: METHOD_NAME[method], points: [[Number(p.t0.toFixed(8)), Number(p.y0.toFixed(8))], ...rows.map((row) => [Number((row.t + row.h).toFixed(8)), Number(row.yNext.toFixed(8))])], line: true })
   }
   const graph = { type: 'graph', title: 'Numerical solution compared with the exact solution', xlabel: `${v} (${v === 't' ? 'time' : 'x'})`, ylabel: 'y', series }
-  parts.push(`## Comparison graph\n\n\`\`\`graph\n${JSON.stringify(graph)}\n\`\`\``)
+  parts.push(`## Comparison Graph\n\n\`\`\`graph\n${JSON.stringify(graph)}\n\`\`\``)
   if (convergence) {
     // The error-vs-step-size plot assignments ask for, drawn from the same
     // verified convergence runs as the table — never re-plotted by hand.
@@ -812,7 +812,7 @@ export function writeOde(r) {
     }]
     const shortName = { euler: 'Euler', heun: 'Heun', rk4: 'RK4' }[convergence.method]
     const errGraph = { type: 'graph', title: `${shortName} global error against step size at ${v} = ${g(p.tEnd)}`, xlabel: 'h step size', ylabel: 'absolute error', series: errSeries }
-    parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
+    parts.push(`## Error Against Step Size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
   }
   parts.push(`## Final Answer\n\n` + p.methods.map((method) => {
     const yEnd = byMethod[method][byMethod[method].length - 1].yNext

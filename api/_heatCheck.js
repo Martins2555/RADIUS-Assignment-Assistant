@@ -148,12 +148,12 @@ export function writeHeat(r) {
     points: [{ x: p.L / 2, y: Number(r.profile[50][1].toFixed(5)), label: `Midpoint ${f(r.profile[50][1])} °C` }],
   }
   const parts = [
-    `## Step 1: Problem and conditions\n\nLength L = ${g(p.L)} m, diffusivity α = ${g(p.alpha)} m²/s, time t = ${g(p.t)} s.\n\n$$\\frac{\\partial u}{\\partial t} = \\alpha \\frac{\\partial^2 u}{\\partial x^2}, \\quad u(0,t) = u(L,t) = ${g(p.Ts)}, \\quad u(x,0) = ${g(p.Ti)}$$`,
+    `## Step 1: Given Conditions\n\nLength L = ${g(p.L)} m, diffusivity α = ${g(p.alpha)} m²/s, time t = ${g(p.t)} s.\n\n$$\\frac{\\partial u}{\\partial t} = \\alpha \\frac{\\partial^2 u}{\\partial x^2}, \\quad u(0,t) = u(L,t) = ${g(p.Ts)}, \\quad u(x,0) = ${g(p.Ti)}$$`,
     `## Step 2: Separate the variables\n\nLet $v = u - ${g(p.Ts)}$, so both ends of v are zero, and put $v = X(x)T(t)$.\n\n$$\\frac{T'}{\\alpha T} = \\frac{X''}{X} = -\\lambda^2$$\n\n$$X(0) = X(L) = 0 \\;\\Rightarrow\\; \\lambda_n = \\frac{n\\pi}{L}, \\quad X_n = \\sin\\frac{n\\pi x}{L}, \\quad T_n = e^{-\\alpha \\lambda_n^2 t}$$`,
     `## Step 3: Fourier coefficients\n\n$$b_n = \\frac{2}{L}\\int_0^L ${g(dT)} \\sin\\frac{n\\pi x}{L}\\,dx = \\frac{2(${g(dT)})}{n\\pi}\\left(1 - \\cos n\\pi\\right)$$\n\nEven terms vanish, and for odd n:\n\n$$b_n = \\frac{4(${g(dT)})}{n\\pi}$$\n\n$$u(x,t) = ${lead}\\sum_{n=1,3,5,\\ldots} \\frac{4(${g(dT)})}{n\\pi}\\sin\\frac{n\\pi x}{L}\\, e^{-\\alpha (n\\pi/L)^2 t}$$`,
     `## Step 4: Midpoint temperature, term by term\n\nAt $x = L/2$ the sine is $+1, -1, +1, \\ldots$ for $n = 1, 3, 5, \\ldots$ The exponent is $-\\alpha (n\\pi/L)^2 t$, which has no units:\n\n$$\\frac{\\alpha t}{L^2} = \\frac{(${tiny(p.alpha)})(${g(p.t)})}{(${g(p.L)})^2} = ${tiny(p.alpha * p.t / p.L ** 2)}$$\n\n${table('mid')}`,
     `## Step 5: Average temperature\n\nIntegrate the series term by term over the length:\n\n$$\\bar{u} = \\frac{1}{L}\\int_0^L u\\,dx = ${lead}\\sum_{n=1,3,5,\\ldots} \\frac{8(${g(dT)})}{n^2\\pi^2}\\, e^{-\\alpha (n\\pi/L)^2 t}$$\n\n${table('avg')}`,
-    `## Step 6: Convergence and independent checks\n\n${convergence}\n\n| Check | Midpoint (°C) | Average (°C) |\n|---|---|---|\n| Fourier series | ${f(r.mid)} | ${f(r.avg)} |\n| Finite differences (no series) | ${f(r.numeric.mid, 4)} | ${f(r.numeric.avg, 4)} |\n| Integrating the curve (Simpson) | not used | ${f(r.averageByIntegration)} |`,
+    `## Step 6: Convergence Analysis\n\n${convergence}\n\n| Check | Midpoint (°C) | Average (°C) |\n|---|---|---|\n| Fourier series | ${f(r.mid)} | ${f(r.avg)} |\n| Finite differences (no series) | ${f(r.numeric.mid, 4)} | ${f(r.numeric.avg, 4)} |\n| Integrating the curve (Simpson) | not used | ${f(r.averageByIntegration)} |`,
   ]
   if (bad.length) {
     parts.push(`**Do not rely on this result: ${bad.join('; ')} disagree.**`)

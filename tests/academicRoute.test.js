@@ -204,7 +204,7 @@ describe('routing through the real handler', () => {
     const second = await ask("y'' = -y, y(0)=0, y'(0)=1, 0 <= t <= 2, RK4, h=0.25")
     expect(second.code).toBe(200)
     expect(second.body.result).toContain('0.90931168') // verified RK4 y(2) ~ sin(2)
-    expect(second.body.result).toContain('reducing it to a first-order system')
+    expect(second.body.result).toContain('## Conversion to a First-Order System')
     expect(second.body.result).not.toContain('A complete test answer')
     // Standard-form second-order equation from the critical bug report:
     // must be solved deterministically, with the resonance exact values.

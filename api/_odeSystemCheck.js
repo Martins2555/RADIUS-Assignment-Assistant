@@ -852,14 +852,14 @@ function problemLine(p) {
   const v = p.varName
   if (p.kind === 'second') {
     const eqStr = p.displayEq || `y'' = ${p.rhsStrs[1]}`
-    return `## Given\n\n$$${eqStr}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = ${systemRhsDisplay(p)}$, from rearranging the equation above), integrating both variables together with shared stage times. In the tables the second variable w is labelled y′.`
+    return `## Given\n\n$$${eqStr}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\n## Conversion to a First-Order System\n\n$$y' = w$$\n\n$$w' = ${systemRhsDisplay(p)}$$\n\nBoth variables are integrated together, using shared stage times at every step. In the tables, the second variable w is labelled y′.`
   }
   return `## Given\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`
 }
 
 function exactSectionSecond(p, exactFns) {
   const v = p.varName
-  const fallback = `## Exact solution (for comparison)\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: $$${p.exactFormula}$$ — every value below marked "exact" comes from that closed form.` : '.'}`
+  const fallback = `## Analytical Solution\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: $$${p.exactFormula}$$ — every value below marked "exact" comes from that closed form.` : '.'}`
   const parts = p.exactParts
   if (!parts || !p.exactFormula) return fallback
   try {
@@ -924,7 +924,7 @@ function exactSectionSecond(p, exactFns) {
     const yp0 = evalExponentialTerms(partTerms, p.t0)
     if (Math.abs(yh0[0][1]) > 1e-7 || Math.abs(yp0[0][1]) > 1e-7 || Math.abs(yh0[1][1]) > 1e-7 || Math.abs(yp0[1][1]) > 1e-7) throw new Error('complex IC parts')
     lines.push(`Initial-condition checks: $y(${g(p.t0)}) = ${f8(yh0[0][0])} + ${f8(yp0[0][0])} = ${f8(yh0[0][0] + yp0[0][0])}$ ✓ (required ${g(p.s0[0])}); $y'(${g(p.t0)}) = ${f8(yh0[1][0])} + ${f8(yp0[1][0])} = ${f8(yh0[1][0] + yp0[1][0])}$ ✓ (required ${g(p.s0[1])}). Every value below marked "exact" comes from these closed forms.`)
-    return `## Exact solution (for comparison)\n\n${lines.join('\n\n')}`
+    return `## Analytical Solution\n\n${lines.join('\n\n')}`
   } catch { return fallback }
 }
 
@@ -938,12 +938,12 @@ function writeSystem(r) {
     if (p.kind === 'second') {
       parts.push(exactSectionSecond(p, exactFns))
     } else {
-      parts.push(`## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms; each closed form satisfies its equation and its initial condition.`)
+      parts.push(`## Analytical Solution\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms; each closed form satisfies its equation and its initial condition.`)
     }
   } else if (p.kind === 'second') {
-    parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only for decoupled first-order linear equations $y' = Ay + q(t)$; this second-order equation is solved by numerical integration of its reduced system. Nothing below claims to be exact.`)
+    parts.push(`## Analytical Solution\n\nNo closed-form analytical solution is available for this equation. A closed-form solution is given here only for decoupled first-order linear equations $y' = Ay + q(t)$; this second-order equation is solved by numerical integration of its reduced system. Nothing below claims to be exact.`)
   } else {
-    parts.push(`## Exact solution — not shown for this system\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only when each variable own equation is first-order linear in that variable alone; this coupled system is integrated numerically as a whole. Nothing below claims to be exact.`)
+    parts.push(`## Analytical Solution\n\nNo closed-form analytical solution is available for this system. A closed-form solution is given here only when each variable's equation is first-order linear in that variable alone; this coupled system is integrated numerically as a whole. Nothing below claims to be exact.`)
   }
   const formulas = {
     euler: `$$s_{n+1} = s_n + h\\,F(${v}_n, s_n)$$ applied to both variables together`,
@@ -952,7 +952,7 @@ function writeSystem(r) {
   }
   for (const method of p.methods) {
     const rows = byMethod[method]
-    parts.push(`## ${METHOD_NAME[method]} with h = ${g(p.h)}\n\n${formulas[method]}`)
+    parts.push(`## Numerical Solution Using ${METHOD_NAME[method]} (h = ${g(p.h)})\n\n${formulas[method]}`)
     const shown = displayRows(rows)
     if (method === 'rk4') {
       // Full stage breakdown, split into one narrower table per variable so
@@ -1016,11 +1016,11 @@ function writeSystem(r) {
     }
     const cmpIdx = cmpStates.map((_, i) => i)
     const cmpShown = cmpIdx.length <= 26 ? cmpIdx : [...cmpIdx.slice(0, 6), null, ...cmpIdx.slice(-3)]
-    parts.push(`## Numerical vs exact comparison (${METHOD_NAME[cmpMethod]}, h = ${g(p.h)})\n\nErrors are numerical - exact at every step (signed; a negative error means the numerical value is below the exact one).\n\n| ${v} | ${n0} (${METHOD_SHORT[cmpMethod]}) | ${n0} exact | error in ${n0} | ${n1} (${METHOD_SHORT[cmpMethod]}) | ${n1} exact | error in ${n1} |\n|---|---|---|---|---|---|---|\n` +
+    parts.push(`## Numerical and Exact Comparison (${METHOD_NAME[cmpMethod]}, h = ${g(p.h)})\n\nErrors are numerical - exact at every step (signed; a negative error means the numerical value is below the exact one).\n\n| ${v} | ${n0} (${METHOD_SHORT[cmpMethod]}) | ${n0} exact | error in ${n0} | ${n1} (${METHOD_SHORT[cmpMethod]}) | ${n1} exact | error in ${n1} |\n|---|---|---|---|---|---|---|\n` +
       cmpShown.map((i) => i === null ? '| … | … | … | … | … | … | … |' : cmpLine(i)).join('\n'))
   }
   if (bothExact) {
-    parts.push(`## Errors at ${v} = ${g(p.tEnd)}\n\n| Method | Variable | Numerical | Exact | Absolute error |\n|---|---|---|---|---|` +
+    parts.push(`## Error Analysis\n\n| Method | Variable | Numerical | Exact | Absolute error |\n|---|---|---|---|---|` +
       p.methods.map((method) => {
         const end = byMethod[method][byMethod[method].length - 1].sNext
         return [0, 1].map((i) => {
@@ -1030,7 +1030,7 @@ function writeSystem(r) {
       }).join(''))
   }
   if (convergence) {
-    parts.push(`## Convergence study (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, where $E(h)$ is the maximum absolute error over every step${bothExact ? ' against the exact solutions' : ' at the endpoint against the finest run (no exact solution is available for this system)'}. The maxima for ${n0} and ${n1} are tracked separately, with the time each maximum occurs; the reduction ratio and observed order use the larger of the two. Calculated from the results, not assumed.\n\n| h | Max error in ${n0} | at ${v} | Max error in ${n1} | at ${v} | Error reduction ratio | Observed order p |\n|---|---|---|---|---|---|---|` +
+    parts.push(`## Convergence Analysis (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, where $E(h)$ is the maximum absolute error over every step${bothExact ? ' against the exact solutions' : ' at the endpoint against the finest run (no exact solution is available for this system)'}. The maxima for ${n0} and ${n1} are tracked separately, with the time each maximum occurs; the reduction ratio and observed order use the larger of the two.\n\n| h | Max error in ${n0} | at ${v} | Max error in ${n1} | at ${v} | Error reduction ratio | Observed order p |\n|---|---|---|---|---|---|---|` +
       convergence.runs.map((run, i) => {
         const ratio = i > 0 && run.error > 0 ? convergence.runs[i - 1].error / run.error : null
         return `\n| ${g(run.h)} | ${run.maxErrY.toExponential(4)} | ${g(run.tMaxY)} | ${run.maxErrV.toExponential(4)} | ${g(run.tMaxV)} | ${ratio === null ? '—' : ratio.toFixed(2)} | ${run.order === null ? '—' : run.order.toFixed(2)} |`
@@ -1079,7 +1079,7 @@ function writeSystem(r) {
       xlabel: 'h step size', ylabel: 'max absolute error',
       series: [{ name: `${METHOD_NAME[convergence.method]} max absolute error`, points: [...convergence.runs].reverse().map((run) => [Number(run.h.toFixed(8)), Number(run.error.toFixed(10))]), line: true }],
     }
-    parts.push(`## Error against step size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
+    parts.push(`## Error Against Step Size\n\n\`\`\`graph\n${JSON.stringify(errGraph)}\n\`\`\``)
   }
   parts.push(`## Final Answer\n\n` + p.methods.map((method) => {
     const end = byMethod[method][byMethod[method].length - 1].sNext
