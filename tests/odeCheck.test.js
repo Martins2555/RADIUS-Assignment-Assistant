@@ -171,7 +171,7 @@ describe('question handling', () => {
     const outside = checkOde(outsideQ)
     expect(outside).toBeTruthy()
     expect(outside.flagged).toBe(false)
-    expect(outside.text).toContain('No closed-form exact solution is shown')
+    expect(outside.text).toContain('No closed-form analytical solution is available')
     expect(outside.text).toContain('outside that family')
     expect(outside.text).not.toContain('(exact)')
     expect(outside.text).toMatch(/y\(1\) = [0-9.]+ \(Runge–Kutta 4 \(RK4\)/)
@@ -261,7 +261,7 @@ describe('question handling', () => {
     expect(conv.text).toContain('14.75')
     expect(conv.text).toContain('15.46')
     // The error-vs-step-size graph is drawn from the same verified runs.
-    const errGraph = JSON.parse(conv.text.match(/## Error against step size[\s\S]*?```graph\n([\s\S]*?)\n```/)[1])
+    const errGraph = JSON.parse(conv.text.match(/## Error Against Step Size[\s\S]*?```graph\n([\s\S]*?)\n```/)[1])
     expect(errGraph.title).not.toContain('(') // no parenthesis to lose/strip in the PDF
     near(errGraph.series[0].points[0][1], 0.00001696, 1e-7)
     near(errGraph.series[0].points[2][1], 0.00386672, 1e-7)
@@ -311,7 +311,7 @@ describe('question handling', () => {
     // Outside the family: no closed form is displayed or claimed.
     const outside = checkOde('dy/dt = t*y, y(0) = 1, 0 <= t <= 1, RK4, h = 0.25')
     expect(outside.text).not.toContain('The closed form is')
-    expect(outside.text).toContain('No closed-form exact solution is shown')
+    expect(outside.text).toContain('No closed-form analytical solution is available')
     expect(outside.flagged).toBe(false)
     expect(outside.result.failures).toEqual([])
   })

@@ -23,12 +23,12 @@ describe('second-order ODEs via reduction to a system', () => {
     near(rk4[1], Math.cos(2), 1e-4)
     const euler = out.result.byMethod.euler.at(-1).sNext
     expect(Math.abs(euler[0] - Math.sin(2))).toBeGreaterThan(Math.abs(rk4[0] - Math.sin(2)) * 10)
-    expect(out.text).toContain('reducing it to a first-order system')
+    expect(out.text).toContain('## Conversion to a First-Order System')
     // Linear constant-coefficient second-order equations now show their
     // verified closed form (y'' = -y -> sin(t)) and exact step-point values.
     expect(out.text).toContain('Closed forms')
     expect(out.text).toContain('\\sin(t)')
-    expect(out.text).toContain('## Numerical vs exact comparison')
+    expect(out.text).toContain('## Numerical and Exact Comparison')
     expect(out.text).toContain('0.90931') // boxed RK4 y(2)
   })
 
@@ -69,7 +69,7 @@ describe('coupled first-order systems', () => {
     const end = out.result.byMethod.rk4.at(-1).sNext
     near(end[0], Math.cos(2), 1e-4)
     near(end[1], -Math.sin(2), 1e-4)
-    expect(out.text).toContain('No closed-form exact solution is shown') // coupled: not claimed
+    expect(out.text).toContain('No closed-form analytical solution is available') // coupled: not claimed
     const graph = JSON.parse(out.text.match(/```graph\n([\s\S]*?)\n```/)[1])
     for (const s of graph.series) expect(s.line).toBe(true)
   })
@@ -90,8 +90,8 @@ describe('coupled first-order systems', () => {
     expect(out.result.exactFns[1]).toBeTruthy()
     near(out.result.byMethod.rk4.at(-1).sNext[0], 2 * Math.E, 0.005)
     near(out.result.byMethod.rk4.at(-1).sNext[1], 3 / Math.E, 0.005)
-    expect(out.text).toContain('Numerical vs exact comparison')
-    expect(out.text).toContain('## Errors at t = 1')
+    expect(out.text).toContain('Numerical and Exact Comparison')
+    expect(out.text).toContain('## Error Analysis')
   })
 
   it('nonlinear coupled system integrates without any exact claim', () => {
@@ -100,7 +100,7 @@ describe('coupled first-order systems', () => {
     expect(out.flagged).toBe(false)
     expect(out.result.failures).toEqual([])
     expect(out.result.exactFns).toEqual([null, null])
-    expect(out.text).toContain('No closed-form exact solution is shown')
+    expect(out.text).toContain('No closed-form analytical solution is available')
   })
 
   it('convergence study on a coupled system approaches fourth order', () => {
@@ -134,7 +134,7 @@ describe('nonlinear and stiff scalar equations (scalar engine)', () => {
     expect(out).toBeTruthy()
     expect(out.flagged).toBe(false)
     expect(out.result.failures).toEqual([])
-    expect(out.text).toContain('No closed-form exact solution is shown')
+    expect(out.text).toContain('No closed-form analytical solution is available')
     expect(out.text).not.toContain('The closed form is')
     const fine = checkOde("y' = y^2 - t, y(0)=0.5, 0 <= t <= 1, RK4, h=0.01")
     near(out.result.byMethod.rk4.at(-1).yNext, fine.result.byMethod.rk4.at(-1).yNext, 0.002)
@@ -143,7 +143,7 @@ describe('nonlinear and stiff scalar equations (scalar engine)', () => {
   it('stiff decay at too large h is flagged unstable, with limits stated', () => {
     const out = checkOde('dy/dt = -10y, y(0)=1, 0 <= t <= 2, Euler, RK4, h=0.5')
     expect(out.flagged).toBe(true)
-    expect(out.text).toContain('Stability warning')
+    expect(out.text).toContain('## Stability Warning')
     expect(out.text).toContain('Stability is not accuracy')
     expect(out.text).toContain('0.278529') // RK4 limit 2.785293/10
     expect(out.text).not.toContain('## Final Answer')
