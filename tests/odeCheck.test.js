@@ -414,3 +414,19 @@ describe('interval with a digit directly after \\leq / \\le', () => {
     expect(out2.result.byMethod.rk4.at(-1).yNext).toBeCloseTo(5.30160523, 7)
   })
 })
+
+// --- Log-log axes support in the graph renderer (error graphs) ---
+describe('log-log error graphs (logx/logy spec support)', () => {
+  it('renders decade ticks, no problems, and says logarithmic', () => {
+    const pal = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }
+    const spec = { type: 'graph', logx: true, logy: true, title: 'max error vs h', xlabel: 'h', ylabel: 'error', series: [{ name: 'err', points: [[0.1, 2.54e-5], [0.05, 1.44e-6], [0.025, 8.57e-8]], line: true }] }
+    const r = renderGraph(spec, pal)
+    expect(r.problems).toEqual([])
+    expect(r.svg).not.toContain('NaN')
+    expect(r.svg).toContain('1e-5')
+    expect(r.svg).toContain('1e-8')
+    expect(r.caption).toContain('logarithmic')
+    const lin = renderGraph({ type: 'graph', title: 'plain', series: spec.series }, pal)
+    expect(lin.caption).not.toContain('logarithmic')
+  })
+})

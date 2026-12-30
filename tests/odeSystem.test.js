@@ -26,9 +26,9 @@ describe('second-order ODEs via reduction to a system', () => {
     expect(out.text).toContain('reducing it to a first-order system')
     // Linear constant-coefficient second-order equations now show their
     // verified closed form (y'' = -y -> sin(t)) and exact step-point values.
-    expect(out.text).toContain('closed form is')
+    expect(out.text).toContain('Closed forms')
     expect(out.text).toContain('\\sin(t)')
-    expect(out.text).toContain('## Exact values at the step points')
+    expect(out.text).toContain('## Numerical vs exact comparison')
     expect(out.text).toContain('0.90931') // boxed RK4 y(2)
   })
 
@@ -90,7 +90,7 @@ describe('coupled first-order systems', () => {
     expect(out.result.exactFns[1]).toBeTruthy()
     near(out.result.byMethod.rk4.at(-1).sNext[0], 2 * Math.E, 0.005)
     near(out.result.byMethod.rk4.at(-1).sNext[1], 3 / Math.E, 0.005)
-    expect(out.text).toContain('Exact values at the step points')
+    expect(out.text).toContain('Numerical vs exact comparison')
     expect(out.text).toContain('## Errors at t = 1')
   })
 
@@ -201,7 +201,7 @@ describe('standard-form second-order (bug report regression)', () => {
 
   it('answer text shows the closed form and correct exact values, never the wrong ones', () => {
     const out = checkOdeSystem(REPORT_Q)
-    expect(out.text).toContain('closed form is')
+    expect(out.text).toContain('Closed forms')
     expect(out.text).toContain('sin(2')
     expect(out.text).toContain('1.81859485')
     expect(out.text).toContain('0.15400751')
@@ -315,12 +315,17 @@ describe('full RK4 stage breakdown, no stray Heun wording', () => {
     expect(out.text).toContain('k₁(y)')
     expect(out.text).toContain('k₄(y')
     // step 1: k1=(0,8), k2=(0.4, 7.96003332), k3=(0.39800167, 7.88003332), k4=(0.78800333, 7.68133196)
-    expect(out.text).toContain('| 0.00000000 | 8.00000000 | 0.40000000 | 7.96003332 | 0.39800167 | 7.88003332 | 0.78800333 | 7.68133196 |')
+    expect(out.text).toContain('**Stages and values for y:**')
+    expect(out.text).toContain("**Stages and values for y':**")
+    expect(out.text).not.toContain("k₁(y) | k₁(y')")
+    expect(out.text).toContain('| 0.40000000 | 0.39800167 | 0.78800333 |') // y-table step 1 slopes
+    expect(out.text).toContain('| 8.00000000 | 7.96003332 | 7.88003332 | 7.68133196 |') // y'-table step 1 slopes
     // stage states for step 1 still documented
     expect(out.text).toContain('First iteration in full')
-    expect(out.text).toContain('$k_{2,2} = 7.96003332$')
+    expect(out.text).toContain("k_{2,2} = w' =")
+    expect(out.text).toContain('= 7.96003332$')
     expect(out.text).not.toContain('Heun')
-    expect(out.text).toContain('(each RK4 stage)')
+    expect(out.text).toContain('each RK4 stage recomputed independently')
   })
 
   it('all-methods answer names each method actually verified in the closing line', () => {
@@ -345,12 +350,14 @@ describe('first-iteration block, split graphs, new-equation regression', () => {
   it('shows the complete first iteration in k_{i,j} notation for both variables', () => {
     const out = checkOdeSystem(NEW_Q)
     expect(out.text).toContain('First iteration in full')
-    expect(out.text).toContain('$k_{1,1} = 0.00000000$')
-    expect(out.text).toContain('$k_{1,2} = 3.00000000$')
-    expect(out.text).toContain('$k_{2,1} = 0.15000000$')
-    expect(out.text).toContain('$k_{2,2} = 2.30614712$')
-    expect(out.text).toContain('$k_{4,1} = 0.23952251$')
-    expect(out.text).toContain('$k_{4,2} = 1.78255810$')
+    expect(out.text).toContain('$k_{1,1} = w = 0.00000000$')
+    expect(out.text).toContain("k_{1,2} = w' = 5 e^{-0}")
+    expect(out.text).toContain('$k_{2,1} = w = 0.15000000$')
+    expect(out.text).toContain("k_{2,2} = w' = 5 e^{-0.05} - 3(0.15000000) - 2(1.00000000)")
+    expect(out.text).toContain('= 2.30614712$')
+    expect(out.text).toContain('$k_{4,1} = w = 0.23952251$')
+    expect(out.text).toContain("k_{4,2} = w' = 5 e^{-0.1}")
+    expect(out.text).toContain('= 1.78255810$')
     expect(out.text).not.toContain('Heun')
   })
 
@@ -387,7 +394,11 @@ describe('first-iteration block, split graphs, new-equation regression', () => {
     expect(blocks[1].ylabel).toBe("y'")
     expect(blocks[0].series.map((s) => s.name)).toEqual(['y exact', 'y RK4'])
     expect(blocks[1].series.map((s) => s.name)).toEqual(["y' exact", "y' RK4"])
-    expect(blocks[2].title).toContain('max error against step size')
+    expect(blocks[2].title).toContain('max error (over all steps) against step size')
+    expect(blocks[2].logx).toBe(true)
+    expect(blocks[2].logy).toBe(true)
+    const errAt01 = blocks[2].series[0].points.find(([x]) => x === 0.1)
+    expect(errAt01[1]).toBeCloseTo(2.5398e-5, 7)
     // graph data agrees with the verified exact endpoint
     const yExact = blocks[0].series[0].points.at(-1)[1]
     expect(yExact).toBeCloseTo(2 * Math.exp(-1) + 4 * Math.exp(-2), 6)
@@ -530,5 +541,55 @@ y(0)=1,\quad y'(0)=0
     expect(parseSystemQuestion("y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 \\leq t \\leq 1, h=0.1")?.tEnd).toBe(1)
     expect(parseSystemQuestion(String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0\le t\le1, h=0.1`)?.tEnd).toBe(1)
     expect(parseSystemQuestion(String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0\leq t\leq 1, h=0.1`)?.tEnd).toBe(1)
+  })
+})
+
+// --- Report fixes: trajectory maxima, full derivation, split tables,
+// --- one comparison table, honest verification wording, log-log graph ---
+describe('report fixes: maxima, derivation, split tables, comparison table', () => {
+  const NEW_Q = String.raw`y''+3y'+2y=5e^{-t}, y(0)=1, y'(0)=0, 0 <= t <= 1, RK4, h=0.1, h=0.05, h=0.025, study convergence`
+
+  it('convergence errors are per-variable maxima over every step, with times', () => {
+    const out = checkOdeSystem(NEW_Q)
+    const runs = out.result.convergence.runs
+    expect(runs[0].maxErrY).toBeCloseTo(1.191e-5, 7)
+    expect(runs[0].maxErrV).toBeCloseTo(2.540e-5, 7)
+    expect(runs[0].tMaxY).toBeCloseTo(0.4, 6)
+    expect(runs[0].tMaxV).toBeCloseTo(0.4, 6)
+    expect(runs[0].error).toBeCloseTo(2.540e-5, 7) // overall = larger variable
+    expect(runs[0].error / runs[1].error).toBeCloseTo(17.65, 1)
+    for (const r of runs.slice(1)) expect(r.order).toBeGreaterThan(3.5)
+    // endpoint values unchanged by the maxima change
+    expect(runs[0].yEnd).toBeCloseTo(1.2771057548, 9)
+    expect(runs[0].zEnd).toBeCloseTo(0.0209429016, 9)
+    expect(out.text).toContain('| 0.1 | 1.1906e-5 | 0.4 | 2.5398e-5 | 0.4 |')
+  })
+
+  it('full derivation: characteristic roots, particular, constants, y\'(t), substitution and IC checks', () => {
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.text.startsWith('Problem ID: `2c0acc71`')).toBe(true)
+    expect(out.text).toContain('Characteristic equation')
+    expect(out.text).toContain('Root check')
+    expect(out.text).toContain('$C_1 = -3$')
+    expect(out.text).toContain('$C_2 = 4$')
+    expect(out.text).toContain("$$y'(t) =")
+    expect(out.text).toContain('Check by substitution')
+    expect(out.text).toContain('Initial-condition checks')
+    expect(out.text).not.toContain('$$.')
+    expect(out.text).toContain("w' = 5 e^{-t} - 3 w - 2 y")
+  })
+
+  it('one signed comparison table t=0..1 (maxima visible at t=0.4)', () => {
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.text).toContain('| error in y |')
+    expect(out.text).toContain('| 0.4 | 1.12700772 | 1.12699581 | +1.1906e-5 | 0.42726317 | 0.42728856 | -2.5398e-5 |')
+    expect(out.text).toContain('| 1 | 1.27710575 | 1.27710002 | +5.7395e-6 |')
+  })
+
+  it('verification wording names exactly what was checked', () => {
+    const out = checkOdeSystem(NEW_Q)
+    expect(out.text).toContain('_Checked by code before being shown: each RK4 stage recomputed independently')
+    expect(out.text).toContain('checked by substitution into the equation and against both initial conditions')
+    expect(out.text).not.toContain('Every number above was computed by code and then re-computed independently (each RK4 stage)')
   })
 })

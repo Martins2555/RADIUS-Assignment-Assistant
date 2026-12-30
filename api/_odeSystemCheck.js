@@ -339,7 +339,7 @@ function polyStrLocal(q, varName) {
   return terms.length ? terms.join('') : '0'
 }
 
-function formatSecondFormula(varName, contribs, comboTerms) {
+function formatSecondFormula(varName, contribs, comboTerms, label = null) {
   const terms = []
   for (const { lam, q } of contribs) q.forEach((c, k) => terms.push({ lam, k, c }))
   for (const t of comboTerms) terms.push(t)
@@ -417,7 +417,17 @@ function formatSecondFormula(varName, contribs, comboTerms) {
     }
   }
   const joined = pieces.map((pc, i) => (i === 0 ? `${pc.sign < 0 ? '-' : ''}${pc.mag}` : ` ${pc.sign < 0 ? '-' : '+'} ${pc.mag}`)).join('')
-  return `y(${varName}) = ${joined || '0'}`
+  return `${label || `y(${varName})`} = ${joined || '0'}`
+}
+
+function derivTermsOf(terms) {
+  const out = []
+  for (const { lam, k, c } of terms) {
+    const cl = cxMul(c, lam)
+    if (Math.abs(cl[0]) > 1e-15 || Math.abs(cl[1]) > 1e-15) out.push({ lam, k, c: cl })
+    if (k >= 1) { const ck = cxScale(c, k); if (Math.abs(ck[0]) > 1e-15 || Math.abs(ck[1]) > 1e-15) out.push({ lam, k: k - 1, c: ck }) }
+  }
+  return out
 }
 
 function buildSecondExact(lin, t0, s0, varName) {
@@ -460,7 +470,9 @@ function buildSecondExact(lin, t0, s0, varName) {
   ]
   let formula = null
   try { formula = formatSecondFormula(varName, contribs, comboTerms) } catch { formula = null }
-  return { pair, formula }
+  let derivFormula = null
+  try { derivFormula = formatSecondFormula(varName, [], derivTermsOf(allTerms), `y'(${varName})`) } catch { derivFormula = null }
+  return { pair, formula, derivFormula, parts: { B, Cc, disc, basisLams: basis.map((t) => t.lam), contribs, comboTerms, partTerms, allTerms, monomials: lin.monomials } }
 }
 
 function verifySecondExact(p, pair) {
@@ -747,24 +759,48 @@ export function solveSystem(p) {
       if (built && !verifySecondExact(p, built.pair).length) {
         exactFns = built.pair
         p.exactFormula = built.formula
+        p.exactDerivFormula = built.derivFormula
+        p.exactParts = built.parts
       }
     } catch { /* keep exactFns as [null, null] */ }
   }
   let convergence = null
   if (p.convHs && p.convHs.length > 1) {
     const method = p.methods.includes('rk4') ? 'rk4' : p.methods[p.methods.length - 1]
-    const runs0 = p.convHs.map((h) => {
-      const rows = solveSystemMethod(p, method, h)
-      return rows ? rows[rows.length - 1].sNext : null
-    })
-    if (runs0.every(Boolean)) {
-      const bothExact = exactFns[0] && exactFns[1]
-      const ref = bothExact ? [exactFns[0](p.tEnd), exactFns[1](p.tEnd)] : runs0[runs0.length - 1]
-      const runs = p.convHs.map((h, i) => {
-        const error = Math.max(Math.abs(runs0[i][0] - ref[0]), Math.abs(runs0[i][1] - ref[1]))
-        const prev = i > 0 ? Math.max(Math.abs(runs0[i - 1][0] - ref[0]), Math.abs(runs0[i - 1][1] - ref[1])) : null
-        const order = prev !== null && prev > 0 && error > 0 ? Math.log(prev / error) / Math.log(2) : null
-        return { h, yEnd: runs0[i][0], zEnd: runs0[i][1], error, order }
+    const allRows = p.convHs.map((h) => solveSystemMethod(p, method, h))
+    if (allRows.every(Boolean)) {
+      const bothExact = !!(exactFns[0] && exactFns[1])
+      const refEnd = bothExact ? [exactFns[0](p.tEnd), exactFns[1](p.tEnd)] : allRows[allRows.length - 1].at(-1).sNext
+      // Errors are the MAXIMA over every step (initial state included),
+      // tracked separately per variable with the time each occurs. The
+      // overall error E(h) = max of the two drives the reduction ratio,
+      // the observed order and the error graph. Without an exact solution
+      // there is no per-step reference, so fall back to endpoint errors
+      // against the finest run (labelled as such in the answer).
+      const base = p.convHs.map((h, i) => {
+        const rows = allRows[i]
+        const end = rows[rows.length - 1].sNext
+        let maxErrY, maxErrV, tMaxY, tMaxV
+        if (bothExact) {
+          maxErrY = 0; maxErrV = 0; tMaxY = p.t0; tMaxV = p.t0
+          const states = [[...p.s0], ...rows.map((r) => r.sNext)]
+          const times = [p.t0, ...rows.map((r) => r.t + r.h)]
+          states.forEach((st, j) => {
+            const ey = Math.abs(st[0] - exactFns[0](times[j]))
+            const ev = Math.abs(st[1] - exactFns[1](times[j]))
+            if (ey > maxErrY) { maxErrY = ey; tMaxY = times[j] }
+            if (ev > maxErrV) { maxErrV = ev; tMaxV = times[j] }
+          })
+        } else {
+          maxErrY = Math.abs(end[0] - refEnd[0]); maxErrV = Math.abs(end[1] - refEnd[1])
+          tMaxY = p.tEnd; tMaxV = p.tEnd
+        }
+        return { h, yEnd: end[0], zEnd: end[1], maxErrY, maxErrV, tMaxY, tMaxV, error: Math.max(maxErrY, maxErrV) }
+      })
+      const runs = base.map((run, i) => {
+        const prev = i > 0 ? base[i - 1].error : null
+        const order = prev !== null && prev > 0 && run.error > 0 ? Math.log(prev / run.error) / Math.log(2) : null
+        return { ...run, order }
       })
       convergence = { method, runs }
       const expected = { euler: 1, heun: 2, rk4: 4 }[method]
@@ -786,13 +822,111 @@ function displayRows(rows) {
   return [...rows.slice(0, 6), null, ...rows.slice(-3)]
 }
 
+function forcingDisplay(p) {
+  // q(t) in y'' + B y' + Cc y = q(t), formatted from the forcing monomials.
+  try {
+    return formatSecondFormula(p.varName, [], p.secondLinear.monomials).replace(/^[^=]*= /, '')
+  } catch { return null }
+}
+
+function systemRhsDisplay(p) {
+  // The explicit w' = ... shown when the problem was read as a constant-
+  // coefficient linear equation (w' = q(t) - B w - Cc y).
+  const lin = p.secondLinear
+  if (!lin) return `F(${p.varName}, y, w)`
+  const q = forcingDisplay(p)
+  if (q === null) return `F(${p.varName}, y, w)`
+  const signedTerm = (coef, sym) => {
+    if (Math.abs(coef) <= 1e-12) return null
+    const mag = Math.abs(Math.abs(coef) - 1) <= 1e-12 ? sym : `${g(Math.abs(coef))} ${sym}`
+    return `${coef < 0 ? '-' : '+'} ${mag}`
+  }
+  const bits = []
+  if (q && q !== '0') bits.push(q)
+  const tw = signedTerm(-lin.B, 'w'); if (tw) bits.push(tw)
+  const ty = signedTerm(-lin.Cc, 'y'); if (ty) bits.push(ty)
+  return bits.join(' ').replace(/^\+ /, '') || '0'
+}
+
 function problemLine(p) {
   const v = p.varName
+  const idLine = `Problem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`
   if (p.kind === 'second') {
     const eqStr = p.displayEq || `y'' = ${p.rhsStrs[1]}`
-    return '## Problem\n\n$$' + eqStr + `, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = F(${v}, y, w)$, from rearranging the equation above), integrating both variables together with shared stage times, and verifying every stage by re-computation. In the tables the second variable w is labelled y′.\n\nProblem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`
+    return `${idLine}\n\n## Problem\n\n$$${eqStr}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad y'(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nSolved by reducing it to a first-order system ($y' = w$ and $w' = ${systemRhsDisplay(p)}$, from rearranging the equation above), integrating both variables together with shared stage times, and recomputing every stage independently before showing it. In the tables the second variable w is labelled y′.`
   }
-  return `## Problem\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$\n\nProblem ID: \`${p.problemId}\` — extracted from your latest message (equation, initial conditions, interval and step size as read by the solver).`
+  return `${idLine}\n\n## Problem\n\n$$\\frac{dy}{d${v}} = ${p.rhsStrs[0]}, \\qquad \\frac{dz}{d${v}} = ${p.rhsStrs[1]}, \\qquad y(${g(p.t0)}) = ${g(p.s0[0])}, \\qquad z(${g(p.t0)}) = ${g(p.s0[1])}, \\qquad h = ${g(p.h)} \\ \\text{to}\\ ${v} = ${g(p.tEnd)}$$`
+}
+
+function exactSectionSecond(p, exactFns) {
+  const v = p.varName
+  const fallback = `## Exact solution (for comparison)\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: $$${p.exactFormula}$$ — every value below marked "exact" comes from that closed form, worked out by code and verified by differentiating it twice, substituting back into the equation, and checking both initial conditions before anything was shown.` : '.'}`
+  const parts = p.exactParts
+  if (!parts || !p.exactFormula) return fallback
+  try {
+    const { B, Cc, disc, basisLams, contribs, comboTerms, partTerms, allTerms, monomials } = parts
+    const strip = (x) => x.replace(/^[^=]*= /, '')
+    const signedCoef = (coef, sym) => {
+      if (Math.abs(coef) <= 1e-12) return ''
+      const a = Math.abs(coef)
+      const mag = !sym ? g(a) : (Math.abs(a - 1) <= 1e-12 ? sym : `${g(a)} ${sym}`)
+      return `${coef < 0 ? ' - ' : ' + '}${mag}`
+    }
+    const signedVal = (x) => `${x < 0 ? ' - ' : ' + '}${f8(Math.abs(x))}`
+    const expDisp = (a) => {
+      if (Math.abs(a) <= 1e-12) return ''
+      if (Math.abs(a - 1) <= 1e-12) return `e^{${v}}`
+      if (Math.abs(a + 1) <= 1e-12) return `e^{-${v}}`
+      return `e^{${g(a)}${v}}`
+    }
+    const linOp = `y''${signedCoef(B, `y'`)}${signedCoef(Cc, 'y')}`
+    const charEq = `\\lambda^2${signedCoef(B, '\\lambda')}${signedCoef(Cc, '')}`
+    const qStr = strip(formatSecondFormula(v, [], monomials))
+    const lines = [`The equation is linear with constant coefficients: $${linOp} = q(${v})$, where the forcing is $q(${v}) = ${qStr}$.`]
+    const [l1, l2] = basisLams
+    const discTol = 1e-12 * Math.max(1, B * B, Math.abs(Cc))
+    const distinctReal = Math.abs(l1[1]) <= 1e-10 && Math.abs(l2[1]) <= 1e-10 && disc > discTol
+    if (Math.abs(l1[1]) > 1e-10) {
+      const a = l1[0], b = Math.abs(l1[1])
+      const bStr = Math.abs(b - 1) <= 1e-12 ? v : `${g(b)} ${v}`
+      lines.push(`Characteristic equation $${charEq} = 0$ has roots $\\lambda = ${g(a)} \\pm ${g(b)}i$, so $y_h = ${expDisp(a)}(C_1 \\cos(${bStr}) + C_2 \\sin(${bStr}))$.`)
+    } else if (distinctReal) {
+      lines.push(`Characteristic equation $${charEq} = 0$ has roots $\\lambda_1 = ${g(l1[0])}$ and $\\lambda_2 = ${g(l2[0])}$, so $y_h = C_1 ${expDisp(l1[0])} + C_2 ${expDisp(l2[0])}$.`)
+      const rootCheck = [l1[0], l2[0]].map((r) => `(${g(r)})^2${signedCoef(B * r, '')}${signedCoef(Cc, '')} = ${g(r * r + B * r + Cc)}`).join('; ')
+      lines.push(`Root check: ${rootCheck} — each root annuls $L = D^2${signedCoef(B, 'D')}${signedCoef(Cc, '')}$, so $L[y_h] = 0$.`)
+    } else {
+      const e = expDisp(l1[0])
+      lines.push(`Characteristic equation $${charEq} = 0$ has the repeated root $\\lambda = ${g(l1[0])}$, so $y_h = (C_1 + C_2 ${v})${e ? ` ${e}` : ''}$.`)
+    }
+    const ypStr = strip(formatSecondFormula(v, contribs, []))
+    const yhStr = strip(formatSecondFormula(v, [], comboTerms))
+    if (distinctReal) {
+      lines.push(`A particular solution is $y_p = ${ypStr}$, so $y = y_h + y_p$. Matching $y(${g(p.t0)}) = ${g(p.s0[0])}$ and $y'(${g(p.t0)}) = ${g(p.s0[1])}$ gives $C_1 = ${g(comboTerms[0].c[0])}$ and $C_2 = ${g(comboTerms[1].c[0])}$, i.e. $y_h = ${yhStr}$.`)
+    } else {
+      lines.push(`A particular solution is $y_p = ${ypStr}$, so $y = y_h + y_p$. Matching $y(${g(p.t0)}) = ${g(p.s0[0])}$ and $y'(${g(p.t0)}) = ${g(p.s0[1])}$ fixes the constants, giving $y_h = ${yhStr}$.`)
+    }
+    lines.push(`Closed forms (differentiating the first gives the second):\n\n$$${p.exactFormula}$$${p.exactDerivFormula ? `\n\n$$${p.exactDerivFormula}$$` : ''}`)
+    const span = p.tEnd - p.t0
+    const y2Terms = derivTermsOf(derivTermsOf(allTerms))
+    const subLines = []
+    for (const frac of [0.17, 0.53, 0.89]) {
+      const t = p.t0 + frac * span
+      const yv = exactFns[0](t), y1 = exactFns[1](t)
+      const y2c = evalExponentialTerms(y2Terms, t)[0]
+      const rhsc = evalExponentialTerms(monomials, t)[0]
+      if (Math.abs(y2c[1]) > 1e-7 || Math.abs(rhsc[1]) > 1e-7) throw new Error('complex residue in substitution display')
+      const y2 = y2c[0], rhs = rhsc[0]
+      const lhs = y2 + B * y1 + Cc * yv
+      if (!(Math.abs(lhs - rhs) <= 1e-6 * Math.max(1, Math.abs(rhs)))) throw new Error('substitution display mismatch')
+      subLines.push(`at ${v} = ${g(t)}: $${linOp} = ${f8(y2)}${signedVal(B * y1)}${signedVal(Cc * yv)} = ${f8(lhs)}$, and $q(${v}) = ${f8(rhs)}$ ✓`)
+    }
+    lines.push(`Check by substitution (computed by code — the operator applied to the closed form equals the forcing):\n\n${subLines.map((x) => `- ${x}`).join('\n')}`)
+    const yh0 = evalExponentialTerms(comboTerms, p.t0)
+    const yp0 = evalExponentialTerms(partTerms, p.t0)
+    if (Math.abs(yh0[0][1]) > 1e-7 || Math.abs(yp0[0][1]) > 1e-7 || Math.abs(yh0[1][1]) > 1e-7 || Math.abs(yp0[1][1]) > 1e-7) throw new Error('complex IC parts')
+    lines.push(`Initial-condition checks: $y(${g(p.t0)}) = ${f8(yh0[0][0])} + ${f8(yp0[0][0])} = ${f8(yh0[0][0] + yp0[0][0])}$ ✓ (required ${g(p.s0[0])}); $y'(${g(p.t0)}) = ${f8(yh0[1][0])} + ${f8(yp0[1][0])} = ${f8(yh0[1][0] + yp0[1][0])}$ ✓ (required ${g(p.s0[1])}). Every value below marked "exact" comes from these closed forms.`)
+    return `## Exact solution (for comparison)\n\n${lines.join('\n\n')}`
+  } catch { return fallback }
 }
 
 function writeSystem(r) {
@@ -802,14 +936,11 @@ function writeSystem(r) {
   const parts = [problemLine(p)]
   const bothExact = exactFns[0] && exactFns[1]
   if (bothExact) {
-    parts.push(p.kind === 'second'
-      ? `## Exact solution (for comparison)\n\nThis is a linear second-order equation with constant coefficients, so its closed-form exact solution is known${p.exactFormula ? `: the closed form is ${'$$'}${p.exactFormula}${'$$'}` : ''}. Every value below marked "exact" comes from that closed form, worked out by code and verified by differentiating it twice, substituting back into the equation, and checking both initial conditions before anything was shown.`
-      : `## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms, worked out and verified by code (substituted back into its equation, and checked against its initial condition).`)
-    const rows0 = byMethod[p.methods[0]]
-    const times = [p.t0, ...rows0.map((row) => row.t + row.h)]
-    const shownTimes = times.length <= 26 ? times : [...times.slice(0, 6), null, ...times.slice(-3)]
-    parts.push(`## Exact values at the step points\n\n| ${v} | Exact ${n0}(${v}) | Exact ${n1}(${v}) |\n|---|---|---|\n` +
-      shownTimes.map((t) => t === null ? '| … | … | … |' : `| ${g(t)} | ${f8(exactFns[0](t))} | ${f8(exactFns[1](t))} |`).join('\n'))
+    if (p.kind === 'second') {
+      parts.push(exactSectionSecond(p, exactFns))
+    } else {
+      parts.push(`## Exact solution (for comparison)\n\nEach equation is first-order linear in its own variable alone, so each has a known closed-form exact solution; every value below marked "exact" comes from those closed forms, worked out and verified by code (substituted back into its equation, and checked against its initial condition).`)
+    }
   } else if (p.kind === 'second') {
     parts.push(`## Exact solution — not shown for this equation\n\nNo closed-form exact solution is shown here. RADIUS displays exact closed forms only for decoupled first-order linear equations $y' = Ay + q(t)$; this second-order equation is solved by deterministic numerical integration of its reduced system, with every stage independently re-computed and verified before being shown. Nothing below claims to be exact.`)
   } else {
@@ -825,22 +956,43 @@ function writeSystem(r) {
     parts.push(`## ${METHOD_NAME[method]} with h = ${g(p.h)}\n\n${formulas[method]}`)
     const shown = displayRows(rows)
     if (method === 'rk4') {
-      // Full stage breakdown: every step shows all four slope pairs, so the
-      // stage arithmetic can be followed and checked step by step.
-      parts.push([`| n | tₙ | ${n0}ₙ | ${n1}ₙ | k₁(${n0}) | k₁(${n1}) | k₂(${n0}) | k₂(${n1}) | k₃(${n0}) | k₃(${n1}) | k₄(${n0}) | k₄(${n1}) | ${n0}ₙ₊₁ | ${n1}ₙ₊₁ |`, '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
-        ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.s[1])} | ${f8(row.k1[0])} | ${f8(row.k1[1])} | ${f8(row.k2[0])} | ${f8(row.k2[1])} | ${f8(row.k3[0])} | ${f8(row.k3[1])} | ${f8(row.k4[0])} | ${f8(row.k4[1])} | ${f8(row.sNext[0])} | ${f8(row.sNext[1])} |` : '| … | … | … | … | … | … | … | … | … | … | … | … | … | … |')].join('\n'))
+      // Full stage breakdown, split into one narrower table per variable so
+      // every column fits a phone page/PDF (the combined 14-column table
+      // lost its last four columns in print export).
+      const sep8 = '|---|---|---|---|---|---|---|---|'
+      const ell8 = '| … | … | … | … | … | … | … | … |'
+      parts.push([`**Stages and values for ${n0}:**`, '', `| n | tₙ | ${n0}ₙ | k₁(${n0}) | k₂(${n0}) | k₃(${n0}) | k₄(${n0}) | ${n0}ₙ₊₁ |`, sep8,
+        ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[0])} | ${f8(row.k1[0])} | ${f8(row.k2[0])} | ${f8(row.k3[0])} | ${f8(row.k4[0])} | ${f8(row.sNext[0])} |` : ell8)].join('\n'))
+      parts.push([`**Stages and values for ${n1}:**`, '', `| n | tₙ | ${n1}ₙ | k₁(${n1}) | k₂(${n1}) | k₃(${n1}) | k₄(${n1}) | ${n1}ₙ₊₁ |`, sep8,
+        ...shown.map((row) => row ? `| ${row.n + 1} | ${f8(row.t)} | ${f8(row.s[1])} | ${f8(row.k1[1])} | ${f8(row.k2[1])} | ${f8(row.k3[1])} | ${f8(row.k4[1])} | ${f8(row.sNext[1])} |` : ell8)].join('\n'))
       const s = rows[0]
       const h2 = g(s.h / 2)
+      // Slope lines show the numbers substituted into each derivative
+      // evaluation: for a second-order problem w' = q(t) - B w - Cc y is
+      // evaluated term by term at the stage state.
+      const slopeLine = (stage, tStage, st, kk) => {
+        const lin = p.secondLinear
+        const qStr = lin ? forcingDisplay(p) : null
+        const at = stage === 1 ? ` at ${v} = ${g(tStage)}` : ''
+        if (!lin || qStr === null) return `- Stage ${stage} slopes${at}: $k_{${stage},1} = ${f8(kk[0])}$, $k_{${stage},2} = ${f8(kk[1])}$`
+        const qVal = kk[1] + lin.Cc * st[0] + lin.B * st[1]
+        const qExpr = qStr.replace(new RegExp(`\\b${v}\\b`, 'g'), g(tStage))
+        const symTerm = (coef, val) => Math.abs(coef) <= 1e-12 ? '' : `${coef < 0 ? ' - ' : ' + '}${Math.abs(Math.abs(coef) - 1) <= 1e-12 ? `(${f8(val)})` : `${g(Math.abs(coef))}(${f8(val)})`}`
+        const valTerm = (coef, val) => Math.abs(coef) <= 1e-12 ? '' : `${coef * val < 0 ? ' - ' : ' + '}${f8(Math.abs(coef * val))}`
+        const expr = `${qExpr}${symTerm(-lin.B, st[1])}${symTerm(-lin.Cc, st[0])}`
+        const vals = `${f8(qVal)}${valTerm(-lin.B, st[1])}${valTerm(-lin.Cc, st[0])}`
+        return `- Stage ${stage} slopes${at}: $k_{${stage},1} = w = ${f8(st[1])}$, $k_{${stage},2} = w' = ${expr} = ${vals} = ${f8(kk[1])}$`
+      }
       parts.push([
         `First iteration in full (stage $k_{i,j}$: stage $i$, variable $j$ — variable 1 is ${n0}, variable 2 is ${n1}; both variables share the same stage times and stage states):`,
         '',
-        `- Stage 1 at ${v} = ${g(s.t)}: $k_{1,1} = ${f8(s.k1[0])}$, $k_{1,2} = ${f8(s.k1[1])}$`,
+        slopeLine(1, s.t, s.s, s.k1),
         `- Stage 2 state at ${v} = ${g(s.t + s.h / 2)}: ${n0} = ${f8(s.s[0])} + ${h2}(${f8(s.k1[0])}) = ${f8(s.s2[0])}; ${n1} = ${f8(s.s[1])} + ${h2}(${f8(s.k1[1])}) = ${f8(s.s2[1])}`,
-        `- Stage 2 slopes: $k_{2,1} = ${f8(s.k2[0])}$, $k_{2,2} = ${f8(s.k2[1])}$`,
+        slopeLine(2, s.t + s.h / 2, s.s2, s.k2),
         `- Stage 3 state at ${v} = ${g(s.t + s.h / 2)}: ${n0} = ${f8(s.s[0])} + ${h2}(${f8(s.k2[0])}) = ${f8(s.s3[0])}; ${n1} = ${f8(s.s[1])} + ${h2}(${f8(s.k2[1])}) = ${f8(s.s3[1])}`,
-        `- Stage 3 slopes: $k_{3,1} = ${f8(s.k3[0])}$, $k_{3,2} = ${f8(s.k3[1])}$`,
+        slopeLine(3, s.t + s.h / 2, s.s3, s.k3),
         `- Stage 4 state at ${v} = ${g(s.t + s.h)}: ${n0} = ${f8(s.s[0])} + ${g(s.h)}(${f8(s.k3[0])}) = ${f8(s.s4[0])}; ${n1} = ${f8(s.s[1])} + ${g(s.h)}(${f8(s.k3[1])}) = ${f8(s.s4[1])}`,
-        `- Stage 4 slopes: $k_{4,1} = ${f8(s.k4[0])}$, $k_{4,2} = ${f8(s.k4[1])}$`,
+        slopeLine(4, s.t + s.h, s.s4, s.k4),
         `- Update: ${n0} = ${f8(s.s[0])} + (${g(s.h)}/6)(${f8(s.k1[0])} + 2(${f8(s.k2[0])}) + 2(${f8(s.k3[0])}) + ${f8(s.k4[0])}) = ${f8(s.sNext[0])}; ${n1} = ${f8(s.s[1])} + (${g(s.h)}/6)(${f8(s.k1[1])} + 2(${f8(s.k2[1])}) + 2(${f8(s.k3[1])}) + ${f8(s.k4[1])}) = ${f8(s.sNext[1])}`,
       ].join('\n'))
     } else if (method === 'heun') {
@@ -853,6 +1005,22 @@ function writeSystem(r) {
     if (shown.includes(null)) parts.push(`_…middle steps omitted from the table; they were all computed and verified the same way._`)
   }
   if (bothExact) {
+    const cmpMethod = p.methods.includes('rk4') ? 'rk4' : p.methods[0]
+    const cmpRows = byMethod[cmpMethod]
+    const cmpStates = [[...p.s0], ...cmpRows.map((r) => r.sNext)]
+    const cmpTimes = [p.t0, ...cmpRows.map((r) => r.t + r.h)]
+    const fe = (d) => Math.abs(d) < 1e-12 ? '0' : `${d < 0 ? '-' : '+'}${Math.abs(d).toExponential(4)}`
+    const cmpLine = (i) => {
+      const t = cmpTimes[i]
+      const ey = exactFns[0](t), ev = exactFns[1](t)
+      return `| ${g(t)} | ${f8(cmpStates[i][0])} | ${f8(ey)} | ${fe(cmpStates[i][0] - ey)} | ${f8(cmpStates[i][1])} | ${f8(ev)} | ${fe(cmpStates[i][1] - ev)} |`
+    }
+    const cmpIdx = cmpStates.map((_, i) => i)
+    const cmpShown = cmpIdx.length <= 26 ? cmpIdx : [...cmpIdx.slice(0, 6), null, ...cmpIdx.slice(-3)]
+    parts.push(`## Numerical vs exact comparison (${METHOD_NAME[cmpMethod]}, h = ${g(p.h)})\n\nErrors are numerical - exact at every step (signed; a negative error means the numerical value is below the exact one).\n\n| ${v} | ${n0} (${METHOD_SHORT[cmpMethod]}) | ${n0} exact | error in ${n0} | ${n1} (${METHOD_SHORT[cmpMethod]}) | ${n1} exact | error in ${n1} |\n|---|---|---|---|---|---|---|\n` +
+      cmpShown.map((i) => i === null ? '| … | … | … | … | … | … | … |' : cmpLine(i)).join('\n'))
+  }
+  if (bothExact) {
     parts.push(`## Errors at ${v} = ${g(p.tEnd)}\n\n| Method | Variable | Numerical | Exact | Absolute error |\n|---|---|---|---|---|` +
       p.methods.map((method) => {
         const end = byMethod[method][byMethod[method].length - 1].sNext
@@ -863,10 +1031,10 @@ function writeSystem(r) {
       }).join(''))
   }
   if (convergence) {
-    parts.push(`## Convergence study (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$ on the larger of the two variables errors, all errors at the same point ${v} = ${g(p.tEnd)}${bothExact ? ' against the exact solutions' : ' against the finest run'} — calculated from the results, not assumed.\n\n| h | ${n0}(${g(p.tEnd)}) | ${n1}(${g(p.tEnd)}) | Max absolute error | Error reduction ratio | Observed order p |\n|---|---|---|---|---|---|` +
+    parts.push(`## Convergence study (${METHOD_NAME[convergence.method]})\n\nObserved order $p = \\log\\big(E(h)/E(h/2)\\big)/\\log 2$, where $E(h)$ is the maximum absolute error over every step${bothExact ? ' against the exact solutions' : ' at the endpoint against the finest run (no exact solution is available for this system)'}. The maxima for ${n0} and ${n1} are tracked separately, with the time each maximum occurs; the reduction ratio and observed order use the larger of the two. Calculated from the results, not assumed.\n\n| h | Max error in ${n0} | at ${v} | Max error in ${n1} | at ${v} | Error reduction ratio | Observed order p |\n|---|---|---|---|---|---|---|` +
       convergence.runs.map((run, i) => {
         const ratio = i > 0 && run.error > 0 ? convergence.runs[i - 1].error / run.error : null
-        return `\n| ${g(run.h)} | ${f8(run.yEnd)} | ${f8(run.zEnd)} | ${run.error.toExponential(4)} | ${ratio === null ? '—' : ratio.toFixed(2)} | ${run.order === null ? '—' : run.order.toFixed(2)} |`
+        return `\n| ${g(run.h)} | ${run.maxErrY.toExponential(4)} | ${g(run.tMaxY)} | ${run.maxErrV.toExponential(4)} | ${g(run.tMaxV)} | ${ratio === null ? '—' : ratio.toFixed(2)} | ${run.order === null ? '—' : run.order.toFixed(2)} |`
       }).join(''))
   }
   if (failures.length) {
@@ -907,8 +1075,8 @@ function writeSystem(r) {
   }
   if (convergence) {
     const errGraph = {
-      type: 'graph',
-      title: `${METHOD_SHORT[convergence.method]} max error against step size at ${v} = ${g(p.tEnd)}`,
+      type: 'graph', logx: true, logy: true,
+      title: `${METHOD_SHORT[convergence.method]} max error (over all steps) against step size (log-log)`,
       xlabel: 'h step size', ylabel: 'max absolute error',
       series: [{ name: `${METHOD_NAME[convergence.method]} max absolute error`, points: [...convergence.runs].reverse().map((run) => [Number(run.h.toFixed(8)), Number(run.error.toFixed(10))]), line: true }],
     }
@@ -925,7 +1093,15 @@ function writeSystem(r) {
   if (p.methods.includes('heun')) verifyBits.push('each Heun predictor/corrector')
   if (p.methods.includes('rk4')) verifyBits.push('each RK4 stage')
   const verifyPhrase = verifyBits.length > 1 ? `${verifyBits.slice(0, -1).join(', ')} and ${verifyBits[verifyBits.length - 1]}` : verifyBits[0]
-  parts.push(`_Every number above was computed by code and then re-computed independently (${verifyPhrase}) before being shown._`)
+  // Name exactly what was checked: the stages were recomputed independently;
+  // exact values, errors, maxima and orders were computed from a closed
+  // form that was itself checked (substitution + both initial conditions)
+  // before use. Graph points are plotted from these same computed values.
+  const checkedBits = [`${verifyPhrase} recomputed independently from the system equations`]
+  if (bothExact) checkedBits.push('the exact values, comparison errors, maxima and observed orders computed from the closed-form solution, which was checked by substitution into the equation and against both initial conditions before use')
+  else if (convergence) checkedBits.push('the convergence errors computed against the finest run')
+  checkedBits.push('all graph points plotted from these computed values')
+  parts.push(`_Checked by code before being shown: ${checkedBits.join('; ')}._`)
   return parts.join('\n\n')
 }
 

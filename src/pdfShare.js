@@ -136,7 +136,7 @@ export async function layoutPages(tree, { pictures = [], mathImage }) {
       const cells = []
       for (let c = 0; c < cols; c++) {
         const cell = n.children[r].children[c]
-        cells.push(wrap(await tokens(cell?.children, { bold: r === 0, size: 20 }, cw - 20), cw - 20))
+        cells.push(wrap(await tokens(cell?.children, { bold: r === 0, size: cols > 8 ? 15 : cols > 6 ? 17 : 20 }, cw - 20), cw - 20))
       }
       const h = Math.max(30, ...cells.map(heightOf)) + 12
       room(h)
