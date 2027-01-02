@@ -5,7 +5,7 @@
 // match the light and dark themes and export cleanly as images.
 import { findMapRegion, countryMatches, mapNameKey } from './mapRegions.js'
 import { choroplethValues, choroplethBins, choroplethBinIndex, highlightedStates, findNigeriaState, needsAdmin1, formatMapValue, historicalOverlay, hasHistoricalOverlay } from './diagramMaps.js'
-import { crossSection, profilePoints, profileLayers, exaggerationFor } from './diagramProfile.js'
+import { crossSection, profilePoints, profileLayers, exaggerationFor, isRiverValleySpec, valleyFeaturesNamed } from './diagramProfile.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
 import { plantCell, animalCell, leafSection, titration, distillation, electrolysis } from './diagramTemplates.js'
@@ -3337,6 +3337,7 @@ export function captionFor(spec) {
       return `${given.slice(0, 140)} The historical overlay is schematic: routes, regions and arrows are approximate, drawn over modern Natural Earth boundaries.`
     }
     if (type === 'cross_section' && !/exaggerat|not to scale|schematic/i.test(given)) {
+      if (isRiverValleySpec(spec)) return `${given.slice(0, 140)} Schematic valley profile, not to scale; no elevations are given, so none are invented.`
       const ve = exaggerationFor(spec)
       const note = ve && ve >= 1.5 ? `Vertical scale exaggerated about ${fmt(ve, 2)}× so the relief can be seen.` : 'Layers are schematic and not to scale.'
       return `${given.slice(0, 150)} ${note}`
@@ -3443,6 +3444,11 @@ export function captionFor(spec) {
     case 'concept_map':
       return 'Each box is a part of the system and each line shows how the parts connect.'
     case 'cross_section': {
+      if (isRiverValleySpec(spec)) {
+        const named = valleyFeaturesNamed([spec.title, ...(Array.isArray(spec.features) ? spec.features.map((f) => f?.label || f?.name || f) : [])].join(' '))
+        const list = named.length ? named.map((n) => n.toLowerCase()).join(', ') : 'terraces, floodplain, levees and the river channel'
+        return `Schematic cross-section of a river valley showing ${list} in their correct relative positions. It is not to scale and no elevations are given, so no heights are invented.`
+      }
       const pts = profilePoints(spec)
       const layers = profileLayers(spec)
       const ve = exaggerationFor(spec)
