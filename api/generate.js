@@ -24,6 +24,7 @@ import { checkOde, looksLikeOdeQuestion, normalise, problemIdFor } from './_odeC
 import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
+import { buildLeanSystemInstruction } from './_leanPrompt.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -47,8 +48,12 @@ const OPENAI_COMPAT_PROVIDERS = [
   { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL_2 || 'qwen/qwen3.8-27b' },
   { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_MODEL_3 || 'openai/gpt-oss-20b' },
   { name: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', keyEnv: 'MISTRAL_API_KEY', model: process.env.MISTRAL_MODEL || 'mistral-small-latest' },
-  { name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', keyEnv: 'CEREBRAS_API_KEY', model: process.env.CEREBRAS_MODEL || 'llama-3.3-70b' },
-  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_MODEL || 'openrouter/free' },
+  // Cerebras was removed in Jan 2027: it has no permanent free tier and the
+  // llama-3.3-70b model ID this chain used is retired, so the attempt 404'd.
+  // OpenRouter models are pinned to strong free models instead of the
+  // openrouter/free auto-picker, which can route to weak or safety-classifier
+  // models. Free rosters rotate: override from Vercel if one retires.
+  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_MODEL || 'z-ai/glm-5.3:free' },
 ]
 
 // Backups that can also read photos. Used after Gemini, only when every attachment is an image
@@ -58,7 +63,7 @@ const VISION_PROVIDERS = [
   // qwen/qwen3.8-27b is Groq's current vision model (max 3 images per request).
   { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b' },
   { name: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', keyEnv: 'MISTRAL_API_KEY', model: process.env.MISTRAL_VISION_MODEL || 'mistral-small-latest' },
-  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_VISION_MODEL || 'openrouter/free' },
+  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_VISION_MODEL || 'google/gemma-4-31b-it:free' },
 ]
 
 // ---------------------------------------------------------------------------
@@ -1217,8 +1222,26 @@ ${LEAN_PRESENTATION_RULES}`
   }
 
   // Plain text version of the conversation for the non-Gemini providers.
+  // Backups get the LEAN prompt (api/_leanPrompt.js, ~800-1,200 tokens), not
+  // the full 4-6K-token system instruction: free backup pools are token-bound
+  // (Groq free is ~8K tokens/minute/model), so the full prompt ate a whole
+  // minute of allowance per request. Student memory and nickname are also
+  // left out, keeping personal data off free tiers that may train on inputs.
+  // Project material and the tool instruction still go, because the answer
+  // depends on them; diagram rules only when a drawing could help.
+  const backupSystemInstruction = lightMsg
+    ? leanSystemInstruction
+    : buildLeanSystemInstruction({
+        mode,
+        tool: effTool,
+        solving,
+        todayText,
+        styleLine,
+        diagramBlock,
+        toolLine: `${modeLine}${projectBlock}${factsBlock ? `\n\n${factsBlock}` : ''}${wordRuleLine(wordRule) ? `\n\n${wordRuleLine(wordRule)}` : ''}${actionLine ? `\n\n${actionLine}` : ''}`,
+      })
   const chatMessages = trimForBackup([
-    { role: 'system', content: systemInstruction },
+    { role: 'system', content: backupSystemInstruction },
     ...contents.map((c) => ({
       role: c.role === 'model' ? 'assistant' : 'user',
       content: c.parts.filter((p) => p.text).map((p) => p.text).join('\n'),
@@ -2258,4 +2281,4 @@ ${LEAN_PRESENTATION_RULES}`
   }
 }
 
-export { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry }
+export { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry, OPENAI_COMPAT_PROVIDERS, VISION_PROVIDERS }

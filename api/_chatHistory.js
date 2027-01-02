@@ -107,8 +107,11 @@ function keyDetails(turns) {
   return kept.join('\n').slice(0, DIGEST_CHARS)
 }
 
-// The backup providers accept much less text than Gemini.
-export function trimForBackup(messages, budget = 24000) {
+// The backup providers accept much less text than Gemini, and their free
+// tiers are token-bound (Groq free: ~8K tokens/minute/model), so the whole
+// backup payload is capped near 16K chars (~4K tokens) including the lean
+// system prompt. The newest turns matter most; the first turns keep context.
+export function trimForBackup(messages, budget = 16000) {
   const len = (m) => (typeof m.content === 'string' ? m.content.length : 0)
   if (messages.reduce((n, m) => n + len(m), 0) <= budget || messages.length <= 9) return messages
   return [...messages.slice(0, 3), ...messages.slice(-5)]

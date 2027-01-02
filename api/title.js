@@ -9,7 +9,9 @@ import { getUserFromToken } from './_auth.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
 const GEMINI_MODEL = process.env.TITLE_MODEL || 'gemini-3.5-flash-lite'
-const GROQ_MODEL = process.env.TITLE_GROQ_MODEL || 'openai/gpt-oss-120b'
+// Titles are a tiny job: a small Groq model goes first so they never drink
+// from the Gemini pool students need for answers. Gemini lite is the fallback.
+const GROQ_MODEL = process.env.TITLE_GROQ_MODEL || 'openai/gpt-oss-20b'
 
 const RULES =
   'You name chats for a student study app. You are given the first message of a chat. Reply with ONLY a short title for it.\n' +
@@ -118,12 +120,12 @@ export default async function handler(req, res) {
     })
     if (!(await sideLimitOk(db, 'title'))) return res.status(200).json({ title: '' })
     const prompt = userPart(text, { tool: String(body.tool || ''), mode: String(body.mode || ''), subject: String(body.subject || '').slice(0, 60) })
-    // Bound each attempt independently so a timeout from Gemini does not also
-    // abort the Groq fallback. Keep the combined worst case within the function's
+    // Bound each attempt independently so a timeout from Groq does not also
+    // abort the Gemini fallback. Keep the combined worst case within the function's
     // normal response budget.
-    let title = cleanTitle(await viaGemini(prompt, AbortSignal.timeout(3000)).catch(() => ''))
+    let title = cleanTitle(await viaGroq(prompt, AbortSignal.timeout(3000)).catch(() => ''))
     if (!titleIsTrustworthy(title, text)) {
-      title = cleanTitle(await viaGroq(prompt, AbortSignal.timeout(3000)).catch(() => ''))
+      title = cleanTitle(await viaGemini(prompt, AbortSignal.timeout(3000)).catch(() => ''))
     }
     if (!titleIsTrustworthy(title, text)) title = '' // the app keeps its own quick name
     return res.status(200).json({ title })

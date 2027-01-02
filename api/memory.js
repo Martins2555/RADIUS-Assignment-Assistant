@@ -9,7 +9,9 @@ import { resolvePlan } from './_plan.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
 const GEMINI_MODEL = process.env.MEMORY_MODEL || process.env.TITLE_MODEL || 'gemini-3.5-flash-lite'
-const GROQ_MODEL = process.env.MEMORY_GROQ_MODEL || 'llama-3.1-8b-instant'
+// Memory notes are a tiny job: a small Groq model goes first so they never
+// drink from the Gemini pool. (llama-3.1-8b-instant left Groq's free tier.)
+const GROQ_MODEL = process.env.MEMORY_GROQ_MODEL || 'openai/gpt-oss-20b'
 const FREE_MAX_NOTES = 5
 const FREE_MAX_NOTE_CHARS = 100
 const PLUS_MAX_NOTES = 30
@@ -49,7 +51,7 @@ async function viaGroq(prompt, signal) {
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model: GROQ_MODEL, temperature: 0, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({ model: GROQ_MODEL, temperature: 0, max_tokens: 600, reasoning_effort: 'low', messages: [{ role: 'user', content: prompt }] }),
     signal,
   })
   if (!r.ok) return ''
@@ -110,10 +112,10 @@ export default async function handler(req, res) {
     const notes = Array.isArray(row?.notes) ? row.notes.filter((n) => typeof n === 'string') : []
 
     const prompt = buildPrompt(notes, text)
-    // Give each provider its own timeout. Sharing one 8-second signal meant a
-    // slow Gemini attempt could abort the signal before Groq got a chance to run.
-    let raw = await viaGemini(prompt, AbortSignal.timeout(3500)).catch(() => '')
-    if (!raw) raw = await viaGroq(prompt, AbortSignal.timeout(3500)).catch(() => '')
+    // Give each provider its own timeout. Sharing one signal meant a slow
+    // first attempt could abort the signal before the fallback got to run.
+    let raw = await viaGroq(prompt, AbortSignal.timeout(3500)).catch(() => '')
+    if (!raw) raw = await viaGemini(prompt, AbortSignal.timeout(3500)).catch(() => '')
     const next = applyChanges(notes, parseChanges(raw, maxChars), maxEntries)
     if (JSON.stringify(next) === JSON.stringify(notes)) return res.status(200).json({ saved: 0 })
     const { error: saveError } = await db.from('user_memory').upsert({ user_id: user.id, notes: next, updated_at: new Date().toISOString() })
