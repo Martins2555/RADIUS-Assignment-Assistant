@@ -1,0 +1,244 @@
+// Diagram registry: the single source of truth for every drawing type.
+//
+// One entry per type carries everything the rest of the app needs to know:
+//   id       canonical "type" value in the model's JSON spec
+//   recipe   number of its recipe in the DIAGRAM_RULES catalogue
+//            (api/generate.js), or null for the graph block / free SVG
+//   aliases  other type names the model uses, mapped to the canonical id;
+//            an alias may also pin a "kind" (e.g. longitudinal_wave)
+//   trigger  question wording that should pull this recipe into the prompt
+//   priority recipe-selection order: specific topics before generic ones, so
+//            the cap in selectDiagramRecipes keeps the most relevant recipes
+//   infer    recognises a spec with no "type" key from its shape
+//   schema   one-line summary of the spec shape (docs/tests; the full recipe
+//            text the model sees lives in api/generate.js)
+//   fallback true when code can work the drawing out exactly from the
+//            question/answer words (see autoDraw in drawingExtract.js)
+//   render   name of the renderer in src/diagrams.js (or 'graph'/'svg')
+//
+// Adding a type = one entry here + a renderer + a numbered recipe. Recipe
+// slicing (diagramRulesFor), type inference (inferType), alias normalisation
+// (normalizeSpec) and the fallback order (autoDraw) all derive from this list,
+// so they can no longer drift apart (the old hand-written regex chain sent
+// the network recipe for beams/trusses and never sent the SFD/BMD recipe).
+
+const has = (o, ...keys) => keys.some((k) => o[k] !== undefined)
+
+export const DIAGRAM_REGISTRY = [
+  {
+    id: 'sfd', recipe: 13, priority: 10, render: 'sfd',
+    aliases: ['bmd', 'sfd_bmd', 'sfd_and_bmd', 'shear_moment', 'shear_and_moment', 'shear_force', 'shear_force_diagram', 'bending_moment', 'bending_moment_diagram', 'shear_force_and_bending_moment'],
+    trigger: /\b(shear\s*force|bending\s*moment|sfd|bmd)\b/i,
+    schema: '{length, unit, forceUnit, supports:[{kind,at,label}], loads:[{kind,at|from,to,value,dir}]}',
+  },
+  {
+    id: 'structure', recipe: 20, priority: 20, render: 'structure',
+    aliases: ['truss', 'truss_diagram', 'frame', 'structure_diagram'],
+    trigger: /\b(truss|frame|linkage)\b/i,
+    infer: (o) => !!(o.points && o.members),
+    schema: '{title, points:{A:[x,y]}, members:[[A,B]], supports:[[A,kind]], loads:[[joint,fx,fy,label]], solve}',
+  },
+  {
+    id: 'beam', recipe: 3, priority: 30, render: 'beam',
+    aliases: ['beam_diagram', 'loaded_beam', 'simply_supported_beam', 'cantilever', 'cantilever_beam'],
+    trigger: /\b(beam|cantilever|support\s*reactions?|udl)\b/i,
+    infer: (o) => has(o, 'supports', 'loads'),
+    schema: '{length, unit, supports:[{kind,at,label}], loads:[{kind,at|from,to,label,dir}]}',
+  },
+  {
+    id: 'miller_plane', recipe: 1, priority: 40, render: 'miller', fallback: true,
+    aliases: ['miller', 'miller_planes', 'miller_indices', 'crystal_plane', 'crystal', 'unit_cell', 'plane', 'lattice_plane'],
+    trigger: /\b(miller|crystal|lattice|unit\s*cell)\b/i,
+    infer: (o) => has(o, 'h') && has(o, 'k') && has(o, 'l'),
+    schema: '{h, k, l} Miller indices, whole numbers -6..6',
+  },
+  {
+    id: 'fbd', recipe: 2, priority: 50, render: 'fbd', alsoRecipes: [21],
+    aliases: ['free_body', 'free_body_diagram', 'force_diagram', 'forces'],
+    trigger: /\b(free[\s-]?body|fbd|force\s*diagram|forces?\s+on)\b/i,
+    infer: (o) => Array.isArray(o.forces),
+    schema: '{object, incline, forces:[{label, angle, mag}]}',
+  },
+  {
+    id: 'incline', recipe: 21, priority: 55, render: 'incline', fallback: true, alsoRecipes: [2],
+    aliases: ['inclined_plane'],
+    trigger: /\b(inclined?\s*plane|incline|slope|ramp|friction|sliding|slides?\s+down)\b/i,
+    infer: (o) => 'mu' in o && has(o, 'angle', 'theta', 'incline') && !('m1' in o),
+    schema: '{angle, mass, mu} — only numbers the student gave',
+  },
+  {
+    id: 'circuit', recipe: 4, priority: 60, render: 'circuit',
+    aliases: ['circuit_diagram', 'electric_circuit'],
+    trigger: /\b(circuit|resistors?|capacitors?|inductors?|voltage|current|ohm|battery)\b/i,
+    infer: (o) => has(o, 'parts', 'components', 'source'),
+    schema: '{layout, source:{kind,label}, parts:[{kind,label}|{parallel:[...]}]}',
+  },
+  {
+    id: 'lens', recipe: 5, priority: 70, render: 'lens',
+    aliases: ['lens_diagram', 'ray_diagram', 'thin_lens', 'convex_lens', 'concave_lens'],
+    trigger: /\b(lens|optics|focal|ray\s*diagram)\b/i,
+    infer: (o) => 'f' in o && 'u' in o,
+    schema: '{f, u, unit, h?}',
+  },
+  {
+    id: 'mirror', recipe: 8, priority: 75, render: 'mirror',
+    aliases: [{ name: 'concave_mirror', kind: 'concave' }, { name: 'convex_mirror', kind: 'convex' }, 'spherical_mirror', 'mirror_diagram', 'mirror_ray_diagram'],
+    trigger: /\b(mirror|ray\s*diagram)\b/i,
+    schema: '{kind: concave|convex, f, u, h, unit}',
+  },
+  {
+    id: 'wave', recipe: 6, priority: 80, render: 'wave',
+    aliases: ['waves', 'wave_diagram', { name: 'transverse_wave', kind: 'transverse' }, { name: 'longitudinal_wave', kind: 'longitudinal' }, { name: 'standing_wave', kind: 'standing' }, 'sine_wave', 'parts_of_a_wave', 'wave_parts'],
+    trigger: /\b(waves?|wavelength|amplitude|crest|trough|standing\s*wave)\b/i,
+    infer: (o) => has(o, 'wavelength', 'amplitude', 'loops') || (o.cycles !== undefined && o.kind !== undefined),
+    schema: '{kind: transverse|longitudinal|standing, amplitude, wavelength, unit, cycles, loops, show, title}',
+  },
+  {
+    id: 'projectile', recipe: 7, priority: 90, render: 'projectile',
+    aliases: ['projectile_motion', 'trajectory', 'projectile_path'],
+    trigger: /\b(projectile|trajectory|launch\s*angle)\b/i,
+    infer: (o) => 'v0' in o && 'angle' in o,
+    schema: '{v0, angle, h0, g, unit}',
+  },
+  {
+    id: 'stress_strain', recipe: 14, priority: 100, render: 'stressStrain',
+    aliases: ['stressstrain', 'stress_strain_curve'],
+    trigger: /\b(stress[\s-]?strain|yield\s*point|ultimate\s*tensile|elastic\s*limit)\b/i,
+    schema: '{kind: ductile|brittle|proof, title, unit, proportional, elastic, upper_yield, lower_yield, uts, fracture, proof}',
+  },
+  {
+    id: 'mohr', recipe: 15, priority: 110, render: 'mohr',
+    aliases: ['mohr_circle', 'mohrs_circle'],
+    trigger: /\b(mohr|principal\s*stress|maximum\s*shear)\b/i,
+    schema: '{sx, sy, txy, unit}',
+  },
+  {
+    id: 'pv', recipe: 16, priority: 120, render: 'pvCycle',
+    aliases: ['pv_cycle', 'pv_diagram', 'engine_cycle', 'thermodynamic_cycle'],
+    trigger: /\b(otto|diesel|carnot|brayton|p[\s-]?v\s*(cycle|diagram))\b/i,
+    schema: '{cycle: otto|diesel|brayton|carnot, r, rc, gamma, th, tl}',
+  },
+  {
+    id: 'sn', recipe: 17, priority: 130, render: 'snCurve',
+    aliases: ['s_n', 'fatigue', 'sn_curve', 's_n_curve'],
+    trigger: /\b(fatigue|s[\s-]?n\s*curve|endurance\s*limit)\b/i,
+    schema: '{material: steel|aluminium, su, se, sf, unit}',
+  },
+  {
+    id: 'pulley', recipe: 18, priority: 140, render: 'pulley',
+    aliases: ['pulleys', 'pulley_system', 'pulley_diagram', { name: 'atwood', kind: 'atwood' }, { name: 'atwood_machine', kind: 'atwood' }, { name: 'block_and_tackle', kind: 'tackle' }, { name: 'tackle', kind: 'tackle' }, 'pulley_and_mass', 'pulley_incline', 'pulley_table'],
+    trigger: /\b(pulley|atwood|block\s*and\s*tackle|tension\s*system)\b/i,
+    infer: (o) => 'm1' in o && 'm2' in o,
+    schema: '{kind: atwood|table|incline|tackle, m1, m2, angle, mu, n, load, effort, efficiency, g}',
+  },
+  {
+    id: 'flow', recipe: 10, priority: 150, render: 'flow',
+    aliases: ['flowchart', 'flow_chart', 'process_flow', 'algorithm', 'flow_diagram'],
+    trigger: /\b(flow\s*chart|algorithm\s*diagram)\b/i,
+    infer: (o) => Array.isArray(o.nodes),
+    schema: '{title, nodes:[{text,kind}], edges:[{from,to,label}]} (1-based)',
+  },
+  {
+    id: 'country_map', recipe: 12, priority: 160, render: 'countryMap',
+    aliases: ['map'],
+    trigger: /\b(country\s*map|map\s+of|map\s+showing|outline\s*map)\b/i,
+    schema: '{country, title, locations:[{name,lon,lat}], highlight:[country]}',
+  },
+  {
+    id: 'network', recipe: 11, priority: 170, render: 'networkDiagram',
+    aliases: ['concept_map', 'block_diagram', 'mind_map', 'network_diagram'],
+    trigger: /\b(computer\s*architecture|computer\s*network|network\s*topology|cpu|microprocessor|microcontroller|concept\s*map|mind\s*map|entity\s*relationship|database\s*schema)\b/i,
+    schema: '{title, nodes:[{id,label,kind,x,y}], edges:[{from,to,label}]}',
+  },
+  {
+    id: 'sketch', recipe: 9, priority: 900, render: 'sketch', lastResort: true,
+    aliases: ['drawing', 'illustration', 'scene', 'figure', 'free_drawing'],
+    trigger: null,
+    infer: (o) => Array.isArray(o.items),
+    schema: '{title, height, items:[{k: curve|line|poly|circle|ellipse|rect|arc|dim|text, ...}]} on a 380-wide canvas',
+  },
+  {
+    id: 'svg', recipe: 19, priority: 910, render: 'svg', lastResort: true, diagram: false,
+    aliases: [],
+    trigger: null,
+    schema: 'free <svg> block (language "svg"), TEXT/MUTED/ACCENT colours only',
+  },
+  {
+    id: 'graph', recipe: null, priority: 5, render: 'graph', diagram: false, fallback: true,
+    aliases: ['plot', 'chart', 'function', 'function_plot', 'line_graph'],
+    trigger: /\b(graph|plot|function|equation|curve|data\s*points?)\b/i,
+    infer: (o) => has(o, 'curves', 'series', 'functions'),
+    schema: '{title, xlabel, ylabel, curves:[{expr,label}], series:[{name,points}], ...} (see GRAPH_SPEC_HELP)',
+  },
+]
+
+// Canonical diagram types (the graph block and free SVG are not "diagram"
+// types). Order matches the historical DIAGRAM_TYPES list.
+const HISTORICAL_ORDER = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley', 'structure', 'incline']
+export const DIAGRAM_TYPES = [
+  ...HISTORICAL_ORDER.filter((id) => DIAGRAM_REGISTRY.some((e) => e.id === id)),
+  ...DIAGRAM_REGISTRY.filter((e) => e.diagram !== false && !HISTORICAL_ORDER.includes(e.id)).map((e) => e.id),
+]
+
+export const registryEntry = (id) => DIAGRAM_REGISTRY.find((e) => e.id === id) || null
+
+// alias name -> { id, kind? }
+const ALIASES = new Map()
+for (const entry of DIAGRAM_REGISTRY) {
+  ALIASES.set(entry.id, { id: entry.id })
+  for (const alias of entry.aliases || []) {
+    if (typeof alias === 'string') ALIASES.set(alias, { id: entry.id })
+    else ALIASES.set(alias.name, { id: entry.id, kind: alias.kind })
+  }
+}
+export const aliasFor = (name) => ALIASES.get(String(name || '').trim().toLowerCase().replace(/[\s-]+/g, '_')) || null
+export const KNOWN_TYPES = new Set(ALIASES.keys())
+
+// Types code can draw exactly from the question/answer words, in the order
+// autoDraw should try them (most specific first).
+export const FALLBACK_ORDER = ['incline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+
+// Recognise a spec with no usable "type" from its shape. The order preserves
+// the historical inferType precedence (graph curves first, Miller last).
+const INFER_ORDER = ['graph', 'structure', 'circuit', 'beam', 'fbd', 'incline', 'lens', 'projectile', 'pulley', 'flow', 'sketch', 'wave', 'miller_plane']
+export function inferDiagramType(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return ''
+  const t = String(o.type || '').toLowerCase()
+  if (t) return t
+  for (const id of INFER_ORDER) {
+    const entry = registryEntry(id)
+    if (entry?.infer && entry.infer(o)) return id
+  }
+  // Newer types infer after the historical shapes so existing specs keep
+  // resolving exactly as before.
+  for (const entry of DIAGRAM_REGISTRY) {
+    if (!INFER_ORDER.includes(entry.id) && entry.infer && entry.infer(o)) return entry.id
+  }
+  return ''
+}
+
+// Which recipes to send for a question: matched topic recipes in priority
+// order, capped, plus the sketch/SVG last-resort recipes ALWAYS (so an
+// unfamiliar drawing request still has a safe way to draw). When nothing
+// matched, the structure recipe joins the last-resort pair as a generic
+// coordinate layout, as before. Returns { recipeIds, graph } where graph
+// means "include the graph-block help text".
+export const MAX_TOPIC_RECIPES = 3
+export function selectDiagramRecipes(question) {
+  const q = String(question || '')
+  const matched = DIAGRAM_REGISTRY
+    .filter((e) => e.trigger && e.trigger.test(q))
+    .sort((a, b) => a.priority - b.priority)
+  const graph = matched.some((e) => e.id === 'graph')
+  const recipeIds = []
+  for (const entry of matched) {
+    for (const id of [entry.recipe, ...(entry.alsoRecipes || [])]) {
+      if (id != null && !recipeIds.includes(id) && recipeIds.length < MAX_TOPIC_RECIPES) recipeIds.push(id)
+    }
+  }
+  if (!recipeIds.length && !graph) recipeIds.push(20)
+  for (const entry of DIAGRAM_REGISTRY.filter((e) => e.lastResort)) {
+    if (entry.recipe != null && !recipeIds.includes(entry.recipe)) recipeIds.push(entry.recipe)
+  }
+  return { recipeIds, graph }
+}

@@ -4,10 +4,12 @@
 // { svg, width, height }. Colours come from the palette passed in, so diagrams
 // match the light and dark themes and export cleanly as images.
 import { findMapRegion, countryMatches } from './mapRegions.js'
+import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley', 'structure', 'incline']
+// Canonical type list lives in the diagram registry (src/diagramRegistry.js).
+export { DIAGRAM_TYPES }
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -2609,23 +2611,7 @@ function structure(spec, p) {
 }
 
 export function inferType(o) {
-  if (!o || typeof o !== 'object' || Array.isArray(o)) return ''
-  const t = String(o.type || '').toLowerCase()
-  if (t) return t
-  if (o.curves || o.series || o.functions) return 'graph'
-  if (o.points && o.members) return 'structure'
-  if (o.parts || o.components || o.source) return 'circuit'
-  if (o.supports || o.loads) return 'beam'
-  if (Array.isArray(o.forces)) return 'fbd'
-  if ('mu' in o && ('angle' in o || 'theta' in o || 'incline' in o) && !('m1' in o)) return 'incline'
-  if ('f' in o && 'u' in o) return 'lens'
-  if ('v0' in o && 'angle' in o) return 'projectile'
-  if ('m1' in o && 'm2' in o) return 'pulley'
-  if (Array.isArray(o.nodes)) return 'flow'
-  if (Array.isArray(o.items)) return 'sketch'
-  if ('wavelength' in o || 'amplitude' in o || 'loops' in o || (o.cycles !== undefined && o.kind !== undefined)) return 'wave'
-  if ('h' in o && 'k' in o && 'l' in o) return 'miller_plane'
-  return ''
+  return inferDiagramType(o)
 }
 
 export function renderDiagram(spec, p, context = {}) {
