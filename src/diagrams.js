@@ -1307,10 +1307,74 @@ function networkDiagram(spec, p) {
 
 // Draw country boundaries from the bundled, simplified Natural Earth dataset,
 // rather than asking the language model to invent geographic outlines.
-function mapCountryCentroid(country) {
-  const ring = country.rings.reduce((best, item) => item.length > best.length ? item : best, [])
-  const pts = ring.slice(0, -1)
-  return pts.length ? [pts.reduce((sum, q) => sum + q[0], 0) / pts.length, pts.reduce((sum, q) => sum + q[1], 0) / pts.length] : [NaN, NaN]
+export function mapCountryCentroid(country) {
+  // Longitudes are unwrapped relative to each ring's first point, so a
+  // country crossing the antimeridian (Fiji, Russia) gets a sane centroid
+  // instead of one averaged across the whole map (Fiji used to land in
+  // Africa and draw a line across it). The largest ring by bounding-box
+  // area wins, not merely the one with the most points.
+  let best = null
+  for (const ring of country.rings || []) {
+    if (!Array.isArray(ring) || ring.length < 3) continue
+    const ref = ring[0][0]
+    const pts = ring.slice(0, -1).map(([lon, lat]) => [lon + 360 * Math.round((ref - lon) / 360), lat])
+    if (!pts.length) continue
+    const lons = pts.map((q) => q[0])
+    const lats = pts.map((q) => q[1])
+    const area = (Math.max(...lons) - Math.min(...lons)) * (Math.max(...lats) - Math.min(...lats))
+    if (!best || area > best.area) best = { area, pts }
+  }
+  if (!best) return [NaN, NaN]
+  const lon = best.pts.reduce((sum, q) => sum + q[0], 0) / best.pts.length
+  const lat = best.pts.reduce((sum, q) => sum + q[1], 0) / best.pts.length
+  return [((lon + 540) % 360) - 180, lat]
+}
+
+// One SVG path for a country's rings (even-odd fill, so enclave holes
+// stay unfilled). Segments break at the antimeridian instead of streaking
+// across the map, rings outside the viewport are culled, and points
+// closer than ~0.75px on screen are decimated — so high-fidelity
+// boundaries cost nothing at world zoom and emerge as the student zooms.
+function ringPath(rings, project, view) {
+  let d = ''
+  for (const ring of rings || []) {
+    if (!Array.isArray(ring) || ring.length < 4) continue
+    let west = Infinity
+    let east = -Infinity
+    let south = Infinity
+    let north = -Infinity
+    for (const [lon, lat] of ring) {
+      if (lon < west) west = lon
+      if (lon > east) east = lon
+      if (lat < south) south = lat
+      if (lat > north) north = lat
+    }
+    if (east < view.west || west > view.east || north < view.south || south > view.north) continue
+    let started = false
+    let lastX = 0
+    let lastY = 0
+    let prevLon = null
+    for (let i = 0; i < ring.length; i++) {
+      const [lon, lat] = ring[i]
+      const [x, y] = project([lon, lat])
+      const jump = prevLon !== null && Math.abs(lon - prevLon) > 180
+      prevLon = lon
+      if (!started || jump) {
+        d += `M ${r1(x)} ${r1(y)}`
+        started = true
+        lastX = x
+        lastY = y
+        continue
+      }
+      const isLast = i === ring.length - 1
+      if (!isLast && Math.hypot(x - lastX, y - lastY) < 0.75) continue
+      d += `L ${r1(x)} ${r1(y)}`
+      lastX = x
+      lastY = y
+    }
+    if (started) d += 'Z'
+  }
+  return d
 }
 
 function mapBase(spec, outlines) {
@@ -1430,25 +1494,37 @@ function countryMap(spec, p, outlines, context = {}) {
   // single-country choropleth fills its states once admin-1 data arrives.
   const countryChoro = !!binning && (!!region || !statesMode)
 
+  // High-fidelity country boundaries (Natural Earth 1:10m outer rings,
+  // lazy per-country chunks) replace the coarse bundled outlines for the
+  // target / highlighted / zoomed-visible countries once they arrive.
+  const hiOutlines = context.hiOutlines
+  const hiRingsFor = (c) => {
+    if (!hiOutlines) return null
+    const keys = [mapNameKey(c.name), ...(c.aliases || []).map(mapNameKey), String(c.id), c.name]
+    for (const key of keys) {
+      const rings = hiOutlines instanceof Map ? hiOutlines.get(key) : hiOutlines[key]
+      if (Array.isArray(rings) && rings.length) return rings
+    }
+    return null
+  }
+
   let shapes = ''
   let missingCount = 0
   for (const c of countries) {
     const entry = countryChoro ? valueFor(c.name) || (c.aliases || []).map(valueFor).find(Boolean) : null
     if (countryChoro && !entry) missingCount++
-    for (const ring of c.rings) {
-      if (ring.length < 4) continue
-      const selected = !region || highlighted.has(c)
-      const points = ring.map(project).map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ')
-      if (countryChoro) {
-        const f = entry ? choroFill(p, choroplethBinIndex(entry.value, binning.bins), binning.bins.length) : choroFill(p, -1, 0)
-        shapes += `<polygon points="${points}" fill="${f.fill}" fill-opacity="${f.opacity}" stroke="${p.sub}" stroke-opacity="0.7" stroke-width="0.6" stroke-linejoin="round"/>`
-      } else if (statesMode && details.length && selected) {
-        // State fills carry the meaning; the country outline is just a border
-        // so highlighted/choropleth states are not washed out underneath.
-        shapes += `<polygon points="${points}" fill="${p.sub}" fill-opacity="0.05" stroke="${p.accent}" stroke-opacity="0.95" stroke-width="1.35" stroke-linejoin="round"/>`
-      } else {
-        shapes += `<polygon points="${points}" fill="${selected ? p.accent : p.sub}" fill-opacity="${selected ? '0.24' : '0.08'}" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.95' : '0.55'}" stroke-width="${selected ? '1.35' : '0.55'}" stroke-linejoin="round"/>`
-      }
+    const selected = !region || highlighted.has(c)
+    const d = ringPath(hiRingsFor(c) || c.rings, project, view)
+    if (!d) continue
+    if (countryChoro) {
+      const f = entry ? choroFill(p, choroplethBinIndex(entry.value, binning.bins), binning.bins.length) : choroFill(p, -1, 0)
+      shapes += `<path d="${d}" fill-rule="evenodd" fill="${f.fill}" fill-opacity="${f.opacity}" stroke="${p.sub}" stroke-opacity="0.7" stroke-width="0.6" stroke-linejoin="round"/>`
+    } else if (statesMode && details.length && selected) {
+      // State fills carry the meaning; the country outline is just a border
+      // so highlighted/choropleth states are not washed out underneath.
+      shapes += `<path d="${d}" fill-rule="evenodd" fill="${p.sub}" fill-opacity="0.05" stroke="${p.accent}" stroke-opacity="0.95" stroke-width="1.35" stroke-linejoin="round"/>`
+    } else {
+      shapes += `<path d="${d}" fill-rule="evenodd" fill="${selected ? p.accent : p.sub}" fill-opacity="${selected ? '0.24' : '0.08'}" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.95' : '0.55'}" stroke-width="${selected ? '1.35' : '0.55'}" stroke-linejoin="round"/>`
     }
   }
 
@@ -1472,7 +1548,8 @@ function countryMap(spec, p, outlines, context = {}) {
     for (const polygon of stats.polygons) {
       const ring = polygon?.[0]
       if (!Array.isArray(ring) || ring.length < 3) continue
-      const points = ring.map(project).map(([x, y]) => `${r1(x)},${r1(y)}`).join(' ')
+      const d = ringPath([ring], project, view)
+      if (!d) continue
       if (statesMode && selectedCountry) {
         let fill
         let opacity
@@ -1481,9 +1558,9 @@ function countryMap(spec, p, outlines, context = {}) {
           fill = f.fill; opacity = f.opacity
         } else if (isHl) { fill = p.accent; opacity = 0.82 }
         else { fill = p.sub; opacity = 0.07 }
-        shapes += `<polygon points="${points}" fill="${fill}" fill-opacity="${opacity}" stroke="${isHl ? p.accent : p.sub}" stroke-opacity="${isHl ? '1' : '0.65'}" stroke-width="${isHl ? '1.4' : '0.6'}" stroke-linejoin="round"/>`
+        shapes += `<path d="${d}" fill="${fill}" fill-opacity="${opacity}" stroke="${isHl ? p.accent : p.sub}" stroke-opacity="${isHl ? '1' : '0.65'}" stroke-width="${isHl ? '1.4' : '0.6'}" stroke-linejoin="round"/>`
       } else {
-        shapes += `<polygon points="${points}" fill="none" stroke="${selectedCountry ? p.accent : p.sub}" stroke-opacity="${selectedCountry ? '0.9' : '0.72'}" stroke-width="${selectedCountry ? '0.72' : '0.48'}" stroke-linejoin="round"/>`
+        shapes += `<path d="${d}" fill="none" stroke="${selectedCountry ? p.accent : p.sub}" stroke-opacity="${selectedCountry ? '0.9' : '0.72'}" stroke-width="${selectedCountry ? '0.72' : '0.48'}" stroke-linejoin="round"/>`
       }
     }
     if (selectedCountry && (statesMode || context.mapView?.scale >= 9)) {

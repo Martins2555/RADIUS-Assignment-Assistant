@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport } from './diagrams.js'
+import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport, mapCountryCentroid } from './diagrams.js'
 import { mapNameKey, countryMatches, findMapRegion } from './mapRegions.js'
 import { needsAdmin1 } from './diagramMaps.js'
 import { renderGraph } from './graphs.js'
@@ -306,12 +306,14 @@ const loadAdmin1Index = () => {
   return admin1IndexPromise
 }
 const admin1DataCache = new Map()
+const countryOutlineCache = new Map()
 
 function CountryMapView({ spec, c, print, countryOutlines }) {
   const pal = useMemo(() => paletteFrom(c), [c.text, c.subtext, c.accent, c.surfaceAlt, c.border])
   const [explore, setExplore] = useState(false)
   const [view, setView] = useState(null)
   const [mapRegions, setMapRegions] = useState([])
+  const [hiOutlines, setHiOutlines] = useState(() => new Map())
   const [detailStatus, setDetailStatus] = useState('')
   const boxRef = useRef(null)
   const viewRef = useRef(view)
@@ -319,14 +321,77 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
   const pointers = useRef(new Map())
   const pinchDistance = useRef(0)
   const requested = useRef(new Set())
+  const requestedHi = useRef(new Set())
 
   const out = useMemo(() => {
-    try { return { ok: renderDiagram(spec, pal, { countryOutlines, mapView: view, mapRegions }) } }
+    try { return { ok: renderDiagram(spec, pal, { countryOutlines, mapView: view, mapRegions, hiOutlines }) } }
     catch (e) { return { err: e.message || 'Map could not be drawn.' } }
-  }, [spec, pal, countryOutlines, view, mapRegions])
+  }, [spec, pal, countryOutlines, view, mapRegions, hiOutlines])
   const viewport = useMemo(() => {
     try { return getCountryMapViewport(spec, countryOutlines, view) } catch (e) { return null }
   }, [spec, countryOutlines, view])
+
+  // Countries whose detailed geometry is worth loading for this view:
+  // the target country and highlighted countries first, then countries
+  // whose centroid is inside the viewport (largest first).
+  const countriesForDetail = (cap, includeVisible) => {
+    if (!viewport || !Array.isArray(countryOutlines)) return []
+    const region = findMapRegion(spec.country || spec.name)
+    const selectedNames = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
+    const selected = new Set(selectedNames.map(mapNameKey))
+    const target = countryOutlines.find((country) => countryMatches(country, spec.country || spec.name))
+    const isSelected = (country) => country === target
+      || [country.name, ...(country.aliases || [])].some((n) => selected.has(mapNameKey(n)))
+    return countryOutlines.filter((country) => {
+      if (isSelected(country)) return true
+      if (!includeVisible || !region) return false
+      const [lon, lat] = mapCountryCentroid(country)
+      return lon >= viewport.west && lon <= viewport.east && lat >= viewport.south && lat <= viewport.north
+    }).sort((a, b) => Number(isSelected(b)) - Number(isSelected(a))).slice(0, cap)
+  }
+
+  // High-fidelity country boundaries (Natural Earth 1:10m outer rings in
+  // public/countries/<CC>.json, generated at build time): loaded lazily
+  // per country for the target/highlighted countries straight away, and
+  // for visible countries once the student zooms in, so boundaries stay
+  // accurate instead of straight-line simplified. The coarse bundled
+  // outlines draw instantly and are replaced as chunks arrive; a failed
+  // chunk simply leaves the coarse outline in place.
+  useEffect(() => {
+    if (!viewport || !Array.isArray(countryOutlines)) return
+    const scale = view?.scale || 1
+    const visible = countriesForDetail(14, explore && scale >= 1.8)
+    if (!visible.length) return
+    const load = async () => {
+      const byName = await loadAdmin1Index()
+      const jobs = visible.map((country) => {
+        const names = [country.name, ...(country.aliases || [])]
+        const match = Object.entries(byName).find(([, info]) => names.some((name) => mapNameKey(name) === mapNameKey(info.name)))
+        if (!match) return null
+        const [code] = match
+        if (requestedHi.current.has(code)) return null
+        requestedHi.current.add(code)
+        let request = countryOutlineCache.get(code)
+        if (!request) {
+          request = fetch(`${import.meta.env.BASE_URL}countries/${code}.json`).then((r) => {
+            if (!r.ok) throw new Error(`Country outline unavailable for ${code}`)
+            return r.json()
+          })
+          countryOutlineCache.set(code, request)
+        }
+        return request.then((data) => ({ country, rings: data?.rings })).catch(() => null)
+      }).filter(Boolean)
+      if (!jobs.length) return
+      const result = (await Promise.all(jobs)).filter((x) => Array.isArray(x?.rings) && x.rings.length)
+      if (!result.length) return
+      setHiOutlines((prev) => {
+        const next = new Map(prev)
+        result.forEach(({ country, rings }) => next.set(mapNameKey(country.name), rings))
+        return next
+      })
+    }
+    load().catch(() => {})
+  }, [explore, view?.scale, view?.cx, view?.cy, viewport, countryOutlines, spec])
 
   // Load Natural Earth admin-1 state/province geometry lazily: immediately
   // when the spec asks for states/a state choropleth, otherwise only after
@@ -335,23 +400,7 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
     const scale = view?.scale || 1
     const wantStates = needsAdmin1(spec)
     if ((!wantStates && (!explore || scale < 2.5)) || !viewport || !Array.isArray(countryOutlines)) return
-    const region = findMapRegion(spec.country || spec.name)
-    const selectedNames = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
-    const selected = new Set(selectedNames.map(mapNameKey))
-    const target = countryOutlines.find((country) => countryMatches(country, spec.country || spec.name))
-    const visible = countryOutlines.filter((country) => {
-      const ring = country.rings.reduce((best, r) => r.length > best.length ? r : best, [])
-      const pts = ring.slice(0, -1)
-      if (!pts.length) return false
-      const lon = pts.reduce((sum, p) => sum + p[0], 0) / pts.length
-      const lat = pts.reduce((sum, p) => sum + p[1], 0) / pts.length
-      if (region) return lon >= viewport.west && lon <= viewport.east && lat >= viewport.south && lat <= viewport.north
-      return country === target || [...selected].some((name) => countryMatches(country, name))
-    }).sort((a, b) => {
-      const selectedA = [a.name, ...(a.aliases || [])].some((n) => selected.has(mapNameKey(n)))
-      const selectedB = [b.name, ...(b.aliases || [])].some((n) => selected.has(mapNameKey(n)))
-      return Number(selectedB) - Number(selectedA)
-    }).slice(0, 8)
+    const visible = countriesForDetail(8, true)
     const load = async () => {
       const byName = await loadAdmin1Index()
       const jobs = visible.map((country) => {
@@ -454,7 +503,7 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
     setView({ scale: viewport.scale, cx: viewport.cx - dx, cy: viewport.cy + dy })
   }
   const onPointerUp = (e) => { pointers.current.delete(e.pointerId); pinchDistance.current = 0 }
-  const getOut = () => renderDiagram(spec, EXPORT_PAL, { countryOutlines, mapView: view, mapRegions })
+  const getOut = () => renderDiagram(spec, EXPORT_PAL, { countryOutlines, mapView: view, mapRegions, hiOutlines })
   if (out.err) return <Note c={c} text={out.err} />
   return (
     <Frame c={c}>
