@@ -7,6 +7,7 @@ import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
 import { plantCell, animalCell, leafSection, titration, distillation, electrolysis } from './diagramTemplates.js'
+import { prism, bohr, molecule, pendulum, lever, buoyancy, logicGate, computePrism, resolveElement, bohrShellsFor } from './diagramScience.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2706,6 +2707,20 @@ function renderDiagramInner(spec, p, context = {}) {
       return distillation(spec, p)
     case 'electrolysis':
       return electrolysis(spec, p)
+    case 'prism':
+      return prism(spec, p)
+    case 'bohr':
+      return bohr(spec, p)
+    case 'molecule':
+      return molecule(spec, p)
+    case 'pendulum':
+      return pendulum(spec, p)
+    case 'lever':
+      return lever(spec, p)
+    case 'buoyancy':
+      return buoyancy(spec, p)
+    case 'logic_gate':
+      return logicGate(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
@@ -2846,6 +2861,30 @@ export function captionFor(spec) {
       return 'Schematic simple distillation (not to scale): vapour condenses in the condenser (water in at the bottom, out at the top) and collects in the receiving flask.'
     case 'electrolysis':
       return 'Schematic electrolysis apparatus (not to scale): positive ions go to the cathode (-) and negative ions to the anode (+), where they are discharged.'
+    case 'prism': {
+      if (String(spec.kind || '').toLowerCase() === 'tir' || spec.tir === true) {
+        return 'Total internal reflection in a right-angle prism: the ray meets the hypotenuse at 45°, beyond the critical angle, so it reflects inside instead of refracting out.'
+      }
+      const c = computePrism(spec)
+      return c.tir
+        ? `The ray refracts into the prism (r = ${Math.round(c.r * 10) / 10}°) then meets the second face beyond the critical angle, so it undergoes total internal reflection.`
+        : `The ray bends towards the normal entering the prism and away from it leaving, deviating by ${Math.round(c.deviation * 10) / 10}° towards the base.`
+    }
+    case 'bohr': {
+      const el = resolveElement(spec)
+      const shells = Array.isArray(spec.shells) ? spec.shells : bohrShellsFor(Number(spec.electrons) || el?.[0])
+      return `Bohr model${el ? ` of ${el[2].toLowerCase()}` : ''}: electrons fill the shells in order${shells ? ` (${shells.join(', ')})` : ''}, and the outer shell decides the chemistry.`
+    }
+    case 'molecule':
+      return `Ball-and-stick model${spec.formula ? ` of ${spec.formula}` : ''}: each line is a covalent bond (a shared pair of electrons) joining the labelled atoms.`
+    case 'pendulum':
+      return `Simple pendulum${spec.length != null ? ` of length ${spec.length} ${spec.unit || 'm'}` : ''} displaced ${spec.angle ?? 30}° from equilibrium; its period depends only on the length.`
+    case 'lever':
+      return 'Lever about the fulcrum: it balances when the clockwise moment (effort × distance) equals the anticlockwise moment (load × distance).'
+    case 'buoyancy':
+      return 'The upthrust equals the weight of fluid displaced; a floating block settles where upthrust balances its weight.'
+    case 'logic_gate':
+      return `${String(spec.gate || spec.kind || 'Logic').toUpperCase()} gate with its truth table: the output column is worked out from the inputs in every row.`
     case 'sketch':
       return title ? `Labelled diagram of ${title.charAt(0).toLowerCase()}${title.slice(1)}.` : 'Labelled diagram of the figure described in the answer.'
     default:

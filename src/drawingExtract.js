@@ -342,7 +342,7 @@ export function canonicalizeDrawings(text, opts = {}) {
   const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [], question: opts.question || '', reply: text, replaced: false }
   let forcedCache
   ctx.forcedSpec = () => {
-    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question)) : null
+    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question) || scienceFrom(ctx.question)) : null
     return forcedCache
   }
   const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
@@ -659,6 +659,98 @@ export function templateFrom(question) {
   return null
 }
 
+// Parametric science templates named outright in the question, with values
+// taken only from the student's own words (never invented).
+const ELEMENT_WORDS = [
+  ['hydrogen', 'H'], ['helium', 'He'], ['lithium', 'Li'], ['beryllium', 'Be'], ['boron', 'B'],
+  ['carbon', 'C'], ['nitrogen', 'N'], ['oxygen', 'O'], ['fluorine', 'F'], ['neon', 'Ne'],
+  ['sodium', 'Na'], ['magnesium', 'Mg'], ['aluminium', 'Al'], ['aluminum', 'Al'], ['silicon', 'Si'],
+  ['phosphorus', 'P'], ['sulfur', 'S'], ['sulphur', 'S'], ['chlorine', 'Cl'], ['argon', 'Ar'],
+  ['potassium', 'K'], ['calcium', 'Ca'],
+]
+export function scienceFrom(question) {
+  const q = String(question || '')
+  const numAfter = (re) => { const m = re.exec(q); return m ? Number(m[1]) : null }
+
+  if (/\b(logic\s*gates?|truth\s*table|nand|xor|xnor|and\s+gate|or\s+gate|not\s+gate|nor\s+gate)\b/i.test(q)) {
+    const gate = (/\b(nand|nor|xnor|xor|and|or|not)\s+gate\b/i.exec(q) || /\b(nand|xnor|xor)\b/i.exec(q)
+      || /truth\s*table[^.?!]{0,30}\b(nand|nor|xnor|xor|and|or|not)\b/i.exec(q) || [])[1]
+    if (gate) return { type: 'logic_gate', gate: gate.toUpperCase(), inputs: gate.toLowerCase() === 'not' ? ['A'] : ['A', 'B'], output: 'Q' }
+  }
+
+  if (/\b(prism|total\s+internal\s+reflection|critical\s+angle)\b/i.test(q)) {
+    const spec = { type: 'prism' }
+    if (/total\s+internal\s+reflection|\btir\b|right[-\s]?angle[d]?\s+prism/i.test(q)) spec.kind = 'tir'
+    const incidence = numAfter(/(?:angle\s+of\s+incidence|incidence|incident\s+angle)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:°|degrees?)?/i)
+    if (incidence != null) spec.incidence = incidence
+    const apex = numAfter(/(?:apex|prism)\s+angle[^0-9]{0,20}(\d+(?:\.\d+)?)/i)
+    if (apex != null) spec.angle = apex
+    const n = numAfter(/refractive\s+index[^0-9]{0,20}(\d+(?:\.\d+)?)/i)
+    if (n != null) spec.n = n
+    return spec
+  }
+
+  if (/\bbohr\b|\belectron\s+shells?\b|\bshell\s+diagram\b|\batom\b[^.?!]{0,40}\b(shells?|electrons?)\b/i.test(q)) {
+    const z = numAfter(/atomic\s+number[^0-9]{0,16}(\d+)/i)
+    if (z != null && z >= 1 && z <= 20) return { type: 'bohr', atomicNumber: z }
+    const lower = q.toLowerCase()
+    const hit = ELEMENT_WORDS.find(([name]) => new RegExp(`\\b${name}\\b`).test(lower))
+    if (hit) return { type: 'bohr', element: hit[0] }
+    const electrons = numAfter(/(\d+)\s+electrons?\b/i)
+    if (electrons != null && electrons >= 1 && electrons <= 20) return { type: 'bohr', electrons }
+    return null
+  }
+
+  if (/\b(molecules?|molecular\s+structure|structural\s+formula|displayed\s+formula)\b/i.test(q)
+    && !/dot[-\s]and[-\s]cross/i.test(q)) {
+    const names = { water: 'H2O', methane: 'CH4', ammonia: 'NH3', ethanol: 'C2H5OH', methanol: 'CH3OH', 'carbon dioxide': 'CO2', ethene: 'C2H4', ethane: 'C2H6' }
+    const lower = q.toLowerCase()
+    for (const [name, formula] of Object.entries(names)) {
+      if (new RegExp(`\\b${name}\\b`).test(lower)) return { type: 'molecule', formula }
+    }
+    const plain = q.replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (ch) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(ch))
+    const formula = /\b(H2O|CO2|CH4|NH3|C2H5OH|CH3OH|HCl|O2|N2|H2|SO2|C2H4|C2H6)\b/.exec(plain)
+    if (formula) return { type: 'molecule', formula: formula[1] }
+    return null
+  }
+
+  if (/\bpendulum\b/i.test(q)) {
+    const spec = { type: 'pendulum' }
+    const length = numAfter(/(?:length[^0-9]{0,20}|\bL\s*=\s*)(\d+(?:\.\d+)?)\s*(cm|m)\b/i)
+    if (length != null) { spec.length = /cm\b/i.test(q.slice(q.search(/length|\bL\s*=/i))) && length > 5 ? length / 100 : length; spec.unit = 'm' }
+    const angle = numAfter(/(\d+(?:\.\d+)?)\s*(?:°|degrees?)\b/i)
+    if (angle != null) spec.angle = angle
+    const mass = numAfter(/(\d+(?:\.\d+)?)\s*kg\b/i)
+    if (mass != null) spec.mass = mass
+    return spec
+  }
+
+  if (/\b(lever|seesaw|see-saw|principle\s+of\s+moments|moments?\s+about)\b/i.test(q)) {
+    const spec = { type: 'lever' }
+    const load = numAfter(/load[^0-9]{0,24}(\d+(?:\.\d+)?)\s*N\b/i)
+    const effort = numAfter(/effort[^0-9]{0,24}(\d+(?:\.\d+)?)\s*N\b/i)
+    const dLoad = numAfter(/load[^.?!]{0,60}?(\d+(?:\.\d+)?)\s*m\s+from\s+(?:the\s+)?fulcrum/i)
+    const dEffort = numAfter(/effort[^.?!]{0,60}?(\d+(?:\.\d+)?)\s*m\s+from\s+(?:the\s+)?fulcrum/i)
+    if (load != null) spec.load = load
+    if (effort != null) spec.effort = effort
+    if (dLoad != null) spec.loadDistance = dLoad
+    if (dEffort != null) spec.effortDistance = dEffort
+    return spec
+  }
+
+  if (/\b(buoyan\w*|upthrust|archimedes)\b|\b(floating|floats)\b[^.?!]{0,40}\b(water|liquid|density|submerged)\b/i.test(q)) {
+    const spec = { type: 'buoyancy' }
+    const pct = numAfter(/(\d+(?:\.\d+)?)\s*%\s*(?:submerged|under\s*(?:the\s*)?water|below\s*(?:the\s*)?surface)/i)
+    if (pct != null) spec.submergedFraction = pct / 100
+    const rhoObj = numAfter(/(?:density\s+of\s+(?:the\s+)?(?:block|object|wood|ice|cube)|(?:block|object)\s+density)[^0-9]{0,24}(\d+(?:\.\d+)?)/i)
+    const rhoFluid = numAfter(/(?:density\s+of\s+(?:the\s+)?(?:water|liquid|fluid|oil)|(?:water|liquid|fluid)\s+density)[^0-9]{0,24}(\d+(?:\.\d+)?)/i)
+    if (rhoObj != null) spec.objectDensity = rhoObj
+    if (rhoFluid != null) spec.fluidDensity = rhoFluid
+    return spec
+  }
+  return null
+}
+
 // Returns a drawing spec that is certain to match the question, or null.
 // needIntent: only answer when the student asked for (or the reply promised) a drawing.
 export function autoDraw(question, reply, tool, needIntent = true) {
@@ -677,6 +769,13 @@ export function autoDraw(question, reply, tool, needIntent = true) {
       titration: () => { const s = templateFrom(q); return s?.type === 'titration' ? s : null },
       distillation: () => { const s = templateFrom(q); return s?.type === 'distillation' ? s : null },
       electrolysis: () => { const s = templateFrom(q); return s?.type === 'electrolysis' ? s : null },
+      prism: () => { const s = scienceFrom(q); return s?.type === 'prism' ? s : null },
+      bohr: () => { const s = scienceFrom(q); return s?.type === 'bohr' ? s : null },
+      molecule: () => { const s = scienceFrom(q); return s?.type === 'molecule' ? s : null },
+      pendulum: () => { const s = scienceFrom(q); return s?.type === 'pendulum' ? s : null },
+      lever: () => { const s = scienceFrom(q); return s?.type === 'lever' ? s : null },
+      buoyancy: () => { const s = scienceFrom(q); return s?.type === 'buoyancy' ? s : null },
+      logic_gate: () => { const s = scienceFrom(q); return s?.type === 'logic_gate' ? s : null },
       punnett: () => punnettFrom(q),
       timeline: () => timelineFrom(q, reply),
       miller_plane: () => {
@@ -716,7 +815,7 @@ export function finalizeDrawings(text, { question = '', tool = '', diagramExpect
   // An incline can be worked out exactly from the question, so add it rather
   // than leaving the student with no diagram (other topics stay model-only).
   if (!drawn && diagramExpected) {
-    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question)
+    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question) || scienceFrom(question)
     if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1; events.push({ type: inferType(sure) || 'unknown', source: 'fallback' }) }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
