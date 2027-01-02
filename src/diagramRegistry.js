@@ -151,6 +151,48 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, nodes:[{id,label,kind,x,y}], edges:[{from,to,label}]}',
   },
   {
+    id: 'punnett', recipe: 27, priority: 180, render: 'punnett', fallback: true,
+    aliases: ['punnett_square', 'genetic_cross', 'monohybrid_cross', 'dihybrid_cross'],
+    trigger: /\b(punnett|genetic\s*cross|monohybrid|dihybrid|inheritance\s*cross)\b/i,
+    infer: (o) => has(o, 'parents', 'parent1', 'parent2'),
+    schema: '{title, parents:["Aa","aa"], trait} — genotypes and ratios worked out in code',
+  },
+  {
+    id: 'venn', recipe: 26, priority: 190, render: 'venn',
+    aliases: ['venn_diagram'],
+    trigger: /\bvenn\b/i,
+    infer: (o) => Array.isArray(o.sets),
+    schema: '{title, sets:[{label, only:[...]}], overlap:[...], pairwise:{ab,ac,bc}, center:[...]} (2-3 sets)',
+  },
+  {
+    id: 'timeline', recipe: 22, priority: 200, render: 'timeline', fallback: true,
+    aliases: ['time_line', 'chronology'],
+    trigger: /\b(timeline|chronolog\w*)\b/i,
+    infer: (o) => Array.isArray(o.events),
+    schema: '{title, events:[{date, label}]} (2-10 events, labels only)',
+  },
+  {
+    id: 'cycle', recipe: 23, priority: 210, render: 'cycleDiagram',
+    aliases: ['cycle_diagram', 'process_cycle', 'life_cycle', 'water_cycle'],
+    trigger: /\b(water|rock|life|carbon|nitrogen|cell|krebs|menstrual|business|economic|nutrient)\s*cycle\b|\bcycle\s*diagram\b/i,
+    infer: (o) => Array.isArray(o.steps) || Array.isArray(o.stages),
+    schema: '{title, center, steps:[label]} (3-8 steps in order)',
+  },
+  {
+    id: 'hierarchy', recipe: 24, priority: 220, render: 'hierarchy',
+    aliases: ['tree', 'tree_diagram', 'family_tree', 'org_chart', 'organisation_chart', 'organization_chart', 'classification_tree'],
+    trigger: /\b(hierarchy|family\s*tree|classification\s*tree|org(anisation|anization)?\s*chart|taxonomic\s*(tree|hierarchy)|tree\s*diagram)\b/i,
+    infer: (o) => !!(o.root || o.tree),
+    schema: '{title, root:{label, children:[{label, children:[...]}]}}',
+  },
+  {
+    id: 'geometry', recipe: 25, priority: 230, render: 'geometry',
+    aliases: ['geometric', 'bearing', 'bearings', 'geometry_diagram'],
+    trigger: /\b(bearings?|geometry|geometric\s*(diagram|figure|construction)|circle\s*theorems?|angles?\s+in\s+a\s+triangle|triangle\s+angles?)\b/i,
+    infer: (o) => has(o, 'segments', 'angles', 'bearings', 'circles'),
+    schema: '{title, points:{A:[x,y]}, segments:[[A,B,label]], angles:[{at,from,to,label}], circles:[{center,r,label}], bearings:[{from,to,label}]}',
+  },
+  {
     id: 'sketch', recipe: 9, priority: 900, render: 'sketch', lastResort: true,
     aliases: ['drawing', 'illustration', 'scene', 'figure', 'free_drawing'],
     trigger: null,
@@ -196,7 +238,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).

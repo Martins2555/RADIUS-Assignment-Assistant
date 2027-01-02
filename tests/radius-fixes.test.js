@@ -34,6 +34,12 @@ const examples = {
   structure: { points: { A: [0, 0], B: [2, 3], C: [4, 0] }, members: [['A', 'B'], ['B', 'C'], ['A', 'C']], supports: [['A', 'pin'], ['C', 'roller']], loads: [['B', 0, -10]], solve: true },
   pulley: { kind: 'atwood', m1: 2, m2: 3 },
   incline: { angle: 30, mass: 2, mu: 0.2 },
+  timeline: { title: 'History', events: [{ date: '1960', label: 'Independence' }, { date: '1963', label: 'Republic' }, { date: '1999', label: 'Democracy' }] },
+  cycle: { title: 'Water cycle', steps: ['Evaporation', 'Condensation', 'Precipitation', 'Collection'] },
+  hierarchy: { root: { label: 'Kingdom', children: [{ label: 'Phylum', children: [{ label: 'Class' }] }, { label: 'Other' }] } },
+  geometry: { points: { A: [0, 0], B: [6, 0], C: [2, 4] }, segments: [['A', 'B', '6 cm'], ['B', 'C'], ['C', 'A']], angles: [{ at: 'A', from: 'B', to: 'C' }] },
+  venn: { sets: [{ label: 'Football', only: ['Ada'] }, { label: 'Tennis', only: ['Chidi'] }], overlap: ['Dara'] },
+  punnett: { parents: ['Aa', 'aa'] },
 }
 
 test('renders every registered diagram type, including pulley and 50m small-country maps', () => {

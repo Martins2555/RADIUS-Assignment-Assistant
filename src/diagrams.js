@@ -5,6 +5,7 @@
 // match the light and dark themes and export cleanly as images.
 import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
+import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett } from './diagramPrimitives.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2658,7 +2659,6 @@ export function renderDiagram(spec, p, context = {}) {
       return mohr(spec, p)
     case 'pv':
     case 'pv_cycle':
-    case 'cycle':
       return pvCycle(spec, p)
     case 'sn':
     case 's_n':
@@ -2671,6 +2671,20 @@ export function renderDiagram(spec, p, context = {}) {
     case 'incline':
     case 'inclined_plane':
       return incline(spec, p)
+    case 'timeline':
+      return timeline(spec, p)
+    case 'cycle':
+      // "cycle" historically meant the P-V engine cycle; a spec with steps
+      // is the process-cycle primitive, anything else keeps the old meaning.
+      return Array.isArray(spec.steps) || Array.isArray(spec.stages) ? cycleDiagram(spec, p) : pvCycle(spec, p)
+    case 'hierarchy':
+      return hierarchy(spec, p)
+    case 'geometry':
+      return geometry(spec, p)
+    case 'venn':
+      return venn(spec, p)
+    case 'punnett':
+      return punnett(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
