@@ -184,6 +184,11 @@ function statesNamedIn(q) {
 export function mapFromQuestion(question) {
   const q = String(question || '')
   if (!q.trim()) return null
+  // Known historical preset first: the same question must draw the same
+  // schematic map on every account, instead of whatever route/region
+  // coordinates a model happens to invent that day.
+  const historical = historicalPresetFromQuestion(q)
+  if (historical) return historical
   const mentionsNigeria = /\bnigeria\b|\bnigerian\b/i.test(q)
   const named = statesNamedIn(q)
   // "Niger" the state vs the country: only count it with "State" or a
@@ -246,7 +251,59 @@ function overlayPoint(item) {
 const overlayPoints = (raw, cap) => (Array.isArray(raw) ? raw.slice(0, cap).map(overlayPoint).filter(Boolean) : [])
 const overlayLabel = (item) => String(item?.label || item?.name || '').trim().slice(0, 44)
 
-export function historicalOverlay(spec) {
+// Deterministic preset for the classic school question: trans-Saharan
+// trade routes + the extent of the Mali Empire. Route waypoints are the
+// real lon/lat of the named trading towns (Sijilmasa, Taghaza, Walata,
+// Timbuktu, Djenné, Gao, Ghadames...); the empire polygon is a schematic
+// approximation of its c.1350 extent (Atlantic coast to the Gao bend,
+// Sahara edge to the Guinea highlands) and is labelled approximate, never
+// a surveyed border. One canonical drawing replaces per-model invention,
+// so the same question looks the same on every account.
+export function maliEmpirePreset({ routes = true, empire = true } = {}) {
+  return {
+    type: 'country_map',
+    country: 'West Africa',
+    title: empire && routes
+      ? 'Trans-Saharan trade routes and the Mali Empire'
+      : empire ? 'Extent of the Mali Empire (approx.)' : 'Trans-Saharan trade routes',
+    labels: true,
+    locations: [
+      { name: 'Sijilmasa', lon: -4.3, lat: 31.3 },
+      { name: 'Taghaza', lon: -5.0, lat: 23.6 },
+      { name: 'Walata', lon: -7.0, lat: 17.3 },
+      { name: 'Timbuktu', lon: -3.0, lat: 16.8 },
+      { name: 'Djenné', lon: -4.6, lat: 13.9 },
+      { name: 'Gao', lon: 0.0, lat: 16.3 },
+      { name: 'Ghadames', lon: 9.5, lat: 30.1 },
+    ],
+    overlay: {
+      regions: empire ? [{
+        label: 'Mali Empire (approx.)',
+        labelAt: [-8.5, 20.8],
+        polygon: [[-17, 15], [-16.5, 19], [-13, 22.5], [-7, 24], [-1, 22.5], [3.5, 19.5], [5, 16], [2, 13], [-3, 11], [-8, 10], [-13, 11], [-16, 13]],
+      }] : [],
+      routes: routes ? [
+        { label: 'Sijilmasa–Taghaza–Timbuktu', points: [[-4.3, 31.3], [-5.0, 23.6], [-3.0, 16.8]], arrow: false },
+        { label: 'Marrakech–Walata–Djenné', points: [[-8.0, 31.6], [-9.7, 28.0], [-10.4, 21.5], [-7.0, 17.3], [-4.6, 13.9]], arrow: false },
+        { label: 'Tripoli–Ghadames–Gao', points: [[13.2, 32.9], [9.5, 30.1], [10.2, 25.0], [8.0, 17.0], [0.0, 16.3]], arrow: false },
+        { label: '', points: [[-3.0, 16.8], [-1.5, 16.9], [0.0, 16.3]], arrow: false },
+      ] : [],
+      arrows: [],
+    },
+    caption: 'Schematic historical map: trans-Saharan trade routes through Sijilmasa, Taghaza, Walata, Timbuktu, Djenné and Gao, with the approximate extent of the Mali Empire hatched over modern Natural Earth (public domain) boundaries — the pattern, not exact historical borders.',
+  }
+}
+
+export function historicalPresetFromQuestion(question) {
+  const q = String(question || '')
+  const routes = /\btrans[-\s]?saharan\b/i.test(q)
+  const empire = /\b(mali empire|empire of mali)\b/i.test(q)
+  if (!routes && !empire) return null
+  if (!/\b(map|draw\w*|show\w*|sketch\w*|extent|routes?)\b/i.test(q)) return null
+  return maliEmpirePreset({ routes, empire })
+}
+
+function parseHistoricalOverlay(spec) {
   const host = spec?.overlay && typeof spec.overlay === 'object' ? spec.overlay
     : spec?.historical && typeof spec.historical === 'object' ? spec.historical : {}
   const pick = (...keys) => {
@@ -270,6 +327,7 @@ export function historicalOverlay(spec) {
     .map((item) => ({
       label: overlayLabel(item),
       polygon: overlayPoints(item?.polygon ?? item?.points ?? item?.outline, 40),
+      labelAt: overlayPoint(item?.labelAt),
     }))
     .filter((region) => region.polygon.length >= 3)
   const arrows = pick('arrows', 'movements')
@@ -281,6 +339,22 @@ export function historicalOverlay(spec) {
     }))
     .filter((arrow) => arrow.from && arrow.to)
   return { routes, regions, arrows }
+}
+
+export function historicalOverlay(spec) {
+  const overlay = parseHistoricalOverlay(spec)
+  // Canonicalisation: a spec that is clearly the trans-Saharan / Mali
+  // Empire map but whose overlay is missing or degenerate (one vague
+  // route, no empire region — the inconsistent drawings students saw)
+  // gets the deterministic preset overlay instead of invented geometry.
+  // A complete model overlay (several routes and a region) is kept.
+  const text = [spec?.title, spec?.country, spec?.name,
+    ...overlay.routes.map((r) => r.label), ...overlay.regions.map((r) => r.label)].join(' ')
+  const empire = /\bmali empire\b/i.test(text)
+  if (empire && (overlay.routes.length < 2 || !overlay.regions.length)) {
+    return parseHistoricalOverlay(maliEmpirePreset({ routes: true, empire: true }))
+  }
+  return overlay
 }
 
 export const hasHistoricalOverlay = (spec) => {

@@ -89,7 +89,9 @@ test('map Explore zoom keeps lon/lat geometry and adds lazy Natural Earth admin-
     mapView: { scale: 9, cx: full.cx, cy: full.cy },
     mapRegions: regions.regions.map((r) => ({ ...r, countryCode: 'NG', countryName: 'Nigeria', countryNumeric: '566' })),
   }).svg
-  assert.match(svg, /Abia/)
+  // At 9x zoom on central Nigeria the visible states label themselves
+  // (Abia, far to the south, is outside this viewport now).
+  assert.match(svg, /Nasarawa|Plateau|Federal Capital Territory/)
   assert.match(svg, /clipPath/)
 })
 

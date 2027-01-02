@@ -171,6 +171,10 @@ function transformSpec(spec, ctx) {
   // over the model's, so a swapped acid/alkali or a Bohr spec with only
   // "electrons: 20" for calcium still draws correctly.
   if (forced && type === forced.type) {
+    // A known historical preset (trans-Saharan routes / Mali Empire) is
+    // canonical: the model's invented route/region coordinates are the
+    // inconsistent part, so the preset replaces the whole map spec.
+    if (type === 'country_map' && forced.overlay) { ctx.replaced = true; return forced }
     const keys = {
       titration: ['buretteLabel', 'flaskLabel', 'indicator'],
       distillation: ['mixtureLabel', 'distillateLabel'],

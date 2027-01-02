@@ -22,7 +22,7 @@
 // Very large coastlines (Canada, Russia) simplify a step further so no
 // single chunk grows past ~90 KB.
 import { createRequire } from 'node:module'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { feature } from 'topojson-client'
@@ -224,3 +224,33 @@ for (const file of files) {
 await writeFile(join(outputDir, 'index.json'), JSON.stringify(countries))
 await writeFile(join(countryOutputDir, 'index.json'), JSON.stringify(countries))
 console.log(`Prepared Natural Earth admin-1 + country outline data for ${Object.keys(countries).length} countries.`)
+
+// Populated places (capitals and towns) from the slimmed Natural Earth
+// 1:10m extract in scripts/data/populated-places.json (public domain; see
+// the "source" note inside that file). Split into lazy per-country chunks
+// public/places/<ISO>.json — [name, lon, lat, minZoom, capitalTier, pop],
+// capitalTier 2 = national capital, 1 = state/province capital — plus one
+// small public/places/capitals.json with every national capital, so a
+// world/continent map can label capitals across all continents without
+// fetching a chunk per country. Towns load per country only when the
+// student zooms into that country.
+const placesOutputDir = join(root, 'public/places')
+await mkdir(placesOutputDir, { recursive: true })
+const placesSource = JSON.parse(await readFile(join(root, 'scripts/data/populated-places.json'), 'utf8'))
+const placesByCountry = new Map()
+const capitals = []
+for (const [iso, name, lon, lat, minZoom, tier, pop, country] of placesSource.places) {
+  if (!/^[A-Z]{2}$/.test(iso)) continue
+  if (!placesByCountry.has(iso)) placesByCountry.set(iso, [])
+  placesByCountry.get(iso).push([name, lon, lat, minZoom, tier, pop])
+  if (tier === 2) capitals.push([name, lon, lat, minZoom, tier, pop, country])
+}
+const placesIndex = {}
+for (const [iso, places] of placesByCountry) {
+  placesIndex[iso] = places.length
+  await writeFile(join(placesOutputDir, `${iso}.json`), JSON.stringify({ places }))
+}
+capitals.sort((a, b) => a[3] - b[3] || b[5] - a[5])
+await writeFile(join(placesOutputDir, 'capitals.json'), JSON.stringify({ places: capitals }))
+await writeFile(join(placesOutputDir, 'index.json'), JSON.stringify(placesIndex))
+console.log(`Prepared Natural Earth populated places for ${placesByCountry.size} countries (${capitals.length} national capitals).`)
