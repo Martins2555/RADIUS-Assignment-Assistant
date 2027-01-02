@@ -230,7 +230,7 @@ export const DIAGRAM_REGISTRY = [
     // leaf cross-section is its own template (recipe 34) and is excluded.
     trigger: /^(?![\s\S]*\bleaf\b)[\s\S]*\b(cross[-\s]?section\w*|elevation\s+profile|relief\s+profile|long\s+profile|soil\s+profile|profiling|transect\w*)\b/i,
     infer: (o) => (Array.isArray(o.points) && o.points[0] && typeof o.points[0] === 'object' && !Array.isArray(o.points[0]) && ('elevation' in o.points[0] || 'distance' in o.points[0])) || (Array.isArray(o.layers) && o.layers.length > 0 && !o.parts),
-    schema: '{title, distanceUnit, elevationUnit, points:[{d,e,label}], layers:[{label,thickness}], features:[{at,label,kind}]} — points plotted exactly, layers schematic',
+    schema: '{title, distanceUnit, elevationUnit, points:[{d,e,label}], layers:[{label,thickness}], features:[{at,label,kind}]} — points plotted exactly, layers schematic; named river-valley features (floodplain/levees/terraces) with no numeric data use template river_valley, never invented elevations',
   },
   {
     id: 'plant_cell', recipe: 32, priority: 162, render: 'plantCell', fallback: true, forcePreset: true,

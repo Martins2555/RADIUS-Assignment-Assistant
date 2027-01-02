@@ -116,3 +116,52 @@ test('historical map routing gets recipe 12 with sketch withheld', () => {
     expect(recipeIds, q).not.toContain(19)
   }
 })
+
+test('river valley named features: deterministic schematic, no invented elevations', () => {
+  const q = 'Draw a cross-section of a river valley showing the floodplain, levees and terraces, and label each feature.'
+  const spec = profileFromQuestion(q)
+  expect(spec).toMatchObject({ type: 'cross_section', template: 'river_valley' })
+  expect(spec.points).toBeUndefined()
+  const out = renderDiagram(spec, palette)
+  for (const label of ['Floodplain', 'Levee', 'Terrace', 'River channel']) {
+    expect(out.svg, label).toContain(label)
+  }
+  expect(out.svg).toContain('not to scale')
+  // No numeric axis ticks are invented for a schematic valley.
+  expect(out.svg).not.toMatch(/>(\d+(?:\.\d+)?)</)
+  expect(out.caption).toMatch(/schematic cross-section of a river valley/i)
+  expect(out.caption).toMatch(/no heights are invented/i)
+
+  // The two live-test failures are replaced whole: a valley missing the
+  // floodplain label, and a straight slope with invented elevations.
+  for (const model of [
+    '{"type":"cross_section","title":"River valley","points":[{"d":0,"e":100},{"d":5,"e":20},{"d":10,"e":90}],"features":[{"at":5,"label":"River","kind":"river"}]}',
+    '{"type":"cross_section","title":"River valley cross-section","distanceUnit":"km","elevationUnit":"m","points":[{"d":0,"e":300},{"d":2,"e":240},{"d":4,"e":180},{"d":6,"e":120},{"d":8,"e":60}],"features":[{"at":4,"label":"Floodplain"},{"at":6,"label":"Levee"}]}',
+  ]) {
+    const finalised = finalizeDrawings('```diagram\n' + model + '\n```', { question: q, tool: 'chat' })
+    expect(finalised.text).toContain('"template":"river_valley"')
+    expect(finalised.text).not.toContain('"e":300')
+  }
+
+  // Renderer validation alone also swaps a wrong-shaped named valley.
+  const swapped = renderDiagram({
+    type: 'cross_section', title: 'Valley with floodplain and levees',
+    points: [{ d: 0, e: 300 }, { d: 5, e: 150 }, { d: 10, e: 40 }],
+    features: [{ at: 5, label: 'Floodplain' }, { at: 8, label: 'Levee' }],
+  }, palette)
+  expect(swapped.svg).toContain('River channel')
+  expect(swapped.svg).not.toContain('>300<')
+
+  // Exact-data cross-sections are unchanged, even for a valley question
+  // that supplies the numbers.
+  const exact = profileFromQuestion('Draw a cross-section of a river valley with floodplain using (0, 120), (5, 40), (10, 130) in km and metres')
+  expect(exact.points).toHaveLength(3)
+  expect(exact.template).toBeUndefined()
+  const exactOut = renderDiagram({
+    type: 'cross_section', title: 'Valley transect', distanceUnit: 'km', elevationUnit: 'm',
+    points: [{ d: 0, e: 120 }, { d: 5, e: 40 }, { d: 10, e: 130 }],
+    features: [{ at: 5, label: 'Floodplain' }, { at: 6, label: 'Levee' }],
+  }, palette)
+  expect(exactOut.svg).toContain('Elevation (m)')
+  expect(exactOut.svg).toContain('Distance (km)')
+})

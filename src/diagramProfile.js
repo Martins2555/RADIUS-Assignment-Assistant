@@ -170,8 +170,147 @@ function featureIcon(kind, x, y, p) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Schematic river-valley cross-section. When the question names valley
+// features (floodplain, levees, terraces...) but gives no numeric transect
+// data, the drawing must be a labelled schematic — never a profile with
+// invented elevations, and never a straight slope missing the floodplain.
+// This fixed template puts every named feature in its correct relative
+// position: terraces as benches on the valley sides above the floodplain,
+// levees as raised banks beside the channel, the flat floodplain between
+// them, and the river channel at the lowest point. Axes carry no numbers.
+// ---------------------------------------------------------------------------
+const VALLEY_FEATURES = [
+  [/\bterraces?\b/i, 'Terrace'],
+  [/\bflood[-\s]?plain\b/i, 'Floodplain'],
+  [/\blevees?\b|\blevées?\b/i, 'Levee'],
+  [/\b(?:river\s+)?channel\b/i, 'River channel'],
+  [/\bvalley\s+(?:side|slope|wall)\b|\bbluff\b/i, 'Valley side'],
+  [/\bmeander\b/i, 'Meander'],
+  [/\boxbow\b/i, 'Oxbow lake'],
+  [/\balluvium\b|\balluvial\b/i, 'Alluvium'],
+]
+
+export function valleyFeaturesNamed(text) {
+  const found = []
+  for (const [re, label] of VALLEY_FEATURES) {
+    if (re.test(String(text || '')) && !found.includes(label)) found.push(label)
+  }
+  return found
+}
+
+function specValleyText(spec) {
+  const bits = [spec?.title, spec?.template, spec?.kind]
+  for (const f of Array.isArray(spec?.features) ? spec.features : []) {
+    bits.push(typeof f === 'string' ? f : f?.label || f?.name || f?.kind)
+  }
+  for (const l of Array.isArray(spec?.labels) ? spec.labels : []) bits.push(typeof l === 'string' ? l : l?.label || l?.name)
+  return bits.filter(Boolean).join(' ')
+}
+
+export function isRiverValleySpec(spec) {
+  if (!spec || typeof spec !== 'object') return false
+  if (/river[_\s-]?valley|valley[_\s-]?cross/i.test(String(spec.template || spec.kind || ''))) return true
+  const named = valleyFeaturesNamed(specValleyText(spec))
+  const core = named.filter((n) => ['Terrace', 'Floodplain', 'Levee'].includes(n))
+  return core.length >= 2 || (core.length >= 1 && /\bvalley\b/i.test(specValleyText(spec)))
+}
+
+// A believable valley profile: lowest near the middle, both ends clearly
+// higher. A monotonic slope (the invented-elevation failure) is not one.
+export function profileShapeIsValley(points) {
+  if (!Array.isArray(points) || points.length < 3) return false
+  const es = points.map((q) => q.e)
+  const range = Math.max(...es) - Math.min(...es)
+  if (!(range > 0)) return false
+  const minAt = es.indexOf(Math.min(...es))
+  const frac = minAt / (points.length - 1)
+  if (frac < 0.15 || frac > 0.85) return false
+  const leftHigh = Math.max(...es.slice(0, minAt + 1))
+  const rightHigh = Math.max(...es.slice(minAt))
+  return leftHigh - Math.min(...es) >= range * 0.35 && rightHigh - Math.min(...es) >= range * 0.35
+}
+
+function riverValleySection(spec, p) {
+  const named = valleyFeaturesNamed(specValleyText(spec))
+  const show = new Set(named.length ? named : ['Terrace', 'Floodplain', 'Levee', 'River channel'])
+  show.add('River channel')
+  const title = String(spec.title || 'Cross-section of a river valley').slice(0, 70)
+  const titleLines = title.length <= 46 ? [title] : [title.slice(0, 46).trimEnd(), title.slice(46, 92).trim()]
+  const top = 40 + (titleLines.length - 1) * 17
+  const H = top + 252
+  const uid = `radius-valley-${++profileSequence}`
+  // Surface from left plateau to right plateau (x, y; y down). Terraces are
+  // flat benches part-way down each side (different heights, as in real
+  // valleys), then the flat floodplain, a raised levee bank, and the
+  // channel cut below floodplain level at the centre.
+  const surface = [
+    [42, 82], [72, 82], [90, 106], [124, 106], [146, 150], [162, 150],
+    [170, 139], [180, 139], [186, 166], [198, 166], [204, 139], [214, 139],
+    [222, 150], [238, 150], [256, 124], [290, 124], [308, 94], [342, 94],
+  ].map(([x, y]) => [x, y + top - 40])
+  const bottom = top + 196
+  const surfacePath = surface.map(([x, y], i) => `${i ? 'L' : 'M'} ${x} ${r1(y)}`).join(' ')
+  const bodyPath = `${surfacePath} L 342 ${bottom} L 42 ${bottom} Z`
+  const at = (i) => surface[i]
+  let body = titleLines.map((t, i) => T(W / 2, 22 + i * 17, t, { size: 14, weight: 700, fill: p.text })).join('')
+  body += `<defs><linearGradient id="${uid}-terrain" x1="0" y1="0" x2="0" y2="1">`
+    + `<stop offset="0" stop-color="${p.accent}" stop-opacity="0.45"/>`
+    + `<stop offset="0.5" stop-color="${p.accent}" stop-opacity="0.22"/>`
+    + `<stop offset="1" stop-color="${p.sub}" stop-opacity="0.32"/></linearGradient>`
+    + `<clipPath id="${uid}-clip"><path d="${bodyPath}"/></clipPath></defs>`
+  // Schematic axes: arrows and words only, no invented numbers.
+  body += line(42, bottom, 342, bottom, p.text, 1.6)
+  body += line(42, top + 18, 42, bottom, p.text, 1.2)
+  body += `<polygon points="42,${top + 12} 38,${top + 22} 46,${top + 22}" fill="${p.text}"/>`
+  body += `<text x="16" y="${r1(top + 108)}" text-anchor="middle" font-size="11" font-weight="600" fill="${p.text}" font-family="${FONT}" transform="rotate(-90 16 ${r1(top + 108)})">Height (schematic)</text>`
+  body += T(192, bottom + 20, 'Distance across the valley (schematic — not to scale)', { size: 11, weight: 600, fill: p.text })
+  // Terrain, floodplain alluvium tint, and water in the channel.
+  body += `<path d="${bodyPath}" fill="url(#${uid}-terrain)"/>`
+  const fpY = at(4)[1]
+  body += `<g clip-path="url(#${uid}-clip)"><rect x="140" y="${r1(fpY)}" width="104" height="${r1(bottom - fpY)}" fill="${p.accent}" fill-opacity="0.16"/></g>`
+  const waterY = at(8)[1] - 7
+  body += `<path d="M ${at(7)[0] + 3} ${r1(waterY)} L ${at(10)[0] - 3} ${r1(waterY)} L ${at(9)[0]} ${r1(at(9)[1])} L ${at(8)[0]} ${r1(at(8)[1])} Z" fill="${p.accent}" fill-opacity="0.75"/>`
+  body += `<path d="M ${at(7)[0] + 4} ${r1(waterY - 2)} q 5 -4 10 0 q 5 4 10 0" fill="none" stroke="${p.accent}" stroke-width="2" stroke-linecap="round"/>`
+  body += `<path d="${surfacePath}" fill="none" stroke="${p.text}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`
+  // Labels with leader lines, fixed clear positions (never overlapping).
+  const label = (x, y, text, anchorX, anchorY) => {
+    body += line(anchorX, anchorY, x, y + 4, p.sub, 1)
+    body += `<circle cx="${anchorX}" cy="${anchorY}" r="2.4" fill="${p.text}"/>`
+    body += T(x, y, text, { size: 11.5, weight: 700, fill: p.text, halo: p.bg })
+  }
+  if (show.has('Terrace')) {
+    label(104, top + 34, 'Terrace', 106, at(2)[1])
+    label(276, top + 58, 'Terrace', 272, at(14)[1])
+  }
+  if (show.has('Valley side')) label(66, top + 128, 'Valley side', 82, at(1)[1] + 12)
+  if (show.has('Floodplain')) label(122, top + 142, 'Floodplain', 154, fpY)
+  if (show.has('Levee')) label(248, top + 98, 'Levee', 209, at(10)[1])
+  if (show.has('Alluvium')) label(238, top + 168, 'Alluvium', 230, fpY + 22)
+  if (show.has('Oxbow lake')) label(112, top + 168, 'Oxbow lake', 140, fpY + 16)
+  // River channel label under the channel, leader up to the water.
+  body += line(192, at(8)[1] + 2, 192, bottom - 26, p.sub, 1)
+  body += T(192, bottom - 12, 'River channel', { size: 11.5, weight: 700, fill: p.text, halo: p.bg })
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Math.round(H)}" width="100%" role="img" font-family="${FONT}">${body}</svg>`,
+    width: W,
+    height: H,
+    schematicValley: true,
+  }
+}
+
 export function crossSection(spec, p) {
   const points = profilePoints(spec)
+  // Named valley features without a believable numeric valley profile get
+  // the deterministic schematic template: a monotonic slope or invented
+  // elevations must never stand in for a floodplain/levee/terrace valley.
+  // An exact profile with units and a real valley shape is kept unchanged.
+  if (isRiverValleySpec(spec)) {
+    const hasUnits = !!(spec.distanceUnit || spec.elevationUnit || spec.xunit || spec.yunit || spec.unit)
+    if (points.length < 2 || !profileShapeIsValley(points) || !hasUnits) {
+      return riverValleySection(spec, p)
+    }
+  }
   const layers = profileLayers(spec)
   const features = profileFeatures(spec)
   if (points.length < 2 && !layers.length) {
@@ -406,6 +545,22 @@ export function profileFromQuestion(question) {
       points: clean.slice(0, 40).map(([d, e]) => ({ d, e })),
       ...(distanceUnit ? { distanceUnit } : {}),
       ...(elevationUnit ? { elevationUnit } : {}),
+    }
+  }
+
+  // Named river-valley features with no numeric transect data: the
+  // deterministic schematic valley (terraces, floodplain, levees, channel
+  // in their correct positions, no invented elevations). Numeric pairs
+  // above win, so an exact-data cross-section is never replaced.
+  const valleyNamed = valleyFeaturesNamed(q)
+  const valleyCore = valleyNamed.filter((n) => ['Terrace', 'Floodplain', 'Levee'].includes(n))
+  if (valleyCore.length >= 2 || (valleyCore.length >= 1 && /\bvalley\b/i.test(q))) {
+    return {
+      type: 'cross_section',
+      template: 'river_valley',
+      title: 'Cross-section of a river valley',
+      features: valleyNamed.map((label) => ({ label })),
+      caption: `Schematic cross-section of a river valley showing ${valleyNamed.map((n) => n.toLowerCase()).join(', ')} in their correct relative positions. It is not to scale and no elevations are given, so no heights are invented.`,
     }
   }
 

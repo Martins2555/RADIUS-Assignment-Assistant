@@ -175,6 +175,9 @@ function transformSpec(spec, ctx) {
     // canonical: the model's invented route/region coordinates are the
     // inconsistent part, so the preset replaces the whole map spec.
     if (type === 'country_map' && forced.overlay) { ctx.replaced = true; return forced }
+    // Likewise a schematic river-valley template: the model's invented
+    // elevations / wrong profile shape are replaced whole.
+    if (type === 'cross_section' && forced.template === 'river_valley') { ctx.replaced = true; return forced }
     const keys = {
       titration: ['buretteLabel', 'flaskLabel', 'indicator'],
       distillation: ['mixtureLabel', 'distillateLabel'],
