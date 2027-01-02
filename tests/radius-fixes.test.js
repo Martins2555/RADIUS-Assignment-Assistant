@@ -33,6 +33,7 @@ const examples = {
   sn: { material: 'steel' },
   structure: { points: { A: [0, 0], B: [2, 3], C: [4, 0] }, members: [['A', 'B'], ['B', 'C'], ['A', 'C']], supports: [['A', 'pin'], ['C', 'roller']], loads: [['B', 0, -10]], solve: true },
   pulley: { kind: 'atwood', m1: 2, m2: 3 },
+  incline: { angle: 30, mass: 2, mu: 0.2 },
 }
 
 test('renders every registered diagram type, including pulley and 50m small-country maps', () => {

@@ -23,7 +23,7 @@ import { checkHeat } from './_heatCheck.js'
 import { checkOde, looksLikeOdeQuestion, normalise, problemIdFor } from './_odeCheck.js'
 import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
-import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
+import { polishResponse, presentationRulesFor, leanPresentationRulesFor, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 import { buildLeanSystemInstruction } from './_leanPrompt.js'
 import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel, isFallbackServed, FALLBACK_FOOTER } from './_routing.js'
 import { recordAttempt, isCooling, queueWaitMs, parseRetryAfterMs, dayFraction } from './_providerBudget.js'
@@ -146,6 +146,7 @@ DIAGRAM block (language "diagram"), pick the "type" that fits:
 17. Fatigue S-N curve: {\"type\":\"sn\",\"material\":\"steel\"} or \"aluminium\" (no endurance limit). Optional numbers \"su\", \"se\" (steel), \"sf\" (aluminium) and \"unit\".
 18. Pulley systems: {\"type\":\"pulley\",\"kind\":\"atwood\",\"m1\":2,\"m2\":5} draws two masses over a fixed pulley. Other kinds: \"table\" (mass m1 on a table pulled by a hanging mass m2; optional "mu" for friction), \"incline\" (m1 on a slope of "angle" degrees joined over a pulley to a hanging m2; optional "mu") and \"tackle\" (block and tackle: "n" supporting strands, optional "load", "effort" and "efficiency" as a percent). Masses are in kg, "g" defaults to 9.8. It works out the acceleration, the tension and the friction itself, draws the arrows and prints the answers, so make the working agree with it. Leave out any number the student did not give; never invent masses. Use it for every pulley, Atwood machine or block and tackle question.\n19. Anything else (only if none of the types above can show it): a block with the language "svg" containing one complete <svg> element, written like this: start with <svg viewBox="0 0 380 H"> where H is at most 420; use only svg, g, path, line, polyline, polygon, rect, circle, ellipse, text, tspan, defs and marker; no scripts, images, styles or classes. For every colour use only the words "TEXT" (lines and text), "MUTED" (secondary or hidden lines) and "ACCENT" (the highlighted part), or "none", for example stroke="TEXT" fill="none" or fill="ACCENT". Put arrowhead markers in <defs> with fill="TEXT". Text must be at least 11 px (font-size="12") and every label must stay inside the viewBox, clear of lines and of other labels. Keep it simple and exact, and double-check coordinates. Use this "svg" block only when none of the types above fits (try "sketch" first).
 20. Structure (trusses, frames, linkages, force systems, any layout with real coordinates): {"type":"structure","title":"Truss","points":{"A":[0,0],"B":[2,4],"C":[4,0]},"members":[["A","B"],["B","C"],["A","C"]],"supports":[["A","pin"],["C","roller"]],"loads":[["B",0,-30,"30 kN"]],"unit":"kN","lengthUnit":"m","solve":true}. Points are real coordinates with y upward. A load is [joint, horizontal force, vertical force, label], downward is negative. With "solve":true (pin-jointed determinate trusses only) it calculates every member force and reaction itself and prints them, so your working must agree. Leave "solve" out for anything else; a member may then carry a third item as its label. Always use it for trusses, and put it FIRST, before any working.
+21. Block on an incline (a mass sliding or resting on a slope, with or without friction): {"type":"incline","angle":30,"mass":2,"mu":0.2}. "angle" is the slope angle in degrees, "mass" is in kg, "mu" is the friction coefficient; leave out any number the student did not give, never invent one. The app draws the exact right-angled slope, the block sitting on it, the angle arc at the base and the labels itself, so NEVER draw an incline with "sketch" or "svg" and never add dimension lines or a "?" length. Use "fbd" instead only when the student asks for the forces on the block.
 
 ${GRAPH_SPEC_HELP}`
 
@@ -176,7 +177,7 @@ function diagramRulesFor(question) {
   if (/\b(wave|wavelength|amplitude|crest|trough|standing wave)\b/i.test(q)) add([6])
   if (/\b(projectile|trajectory|launch angle)\b/i.test(q)) add([7])
   if (/\b(miller|crystal|lattice|unit cell)\b/i.test(q)) add([1])
-  if (/\b(free.?body|fbd|force diagram|forces on|inclined plane)\b/i.test(q)) add([2])
+  if (/\b(free.?body|fbd|force diagram|forces on|inclined plane|incline|slope|ramp|friction|sliding|slides? down)\b/i.test(q)) add([2, 21])
   if (/\b(beam|cantilever|truss|shear force|bending moment|support reaction|udl)\b/i.test(q)) add([3, 11])
   if (/\b(truss|frame|linkage|joints?|members?|coordinates?)\b/i.test(q)) add([20])
   if (/\b(stress.?strain|yield point|ultimate tensile|elastic limit)\b/i.test(q)) add([14])
@@ -881,7 +882,7 @@ export default async function handler(req, res) {
     ? `The subject is "${subject || 'unspecified'}" and the mode is "${mode}" (calculative means math/physics/engineering style problems requiring computation, non-calculative means writing/history/humanities style tasks).`
     : `The subject is "${subject || 'unspecified'}". ${toolInstruction(effTool, todayText)}`
   const closingLine = effTool === 'chat'
-    ? 'For non-calculative mode: give a clear, numbered, actionable breakdown (3-6 steps) covering research and structure. For calculative mode: break the problem down and solve it fully, showing every step.'
+    ? 'For non-calculative mode: answer in the form the question calls for (a simple definition plus a short explanation, an essay, a list, a comparison), never with Given/Solution/Final Answer scaffolding. For calculative mode: break the problem down and solve it fully, showing every step.'
     : ''
 
   // ---- Project material (Project mode only) ----
@@ -963,6 +964,7 @@ export default async function handler(req, res) {
   // Prompt order matters for speed: Gemini re-uses the start of a prompt that is identical
   // to a recent one, so the fixed rules come first and the lines that change per student or
   // per message (name, subject, project text, chip action, date) come last.
+  const calculativeFormat = mode === 'calculative' || effTool === 'verify'
   const fullSystemInstruction = `You are RADIUS, an assignment assistant for students.
 
 NO TEXT ART: never draw a picture, wave, graph or diagram with text characters (+, -, /, |) in a code block. If a drawing would help and no drawing block is available, describe it in words instead.
@@ -982,7 +984,7 @@ STRICT INSTRUCTION FOLLOWING:
 
 ACCURACY OF FACTS: For people, places, events, dates, laws, numbers and quotations, state only what you are sure of or what the WEB SEARCH RESULTS support. When search results are included, trust them over your memory, and correct anything (in your memory or in the student's message) that they contradict. Never invent a name, title, date, institution, statistic or source. If the student names a person or thing that you cannot place and the results do not mention it, say plainly that you could not find reliable information about it and suggest the most likely thing they meant, instead of writing a biography. When you check a text the student wrote, list each error with the correct fact. Leave out a detail you are unsure of rather than guess. Never attach a person to an office, date or event unless a source states it. In a short answer, include only the few facts you are surest of: fewer facts that are all correct beat more facts with one mistake.
 
-MATH FORMATTING RULES (calculative mode). Follow this layout for every worked solution, so a student can follow each step without confusion:
+${calculativeFormat ? `MATH FORMATTING RULES (calculative mode). Follow this layout for every worked solution, so a student can follow each step without confusion:
 - Every equation, every \\begin{aligned} block and every \\boxed answer must be inside $$ ... $$ on its own lines. Never write \\begin{aligned} or \\boxed outside $$.
 - Start with a short "Given" line or list (the known values with units) and a one line "Find" when it helps. Then number the steps: "### Step 1: Short title", "### Step 2: Short title" and so on.
 - Under each step write ONE short plain sentence saying what is being done and why, then the working. Never put the sentence and the equations in the same line, and never write several equations in one paragraph.
@@ -996,7 +998,7 @@ MATH FORMATTING RULES (calculative mode). Follow this layout for every worked so
 - Show every algebra manipulation, do not skip steps, and never describe maths in plain prose when it can be shown as an equation. Keep the sentences short.
 - Never use the long dash character anywhere.
 
-MATHS IN EVERY MODE. The layout above is for worked solutions, but the symbol rules below apply in EVERY mode and tool (Tutor, Revision, Verify, Study Pack, Project, Past Qs, Format, Slides, hints, summaries, explanations, quizzes, flashcards and plain chat), wherever any symbol, formula or equation appears:
+` : '' }MATHS IN EVERY MODE. The layout above is for worked solutions, but the symbol rules below apply in EVERY mode and tool (Tutor, Revision, Verify, Study Pack, Project, Past Qs, Format, Slides, hints, summaries, explanations, quizzes, flashcards and plain chat), wherever any symbol, formula or equation appears:
 - Never write maths as plain text or with Unicode symbols. Write every formula and every maths symbol as LaTeX: Greek letters and operators as commands (\\Delta, \\eta, \\int, \\partial, \\le, \\ge, \\approx, \\times), subscripts and powers as _{...} and ^{...} (for example S_{\\text{gen}}, T_C, p_1 v_1^k), and every fraction as \\frac{numerator}{denominator}. Never write a fraction as a slash or on one line, such as T_C/T_H or (k-1)/k.
 - A formula that stands on its own (a law, a definition, an expression or a result) goes in its own $$ ... $$ display block with a blank line before and after, so it is centred on its own line. This includes formulas in bullet lists: write the bold name and a colon on the bullet, then put the formula in a display block under it. A symbol or a short expression inside a sentence uses $...$.
 - Whenever a calculation or a worked example appears, in any mode, lay it out as "### Step 1: ...", "### Step 2: ..." and so on, each with one short sentence and its equations in display blocks, and end with the final answer in \\boxed{...}.
@@ -1013,9 +1015,7 @@ ${nicknameLine}
 
 REPLY OPENING: start straight with the answer. After the first reply of a chat do not open with a greeting, and never write lead-in lines such as 'Here is the diagram:', 'Here is the explanation' or 'Here is the labelled stress-strain diagram'. The diagram or the working simply follows.
 
-${PRESENTATION_RULES}
-
-FINAL ANSWER: copy every result exactly from your working and from any value a diagram prints. A Final Answer that differs from the working above it is wrong, so re-read the working before you write it.
+${presentationRulesFor({ mode, tool: effTool })}${calculativeFormat ? '\n\nFINAL ANSWER: copy every result exactly from your working and from any value a diagram prints. A Final Answer that differs from the working above it is wrong, so re-read the working before you write it.' : ''}
 
 ${memoryBlock}
 
@@ -1040,7 +1040,7 @@ Uploads: chat supports photos, PDFs and PowerPoint .pptx files (slide text is ex
 Write any maths with $...$ and $$...$$. Never use the long dash character. Never draw with text characters.
 ${nicknameLine}
 Today's date is ${todayText}. ${styleLine}
-${LEAN_PRESENTATION_RULES}`
+${leanPresentationRulesFor({ mode, tool: effTool })}`
   const solving = academic && (mode === 'calculative' || effTool === 'verify') && effTool !== 'graph'
   const systemInstruction = lightMsg ? leanSystemInstruction : solving ? `${fullSystemInstruction}\n\n${SOLVE_RULES}` : fullSystemInstruction
 

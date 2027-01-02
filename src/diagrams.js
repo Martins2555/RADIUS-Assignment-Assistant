@@ -7,7 +7,7 @@ import { findMapRegion, countryMatches } from './mapRegions.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
-export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley', 'structure']
+export const DIAGRAM_TYPES = ['miller_plane', 'fbd', 'beam', 'circuit', 'lens', 'wave', 'projectile', 'mirror', 'sketch', 'flow', 'network', 'country_map', 'sfd', 'stress_strain', 'mohr', 'pv', 'sn', 'pulley', 'structure', 'incline']
 
 const num = (v, d = 0) => {
   const n = Number(v)
@@ -291,6 +291,58 @@ function fbd(spec, p) {
   })
   body += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="3.2" fill="${p.text}"/>`
   if (spec.note) body += T(190, H - 12, spec.note, { size: 12, fill: p.sub })
+  return wrap(W, H, body)
+}
+
+// ---------------------------------------------------------------------------
+// 2b. Block on an incline: one exact right-angled slope, block sitting on it.
+// The model supplies only angle/mass/mu; all geometry is computed here, so
+// the angle arc, block position and rotation can never drift (a free-form
+// sketch of this setup produced a double slope with invented dimensions).
+// ---------------------------------------------------------------------------
+function incline(spec, p) {
+  const W = 380
+  const H = 300
+  const ang = clamp(num(spec.angle ?? spec.theta ?? spec.incline, 30), 5, 75)
+  const th = (ang * Math.PI) / 180
+  const mass = num(spec.mass ?? spec.m, NaN)
+  const mu = num(spec.mu, NaN)
+  const baseY = 252
+  const ax = 46
+  const run = Math.min(286, 186 / Math.tan(th))
+  const rise = run * Math.tan(th)
+  const bx = ax + run
+  const by = baseY - rise
+  let body = ''
+  body += T(W / 2, 24, String(spec.title || 'Block on an incline'), { size: 15, weight: 700, fill: p.text })
+  // Single right triangle: base, vertical side, slope.
+  body += `<polygon points="${ax},${baseY} ${r1(bx)},${baseY} ${r1(bx)},${r1(by)}" fill="${p.sub}" fill-opacity="0.12" stroke="${p.text}" stroke-width="2" stroke-linejoin="round"/>`
+  // Ground hatching under the base.
+  for (let x = ax + 6; x < bx; x += 14) body += line(x, baseY, x - 8, baseY + 9, p.sub, 1)
+  // Right-angle marker at the foot of the vertical side.
+  body += `<path d="M ${r1(bx - 16)} ${baseY} L ${r1(bx - 16)} ${baseY - 16} L ${r1(bx)} ${baseY - 16}" fill="none" stroke="${p.sub}" stroke-width="1.4"/>`
+  // Angle arc at the base vertex, between the base and the slope.
+  const r = 54
+  body += `<path d="M ${r1(ax + r)} ${baseY} A ${r} ${r} 0 0 0 ${r1(ax + r * Math.cos(th))} ${r1(baseY - r * Math.sin(th))}" fill="none" stroke="${p.accent}" stroke-width="1.8"/>`
+  const la = th / 2
+  body += T(ax + (r + 22) * Math.cos(la), baseY - (r + 22) * Math.sin(la) + 5, `\u03B8 = ${fmt(ang)}\u00B0`, { size: 14, weight: 700, fill: p.accent })
+  // Block: centre on the slope at 58% of its length, lifted half its height
+  // along the slope normal, rotated to lie flat on the slope.
+  const t = 0.58
+  const sx = ax + run * t
+  const sy = baseY - rise * t
+  const bw = 64
+  const bh = 40
+  const cx = sx - Math.sin(th) * (bh / 2)
+  const cy = sy - Math.cos(th) * (bh / 2)
+  body += `<rect x="${r1(cx - bw / 2)}" y="${r1(cy - bh / 2)}" width="${bw}" height="${bh}" rx="4" fill="${p.accent}" fill-opacity="0.22" stroke="${p.accent}" stroke-width="2.2" transform="rotate(${r1(-ang)} ${r1(cx)} ${r1(cy)})"/>`
+  if (Number.isFinite(mass) && mass > 0) {
+    const label = T(cx, cy + 5, `${fmt(mass)} kg`, { size: 14, weight: 700, fill: p.text })
+    body += `<g transform="rotate(${r1(-ang)} ${r1(cx)} ${r1(cy)})">${label}</g>`
+  }
+  if (Number.isFinite(mu) && mu >= 0) {
+    body += T(ax + run * 0.42, baseY + 30, `\u03BC = ${fmt(mu)}`, { size: 13, weight: 600, fill: p.sub })
+  }
   return wrap(W, H, body)
 }
 
@@ -2565,6 +2617,7 @@ export function inferType(o) {
   if (o.parts || o.components || o.source) return 'circuit'
   if (o.supports || o.loads) return 'beam'
   if (Array.isArray(o.forces)) return 'fbd'
+  if ('mu' in o && ('angle' in o || 'theta' in o || 'incline' in o) && !('m1' in o)) return 'incline'
   if ('f' in o && 'u' in o) return 'lens'
   if ('v0' in o && 'angle' in o) return 'projectile'
   if ('m1' in o && 'm2' in o) return 'pulley'
@@ -2629,6 +2682,9 @@ export function renderDiagram(spec, p, context = {}) {
       return pulley(spec, p)
     case 'structure':
       return structure(spec, p)
+    case 'incline':
+    case 'inclined_plane':
+      return incline(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }

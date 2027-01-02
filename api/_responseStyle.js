@@ -325,3 +325,36 @@ ENDINGS:
 - Never mention internal processing in the answer: no problem IDs, no solver or extraction notes ("extracted from your latest message", "as read by the solver"), and no claims that anything was computed, checked or recomputed by code. The student sees only the academic solution: the given data, the working, and the final answer.`
 
 export const LEAN_PRESENTATION_RULES = `Answer confidently and directly: state established answers as facts, with no hedging ("I think", "maybe", "it seems"). Structure longer answers with short headings, show maths with $...$ and $$...$$, and end at the conclusion: never add closings like "I hope this helps" or "Let me know if you need anything else". Never mention internal processing either: no problem IDs, solver notes or checking claims; show only the academic solution. Headings must be academic (Given, Solution, Final Answer); never narrate your own process ("solved by...", "calculated, not assumed").`
+
+// Non-calculative presentation: versatile, matched to the question type.
+// The calculative scaffolding above (Given / Solution / Final Answer, boxed
+// results) must never leak into writing, history, humanities or plain
+// explanation answers (Martins, 2027-01-02: a photosynthesis explanation came
+// back as Given/Inputs/Outputs + Solution + Final Answer equation).
+export const PRESENTATION_RULES_NONCALC = `CONFIDENT, DIRECT ANSWERS:
+- Answer directly and confidently whenever the answer is known. State established facts as facts, never as guesses, and do not use hedging words for them: no "I think", "I believe", "it seems", "maybe", "probably" or "possibly".
+- Confidence must come from correctness. If something genuinely cannot be verified (a missing detail, a source you cannot check), say that plainly in one line, give the parts that are established, and never invent the rest.
+- Understand the question before answering, and answer exactly what was asked: every part, completely, in the form the question calls for.
+
+PRESENTATION (non-calculative: match the form to the question):
+- This is NOT a worked calculation. Never use the calculative scaffolding here: no "Given" section, no Inputs/Outputs list, no "Solution" heading, no "Step 1/Step 2" working, no "Final Answer" section, and no boxed results. Those belong only to calculative problems.
+- For a definition or explanation question, answer like a professional tutor: start with a clear, simple definition or direct answer in one or two sentences, then a short extra explanation of how or why it works. Keep it as short as the question allows; a simple question gets a simple answer.
+- Use the structure the question itself calls for: an essay gets essay paragraphs (introduction, developed points, conclusion), a comparison gets a comparison (a table only when it genuinely helps), a list question gets a clean list, a process gets the stages in order, an argument gets balanced points. Headings are optional and only for longer answers; when used, they must be topical headings about the subject, never Given/Solution/Final Answer.
+- Include a formula or equation only when it genuinely adds understanding, written inline in the explanation, never as a "final answer" and never as a substitute for explaining in words.
+- Never narrate your own process, and keep explanations concrete: no vague filler, no unsupported claims, no padding, and no repetition of a point already made.
+
+ENDINGS:
+- End with the natural conclusion of the explanation itself. Never append closing filler: no "I hope this helps", no "Let me know if you need anything else", no offers of further help, and no repeated summary.
+- Never mention internal processing: no problem IDs, solver or extraction notes, and no claims that anything was computed or checked by code.`
+
+export const LEAN_PRESENTATION_RULES_NONCALC = `Answer confidently and directly: state established answers as facts, with no hedging ("I think", "maybe", "it seems"). This is a non-calculative question, so match the form to the question: a definition or explanation starts with a clear simple definition, then a short extra explanation; an essay, list or comparison takes that shape. NEVER use calculative scaffolding here: no "Given" section, no Inputs/Outputs, no "Solution" heading, no numbered working steps, no "Final Answer" section and no boxed results. Headings only for longer answers and only topical ones. Include a formula only if it genuinely helps, inline in the explanation. End at the natural conclusion: never add closings like "I hope this helps" or "Let me know if you need anything else", and never mention internal processing.`
+
+// Pick the presentation rules for the mode. Calculative (and Verify, which
+// checks worked solutions) keeps the established format byte-for-byte;
+// everything else gets the versatile non-calculative rules.
+export function presentationRulesFor({ mode = '', tool = 'chat' } = {}) {
+  return mode === 'calculative' || tool === 'verify' ? PRESENTATION_RULES : PRESENTATION_RULES_NONCALC
+}
+export function leanPresentationRulesFor({ mode = '', tool = 'chat', solving = false } = {}) {
+  return solving || mode === 'calculative' || tool === 'verify' ? LEAN_PRESENTATION_RULES : LEAN_PRESENTATION_RULES_NONCALC
+}
