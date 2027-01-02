@@ -23,6 +23,7 @@ import { extractPptxText, isPptxFile, makePptxTextMarker, PPTX_MIME_TYPE, PPTX_M
 import { SYNCED_PREFS, flushPrefs, readPending, savePref } from './prefSync.js'
 import { BackgroundLayer } from './backgroundEditor.jsx'
 import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
+import { markdownUrlTransform } from './urlSafety.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -403,7 +404,7 @@ export function Dashboard({ session, splashDone = true }) {
       const { renderToStaticMarkup } = await import('react-dom/server')
       const { cleanExportText } = await import('./exportDocs.js')
       let html = renderToStaticMarkup(
-        <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]} rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]} components={diagramComponents(getPalette('light', accentColor), true)}>{cleanExportText(text || '')}</ReactMarkdown>
+        <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]} rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]} components={{ ...diagramComponents(getPalette('light', accentColor), true), img: ({ node, ...props }) => (props.src ? <img {...props} /> : <span>{props.alt || ''}</span>) }}>{cleanExportText(text || '')}</ReactMarkdown>
       )
       // Slides reply: every slide starts on its own page.
       let slideSeen = 0

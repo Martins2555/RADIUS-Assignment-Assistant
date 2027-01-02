@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
+import { markdownUrlTransform } from './urlSafety.js'
 
 // Slides mode: a reply written as "### Slide N: Title" sections is shown as a
 // real slide deck. One slide at a time, swipe (or drag, or use the arrows or the
@@ -91,9 +92,10 @@ const HINT_KEY = 'radius_slide_hint_seen'
 function Inline({ text }) {
   return (
     <ReactMarkdown
+      urlTransform={markdownUrlTransform}
       remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
       rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]}
-      components={{ p: ({ children }) => <>{children}</>, a: ({ children }) => <>{children}</> }}
+      components={{ p: ({ children }) => <>{children}</>, a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt || ''}</> }}
     >
       {text}
     </ReactMarkdown>

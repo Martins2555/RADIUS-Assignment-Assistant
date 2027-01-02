@@ -18,6 +18,7 @@ import {
 import { askConfirm } from './dialogs.jsx'
 import { MathText } from './mathText.jsx'
 import { fixText } from './textFix.js'
+import { markdownUrlTransform } from './urlSafety.js'
 
 export function StudyDeck({ deck, c }) {
   const cards = Array.isArray(deck?.flashcards) ? deck.flashcards : []
@@ -200,6 +201,7 @@ function MarkdownBlock({ text, c }) {
   return (
     <div style={{ lineHeight: 1.6, fontSize: '0.92rem' }} className="radius-markdown">
       <ReactMarkdown
+        urlTransform={markdownUrlTransform}
         remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
         rehypePlugins={[[rehypeKatex, { errorColor: c.warn }]]}
         components={{
@@ -211,7 +213,8 @@ function MarkdownBlock({ text, c }) {
           ),
           th: ({ node, ...rest }) => <th {...rest} style={{ textAlign: 'left', padding: '0.5rem 0.7rem', fontWeight: 'bold', minWidth: '90px', backgroundColor: c.bg, borderBottom: `1px solid ${c.border}` }} />,
           td: ({ node, ...rest }) => <td {...rest} style={{ textAlign: 'left', padding: '0.5rem 0.7rem', verticalAlign: 'top', minWidth: '90px', borderBottom: `1px solid ${c.border}` }} />,
-          a: (props) => <a href={props.href} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>{props.children}</a>,
+          a: (props) => (props.href ? <a href={props.href} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>{props.children}</a> : <span>{props.children}</span>),
+          img: ({ node, ...props }) => (props.src ? <img {...props} style={{ maxWidth: '100%', borderRadius: '10px' }} /> : <span>{props.alt || ''}</span>),
           p: (props) => <p {...props} style={{ margin: '0 0 0.5rem 0' }} />,
         }}
       >
