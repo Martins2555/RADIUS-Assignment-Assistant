@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getPalette } from './theme.js'
 import { BookmarkIcon, CopyIcon, DownloadIcon, PencilIcon, ReplyIcon, ShareIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons.jsx'
 import ReactMarkdown from 'react-markdown'
@@ -13,6 +13,10 @@ import { StudyDeck } from './study.jsx'
 import { SlideDeck, parseSlides } from './slides.jsx'
 import { isSafeHttpsUrl, markdownUrlTransform } from './urlSafety.js'
 import { findStorageRefs, stripStorageRefs } from './storageRefs.js'
+
+// Display-time storage signing (audit H3) reaches the bubble through context
+// so the checking-state prop list above stays exactly as H2 left it.
+const StorageResolverContext = createContext(null)
 
 // Small site-logo chips shown under a reply that used web search results.
 function SourceChips({ sources, c }) {
@@ -53,7 +57,7 @@ function SourceChips({ sources, c }) {
 // does not fill the whole screen.
 const COLLAPSED_USER_H = 180
 
-function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, checking, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary, onResolveStorageRefs }) {
+function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, checking, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
   // Phase C H2: this reply is still streaming and its independent check is
@@ -63,6 +67,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
   const actionsLocked = !isUser && checking === true
   const lockedBtnStyle = actionsLocked ? { ...styles.msgFeedbackBtn, opacity: 0.35, cursor: 'not-allowed' } : styles.msgFeedbackBtn
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
+  const onResolveStorageRefs = useContext(StorageResolverContext)
   // Attachment references are stored as paths (older messages: a long-lived
   // signed URL). Neither is rendered as-is: labels show first, then the
   // student's own files are swapped for a fresh signed URL (<= 1h, audit H3),
@@ -383,4 +388,10 @@ export function LongPressMenu({ menu, onClose, theme, accentColor, onCopy, onEdi
 
 // Bubbles only re-render when their own content changes, so a streaming reply no
 // longer re-parses the Markdown and maths of every earlier message on each frame.
-export const MessageBubble = memo(MessageBubbleImpl)
+export const MessageBubble = memo(function MessageBubble(props) {
+  return (
+    <StorageResolverContext.Provider value={props.onResolveStorageRefs}>
+      <MessageBubbleImpl {...props} />
+    </StorageResolverContext.Provider>
+  )
+})
