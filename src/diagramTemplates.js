@@ -4,7 +4,10 @@
 // code, so labels can never overlap each other or leave the canvas the way
 // free-form sketch/SVG coordinates do. Simple line art in theme colours,
 // sized for a phone: labels sit in left/right columns either side of the
-// drawing, at most two short lines each.
+// drawing, at most two short lines each. Fills use the shared theme-aware
+// gradients/glass/shadows from diagramStyle.js so cells and apparatus read
+// as solid, shaded forms in light and dark themes alike.
+import { diagramStyle } from './diagramStyle.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const W = 380
@@ -40,7 +43,9 @@ function wrapLabel(s, max = LABEL_CHARS, lines = 2) {
 }
 
 function T(x, y, label, { size = 12, anchor = 'middle', weight = 400, fill, italic, halo } = {}) {
-  return `<text x="${r1(clamp(x, 2, W - 2))}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${halo ? ` stroke="${halo}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"` : ''} fill="${fill}" font-family="${FONT}">${esc(label)}</text>`
+  const attrs = `x="${r1(clamp(x, 2, W - 2))}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''} font-family="${FONT}"`
+  const under = halo ? `<text ${attrs} stroke="${halo}" stroke-width="3.6" stroke-linejoin="round" fill="${halo}">${esc(label)}</text>` : ''
+  return `${under}<text ${attrs} fill="${fill}">${esc(label)}</text>`
 }
 const line = (x1, y1, x2, y2, stroke, w = 1.5, dash) =>
   `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`
@@ -176,17 +181,20 @@ export function renderLabelledTemplate(spec, p, { defaultTitle, contentHeight, d
 }
 
 // Small shared organelle shapes ------------------------------------------------
-const mitochondria = (p, cx, cy, rot = 0) =>
-  `<g transform="rotate(${rot} ${cx} ${cy})"><ellipse cx="${cx}" cy="${cy}" rx="13" ry="7" fill="${p.accent}" fill-opacity="0.14" stroke="${p.text}" stroke-width="1.4"/>` +
-  `<path d="M ${cx - 9} ${cy} q 4 -5 8 0 q 4 5 8 0" fill="none" stroke="${p.sub}" stroke-width="1.2"/></g>`
-const chloroplast = (p, cx, cy, rot = 0) =>
-  `<g transform="rotate(${rot} ${cx} ${cy})"><ellipse cx="${cx}" cy="${cy}" rx="17" ry="9" fill="${p.accent}" fill-opacity="0.35" stroke="${p.accent}" stroke-width="1.5"/>` +
-  [-8, 0, 8].map((dx) => line(cx + dx, cy - 5, cx + dx, cy + 5, p.accent, 1.2)).join('') + '</g>'
+const mitochondria = (p, cx, cy, rot = 0, st) =>
+  `<g transform="rotate(${rot} ${cx} ${cy})"><ellipse cx="${cx}" cy="${cy}" rx="13" ry="7" fill="${st ? st.accentSoft : p.accent}" fill-opacity="${st ? 1 : 0.14}" stroke="${p.text}" stroke-width="1.4"/>` +
+  `<path d="M ${cx - 9} ${cy} q 4 -5 8 0 q 4 5 8 0" fill="none" stroke="${p.accent}" stroke-width="1.4"/>` +
+  `<ellipse cx="${cx - 4}" cy="${cy - 3}" rx="5" ry="2" fill="#ffffff" fill-opacity="0.45"/></g>`
+const chloroplast = (p, cx, cy, rot = 0, st) =>
+  `<g transform="rotate(${rot} ${cx} ${cy})"><ellipse cx="${cx}" cy="${cy}" rx="17" ry="9" fill="${st ? st.accent : p.accent}" fill-opacity="${st ? 0.88 : 0.35}" stroke="${p.accent}" stroke-width="1.5"/>` +
+  [-8, 0, 8].map((dx) => line(cx + dx, cy - 5, cx + dx, cy + 5, '#ffffff', 1.1)).join('') +
+  `<ellipse cx="${cx - 5}" cy="${cy - 4}" rx="6" ry="2.4" fill="#ffffff" fill-opacity="0.4"/></g>`
 const ribosomes = (p, pts) => pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="${p.sub}"/>`).join('')
-const nucleusShape = (p, cx, cy, r) =>
-  `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${p.accent}" fill-opacity="0.12" stroke="${p.text}" stroke-width="1.7"/>` +
+const nucleusShape = (p, cx, cy, r, st) =>
+  `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${st ? st.accentSoft : p.accent}" fill-opacity="${st ? 1 : 0.12}" stroke="${p.text}" stroke-width="1.7"/>` +
   `<circle cx="${cx}" cy="${cy}" r="${r1(r * 0.82)}" fill="none" stroke="${p.sub}" stroke-width="1" stroke-dasharray="3 3"/>` +
-  `<circle cx="${cx + r * 0.18}" cy="${cy - r * 0.1}" r="${r1(r * 0.3)}" fill="${p.accent}"/>`
+  `<circle cx="${cx + r * 0.18}" cy="${cy - r * 0.1}" r="${r1(r * 0.3)}" fill="${st ? st.sphere : p.accent}"/>` +
+  `<ellipse cx="${cx - r * 0.38}" cy="${cy - r * 0.48}" rx="${r1(r * 0.34)}" ry="${r1(r * 0.18)}" fill="#ffffff" fill-opacity="0.5" transform="rotate(-24 ${cx - r * 0.38} ${cy - r * 0.48})"/>`
 
 // ---------------------------------------------------------------------------
 // Plant cell
@@ -197,17 +205,19 @@ export function plantCell(spec, p) {
     contentHeight: 252,
     draw: (dy) => {
       const Y = (y) => y + dy
-      let body = ''
-      body += `<rect x="124" y="${Y(16)}" width="132" height="220" rx="28" fill="${p.accent}" fill-opacity="0.05" stroke="${p.text}" stroke-width="2.4"/>`
-      body += `<rect x="132" y="${Y(24)}" width="116" height="204" rx="23" fill="none" stroke="${p.sub}" stroke-width="1.3"/>`
+      const st = diagramStyle(p)
+      let body = st.defs
+      body += `<rect x="124" y="${Y(16)}" width="132" height="220" rx="28" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="2.4" filter="${st.shadow}"/>`
+      body += `<rect x="132" y="${Y(24)}" width="116" height="204" rx="23" fill="${st.glass}" stroke="${p.sub}" stroke-width="1.3"/>`
       // Large central vacuole, nucleus pushed to one side.
-      body += `<ellipse cx="183" cy="${Y(132)}" rx="33" ry="64" fill="${p.accent}" fill-opacity="0.13" stroke="${p.accent}" stroke-width="1.6"/>`
-      body += nucleusShape(p, 226, Y(74), 20)
-      body += chloroplast(p, 150, Y(54), -28)
-      body += chloroplast(p, 148, Y(202), 24)
-      body += chloroplast(p, 224, Y(198), -18)
-      body += mitochondria(p, 141, Y(128), 18)
-      body += mitochondria(p, 230, Y(138), -24)
+      body += `<ellipse cx="183" cy="${Y(132)}" rx="33" ry="64" fill="${st.water}" stroke="${p.accent}" stroke-width="1.6"/>`
+      body += `<ellipse cx="170" cy="${Y(96)}" rx="9" ry="26" fill="#ffffff" fill-opacity="0.4" transform="rotate(8 170 ${Y(96)})"/>`
+      body += nucleusShape(p, 226, Y(74), 20, st)
+      body += chloroplast(p, 150, Y(54), -28, st)
+      body += chloroplast(p, 148, Y(202), 24, st)
+      body += chloroplast(p, 224, Y(198), -18, st)
+      body += mitochondria(p, 141, Y(128), 18, st)
+      body += mitochondria(p, 230, Y(138), -24, st)
       body += ribosomes(p, [[206, Y(112)], [216, Y(120)], [200, Y(122)], [138, Y(170)], [146, Y(180)]])
       const anchors = [
         { id: 'cell_wall', label: 'Cell wall', side: 'left', x: 127, y: Y(36), aliases: ['wall'] },
@@ -233,17 +243,18 @@ export function animalCell(spec, p) {
     contentHeight: 248,
     draw: (dy) => {
       const Y = (y) => y + dy
-      let body = ''
+      const st = diagramStyle(p)
+      let body = st.defs
       // Irregular rounded outline: only a membrane, no rigid wall.
-      body += `<path d="M 190 ${Y(22)} C 232 ${Y(20)} 260 ${Y(58)} 258 ${Y(104)} C 256 ${Y(150)} 244 ${Y(196)} 208 ${Y(220)} C 176 ${Y(240)} 134 ${Y(228)} 124 ${Y(186)} C 114 ${Y(144)} 120 ${Y(92)} 140 ${Y(56)} C 154 ${Y(32)} 168 ${Y(24)} 190 ${Y(22)} Z" fill="${p.accent}" fill-opacity="0.05" stroke="${p.text}" stroke-width="2"/>`
-      body += nucleusShape(p, 190, Y(118), 30)
-      body += mitochondria(p, 148, Y(74), -20)
-      body += mitochondria(p, 226, Y(170), 26)
-      body += `<circle cx="236" cy="${Y(82)}" r="10" fill="${p.accent}" fill-opacity="0.18" stroke="${p.text}" stroke-width="1.3"/>` +
+      body += `<path d="M 190 ${Y(22)} C 232 ${Y(20)} 260 ${Y(58)} 258 ${Y(104)} C 256 ${Y(150)} 244 ${Y(196)} 208 ${Y(220)} C 176 ${Y(240)} 134 ${Y(228)} 124 ${Y(186)} C 114 ${Y(144)} 120 ${Y(92)} 140 ${Y(56)} C 154 ${Y(32)} 168 ${Y(24)} 190 ${Y(22)} Z" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="2" filter="${st.shadow}"/>`
+      body += nucleusShape(p, 190, Y(118), 30, st)
+      body += mitochondria(p, 148, Y(74), -20, st)
+      body += mitochondria(p, 226, Y(170), 26, st)
+      body += `<circle cx="236" cy="${Y(82)}" r="10" fill="${st.sphere}" stroke="${p.text}" stroke-width="1.3"/>` +
         ribosomes(p, [[232, Y(79)], [240, Y(85)], [235, Y(87)]])
-      body += `<ellipse cx="234" cy="${Y(132)}" rx="11" ry="9" fill="${p.accent}" fill-opacity="0.13" stroke="${p.accent}" stroke-width="1.4"/>`
+      body += `<ellipse cx="234" cy="${Y(132)}" rx="11" ry="9" fill="${st.water}" stroke="${p.accent}" stroke-width="1.4"/>`
       // Golgi body: stacked curved membranes.
-      body += [0, 7, 14].map((o) => `<path d="M ${132 + o / 2} ${Y(188 + o)} q 18 10 36 0" fill="none" stroke="${p.sub}" stroke-width="1.6"/>`).join('')
+      body += [0, 7, 14].map((o) => `<path d="M ${132 + o / 2} ${Y(188 + o)} q 18 10 36 0" fill="none" stroke="${p.accent}" stroke-width="2.2" stroke-linecap="round"/>`).join('')
       body += ribosomes(p, [[146, Y(158)], [156, Y(166)], [142, Y(170)], [198, Y(204)], [208, Y(198)]])
       const anchors = [
         { id: 'mitochondria', label: 'Mitochondria', side: 'left', x: 140, y: Y(76), aliases: ['mitochondrion'] },
@@ -271,36 +282,37 @@ export function leafSection(spec, p) {
       const Y = (y) => y + dy
       const x0 = 118
       const x1 = 262
-      let body = ''
+      const st = diagramStyle(p)
+      let body = st.defs
       // Waxy cuticle + upper epidermis.
       body += line(x0, Y(24), x1, Y(24), p.accent, 3.4)
-      body += `<rect x="${x0}" y="${Y(28)}" width="${x1 - x0}" height="22" fill="none" stroke="${p.text}" stroke-width="1.6"/>`
+      body += `<rect x="${x0}" y="${Y(28)}" width="${x1 - x0}" height="22" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.6"/>`
       for (let x = x0 + 18; x < x1; x += 18) body += line(x, Y(28), x, Y(50), p.sub, 1)
       // Palisade mesophyll: tall cells packed with chloroplasts.
-      body += `<rect x="${x0}" y="${Y(50)}" width="${x1 - x0}" height="62" fill="${p.accent}" fill-opacity="0.07" stroke="${p.text}" stroke-width="1.4"/>`
+      body += `<rect x="${x0}" y="${Y(50)}" width="${x1 - x0}" height="62" fill="${st.accent}" fill-opacity="0.34" stroke="${p.text}" stroke-width="1.4"/>`
       for (let x = x0 + 16; x < x1; x += 16) body += line(x, Y(50), x, Y(112), p.sub, 1)
       for (let x = x0 + 8; x < x1; x += 16) {
         body += `<circle cx="${x - 3}" cy="${Y(66)}" r="3" fill="${p.accent}"/><circle cx="${x + 3}" cy="${Y(84)}" r="3" fill="${p.accent}"/><circle cx="${x - 3}" cy="${Y(100)}" r="3" fill="${p.accent}"/>`
       }
       // Spongy mesophyll: loose round cells with air spaces, vein in the middle.
-      body += `<rect x="${x0}" y="${Y(112)}" width="${x1 - x0}" height="80" fill="none" stroke="${p.text}" stroke-width="1.4"/>`
+      body += `<rect x="${x0}" y="${Y(112)}" width="${x1 - x0}" height="80" fill="${st.accentSoft}" fill-opacity="0.65" stroke="${p.text}" stroke-width="1.4"/>`
       const spongy = [[136, 132], [158, 124], [224, 126], [246, 138], [134, 162], [156, 176], [228, 174], [248, 166], [140, 186], [240, 188]]
       for (const [cx, cy] of spongy) {
-        body += `<circle cx="${cx}" cy="${Y(cy)}" r="11" fill="${p.accent}" fill-opacity="0.1" stroke="${p.sub}" stroke-width="1.2"/>`
+        body += `<circle cx="${cx}" cy="${Y(cy)}" r="11" fill="${st.accentSoft}" stroke="${p.sub}" stroke-width="1.2"/>`
         body += `<circle cx="${cx - 3}" cy="${Y(cy - 2)}" r="2.4" fill="${p.accent}"/><circle cx="${cx + 4}" cy="${Y(cy + 3)}" r="2.4" fill="${p.accent}"/>`
       }
       // Vein (vascular bundle): xylem above, phloem below.
-      body += `<circle cx="190" cy="${Y(152)}" r="21" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/>`
+      body += `<circle cx="190" cy="${Y(152)}" r="21" fill="${st.glass}" stroke="${p.text}" stroke-width="1.6" filter="${st.shadowSm}"/>`
       body += [[182, 142], [194, 140], [188, 150]].map(([cx, cy]) => `<circle cx="${cx}" cy="${Y(cy)}" r="5.5" fill="none" stroke="${p.accent}" stroke-width="1.6"/>`).join('')
       body += [[182, 162], [194, 164], [188, 170]].map(([cx, cy]) => `<circle cx="${cx}" cy="${Y(cy)}" r="4" fill="${p.accent}" fill-opacity="0.4" stroke="${p.sub}" stroke-width="1"/>`).join('')
       // Lower epidermis with a stoma between two guard cells.
-      body += `<rect x="${x0}" y="${Y(192)}" width="${x1 - x0}" height="22" fill="${p.accent}" fill-opacity="0.06"/>`
+      body += `<rect x="${x0}" y="${Y(192)}" width="${x1 - x0}" height="22" fill="${st.accentSoft}"/>`
       body += line(x0, Y(192), x0, Y(214), p.text, 1.6) + line(x1, Y(192), x1, Y(214), p.text, 1.6)
       body += line(x0, Y(192), 176, Y(192), p.text, 1.6) + line(204, Y(192), x1, Y(192), p.text, 1.6)
       body += line(x0, Y(214), 176, Y(214), p.text, 1.6) + line(204, Y(214), x1, Y(214), p.text, 1.6)
       for (let x = x0 + 18; x < x1; x += 18) if (x < 172 || x > 208) body += line(x, Y(192), x, Y(214), p.sub, 1)
-      body += `<ellipse cx="181" cy="${Y(203)}" rx="7" ry="11" fill="${p.accent}" fill-opacity="0.3" stroke="${p.accent}" stroke-width="1.5"/>`
-      body += `<ellipse cx="199" cy="${Y(203)}" rx="7" ry="11" fill="${p.accent}" fill-opacity="0.3" stroke="${p.accent}" stroke-width="1.5"/>`
+      body += `<ellipse cx="181" cy="${Y(203)}" rx="7" ry="11" fill="${st.accent}" fill-opacity="0.75" stroke="${p.accent}" stroke-width="1.5"/>`
+      body += `<ellipse cx="199" cy="${Y(203)}" rx="7" ry="11" fill="${st.accent}" fill-opacity="0.75" stroke="${p.accent}" stroke-width="1.5"/>`
       body += arrow(190, Y(238), 190, Y(220), p.sub, 1.6, 7)
       body += T(190, Y(252), 'CO₂ in', { size: 11, fill: p.sub })
       const anchors = [
@@ -329,7 +341,7 @@ function withLabelDefaults(spec, defaults) {
   }
   return { ...spec, labels: Array.isArray(spec.labels) ? spec.labels : labels }
 }
-const liquid = (p, path) => `<path d="${path}" fill="${p.accent}" fill-opacity="0.18" stroke="none"/>`
+const liquid = (p, path, st) => `<path d="${path}" fill="${st ? st.water : p.accent}" fill-opacity="${st ? 1 : 0.18}" stroke="none"/>`
 
 // ---------------------------------------------------------------------------
 // Titration apparatus: burette in a clamp over a conical flask
@@ -345,17 +357,19 @@ export function titration(spec, p) {
     contentHeight: 284,
     draw: (dy) => {
       const Y = (y) => y + dy
-      let body = ''
+      const st = diagramStyle(p)
+      let body = st.defs
       // Retort stand: base and rod behind everything.
-      body += `<rect x="146" y="${Y(266)}" width="108" height="8" rx="2" fill="${p.sub}"/>`
+      body += `<rect x="146" y="${Y(266)}" width="108" height="8" rx="2" fill="${st.neutral}" filter="${st.shadowSm}"/>`
       body += line(242, Y(266), 242, Y(34), p.text, 3.4)
       // Burette tube with graduations and liquid down to the tap.
-      body += `<rect x="186" y="${Y(18)}" width="16" height="134" fill="${p.bg}" stroke="${p.text}" stroke-width="1.8"/>`
-      body += `<rect x="188" y="${Y(46)}" width="12" height="106" fill="${p.accent}" fill-opacity="0.22"/>`
+      body += `<rect x="186" y="${Y(18)}" width="16" height="134" fill="${st.glass}" stroke="${p.text}" stroke-width="1.8"/>`
+      body += `<rect x="188" y="${Y(46)}" width="12" height="106" fill="${st.water}"/>`
+      body += `<rect x="189" y="${Y(22)}" width="3" height="124" fill="#ffffff" fill-opacity="0.55"/>`
       body += line(188, Y(46), 200, Y(46), p.accent, 2)
       for (let y = 30; y <= 142; y += 14) body += line(196, Y(y), 202, Y(y), p.sub, 1)
       // Clamp from the rod gripping the burette.
-      body += `<rect x="202" y="${Y(60)}" width="40" height="8" fill="${p.sub}"/>`
+      body += `<rect x="202" y="${Y(60)}" width="40" height="8" fill="${st.neutral}"/>`
       body += `<rect x="183" y="${Y(57)}" width="22" height="14" rx="3" fill="none" stroke="${p.text}" stroke-width="2"/>`
       // Tap and jet, with a falling drop.
       body += `<rect x="182" y="${Y(152)}" width="24" height="10" rx="2" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/>`
@@ -363,11 +377,13 @@ export function titration(spec, p) {
       body += `<path d="M 188 ${Y(162)} L 200 ${Y(162)} L 195 ${Y(180)} L 193 ${Y(180)} Z" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/>`
       body += `<path d="M 194 ${Y(186)} q 4 6 0 9 q -4 -3 0 -9" fill="${p.accent}"/>`
       // Conical flask on a white tile.
-      body += liquid(p, `M 164 ${Y(234)} L 224 ${Y(234)} L 230 ${Y(252)} L 158 ${Y(252)} Z`)
+      body += `<path d="M 183 ${Y(196)} L 183 ${Y(210)} L 156 ${Y(252)} L 232 ${Y(252)} L 205 ${Y(210)} L 205 ${Y(196)} Z" fill="${st.glass}" stroke="none"/>`
+      body += liquid(p, `M 164 ${Y(234)} L 224 ${Y(234)} L 230 ${Y(252)} L 158 ${Y(252)} Z`, st)
       body += `<path d="M 183 ${Y(196)} L 183 ${Y(210)} L 156 ${Y(252)} L 232 ${Y(252)} L 205 ${Y(210)} L 205 ${Y(196)}" fill="none" stroke="${p.text}" stroke-width="1.9" stroke-linejoin="round"/>`
+      body += `<path d="M 188 ${Y(214)} L 168 ${Y(246)}" stroke="#ffffff" stroke-opacity="0.65" stroke-width="3" stroke-linecap="round"/>`
       body += line(180, Y(196), 208, Y(196), p.text, 2.4)
       body += line(166, Y(234), 222, Y(234), p.accent, 1.8)
-      body += `<rect x="148" y="${Y(254)}" width="92" height="9" fill="${p.bg}" stroke="${p.sub}" stroke-width="1.4"/>`
+      body += `<rect x="148" y="${Y(254)}" width="92" height="9" fill="${st.neutral}" fill-opacity="0.55" stroke="${p.sub}" stroke-width="1.4" filter="${st.shadowSm}"/>`
       const anchors = [
         { id: 'burette', label: 'Burette', side: 'left', x: 188, y: Y(96) },
         { id: 'tap', label: 'Tap', side: 'left', x: 184, y: Y(157), aliases: ['stopcock'] },
@@ -395,10 +411,14 @@ export function distillation(spec, p) {
     contentHeight: 284,
     draw: (dy) => {
       const Y = (y) => y + dy
-      let body = ''
+      const st = diagramStyle(p)
+      const flame = st.sphereFor('#f59e0b')
+      let body = st.defs + flame.def
       // Round-bottom flask with mixture, heated from below.
-      body += liquid(p, `M 128 ${Y(206)} A 34 34 0 0 0 188 ${Y(206)} Z`)
+      body += `<circle cx="158" cy="${Y(198)}" r="34" fill="${st.glass}" stroke="none"/>`
+      body += liquid(p, `M 128 ${Y(206)} A 34 34 0 0 0 188 ${Y(206)} Z`, st)
       body += `<circle cx="158" cy="${Y(198)}" r="34" fill="none" stroke="${p.text}" stroke-width="1.9"/>`
+      body += `<path d="M 136 ${Y(182)} A 30 30 0 0 1 152 ${Y(168)}" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3.4" stroke-linecap="round"/>`
       body += line(128, Y(206), 188, Y(206), p.accent, 1.8)
       body += ribosomes(p, [[146, Y(222)], [158, Y(226)], [170, Y(222)]])
       body += `<path d="M 148 ${Y(168)} L 148 ${Y(122)} L 168 ${Y(122)} L 168 ${Y(168)}" fill="none" stroke="${p.text}" stroke-width="1.9"/>`
@@ -407,7 +427,7 @@ export function distillation(spec, p) {
       body += `<circle cx="158" cy="${Y(128)}" r="4" fill="${p.accent}"/>`
       for (let y = 74; y <= 118; y += 11) body += line(158, Y(y), 164, Y(y), p.sub, 1)
       // Heat source under the flask.
-      body += `<path d="M 158 ${Y(238)} q 12 14 4 26 q -4 6 -8 0 q -8 -12 4 -26" fill="${p.accent}" fill-opacity="0.45" stroke="${p.accent}" stroke-width="1.4"/>`
+      body += `<path d="M 158 ${Y(236)} q 13 15 4 28 q -4 6 -8 0 q -9 -13 4 -28" fill="${flame.fill}" stroke="#d97706" stroke-width="1.4" filter="${st.shadowSm}"/>`
       body += line(132, Y(270), 184, Y(270), p.text, 3)
       // Condenser: jacketed diagonal tube, water in at the low end, out at
       // the high end (so the jacket stays full).
@@ -418,12 +438,13 @@ export function distillation(spec, p) {
       const len = Math.hypot(dx, dyy)
       const nx = (-dyy / len) * 11
       const ny = (dx / len) * 11
-      body += `<polygon points="${r1(a[0] + nx)},${r1(a[1] + ny)} ${r1(b[0] + nx)},${r1(b[1] + ny)} ${r1(b[0] - nx)},${r1(b[1] - ny)} ${r1(a[0] - nx)},${r1(a[1] - ny)}" fill="${p.accent}" fill-opacity="0.1" stroke="${p.text}" stroke-width="1.7"/>`
+      body += `<polygon points="${r1(a[0] + nx)},${r1(a[1] + ny)} ${r1(b[0] + nx)},${r1(b[1] + ny)} ${r1(b[0] - nx)},${r1(b[1] - ny)} ${r1(a[0] - nx)},${r1(a[1] - ny)}" fill="${st.water}" fill-opacity="0.55" stroke="${p.text}" stroke-width="1.7"/>`
       body += line(a[0], a[1], b[0] + 4, b[1] + 4, p.text, 2.2)
       body += arrow(191, Y(136), 205, Y(121), p.accent, 2, 7)
       body += arrow(213, Y(213), 227, Y(198), p.accent, 2, 7)
       // Receiving flask catching the distillate.
-      body += liquid(p, `M 232 ${Y(252)} L 258 ${Y(252)} L 262 ${Y(264)} L 228 ${Y(264)} Z`)
+      body += `<path d="M 238 ${Y(222)} L 238 ${Y(234)} L 224 ${Y(264)} L 266 ${Y(264)} L 252 ${Y(234)} L 252 ${Y(222)} Z" fill="${st.glass}" stroke="none"/>`
+      body += liquid(p, `M 232 ${Y(252)} L 258 ${Y(252)} L 262 ${Y(264)} L 228 ${Y(264)} Z`, st)
       body += `<path d="M 238 ${Y(222)} L 238 ${Y(234)} L 224 ${Y(264)} L 266 ${Y(264)} L 252 ${Y(234)} L 252 ${Y(222)}" fill="none" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
       body += `<path d="M 245 ${Y(210)} q 4 6 0 9 q -4 -3 0 -9" fill="${p.accent}"/>`
       const anchors = [
@@ -454,22 +475,25 @@ export function electrolysis(spec, p) {
     contentHeight: 276,
     draw: (dy) => {
       const Y = (y) => y + dy
-      let body = ''
+      const st = diagramStyle(p)
+      let body = st.defs
       // DC power supply with + on the anode side, − on the cathode side.
-      body += `<rect x="158" y="${Y(18)}" width="64" height="32" rx="5" fill="${p.bg}" stroke="${p.text}" stroke-width="1.9"/>`
+      body += `<rect x="158" y="${Y(18)}" width="64" height="32" rx="5" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.9" filter="${st.shadowSm}"/>`
       body += T(176, Y(40), '+', { size: 17, weight: 700, fill: p.accent })
       body += T(204, Y(40), '-', { size: 17, weight: 700, fill: p.text })
       body += `<path d="M 172 ${Y(50)} L 172 ${Y(66)} L 150 ${Y(66)} L 150 ${Y(92)}" fill="none" stroke="${p.text}" stroke-width="1.8"/>`
       body += `<path d="M 208 ${Y(50)} L 208 ${Y(66)} L 230 ${Y(66)} L 230 ${Y(92)}" fill="none" stroke="${p.text}" stroke-width="1.8"/>`
       // Beaker of electrolyte.
-      body += `<rect x="128" y="${Y(146)}" width="124" height="98" fill="${p.accent}" fill-opacity="0.12"/>`
+      body += `<path d="M 124 ${Y(112)} L 132 ${Y(244)} L 248 ${Y(244)} L 256 ${Y(112)} Z" fill="${st.glass}" stroke="none"/>`
+      body += `<rect x="128" y="${Y(146)}" width="124" height="98" fill="${st.water}"/>`
       body += `<path d="M 124 ${Y(112)} L 132 ${Y(244)} L 248 ${Y(244)} L 256 ${Y(112)}" fill="none" stroke="${p.text}" stroke-width="1.9" stroke-linejoin="round"/>`
+      body += `<path d="M 138 ${Y(124)} L 143 ${Y(232)}" stroke="#ffffff" stroke-opacity="0.55" stroke-width="4" stroke-linecap="round"/>`
       body += line(128, Y(146), 252, Y(146), p.accent, 1.8)
       // Graphite electrodes dipping into the electrolyte, bubbles rising.
-      body += `<rect x="145" y="${Y(92)}" width="10" height="118" fill="${p.sub}"/>`
-      body += `<rect x="225" y="${Y(92)}" width="10" height="118" fill="${p.sub}"/>`
+      body += `<rect x="145" y="${Y(92)}" width="10" height="118" fill="${st.neutral}" stroke="${p.text}" stroke-width="0.8"/>`
+      body += `<rect x="225" y="${Y(92)}" width="10" height="118" fill="${st.neutral}" stroke="${p.text}" stroke-width="0.8"/>`
       const bubbles = [[136, 182], [162, 182], [140, 166], [160, 156], [218, 190], [242, 176], [220, 162], [240, 154]]
-      for (const [cx, cy] of bubbles) body += `<circle cx="${cx}" cy="${Y(cy)}" r="3.4" fill="none" stroke="${p.accent}" stroke-width="1.3"/>`
+      for (const [cx, cy] of bubbles) body += `<circle cx="${cx}" cy="${Y(cy)}" r="3.4" fill="#ffffff" fill-opacity="0.45" stroke="${p.accent}" stroke-width="1.3"/><circle cx="${cx - 1.2}" cy="${Y(cy - 1.2)}" r="1" fill="#ffffff"/>`
       const anchors = [
         { id: 'anode', label: 'Anode (+)', side: 'left', x: 147, y: Y(122), aliases: ['positive_electrode'] },
         { id: 'electrolyte', label: 'Electrolyte', side: 'left', x: 142, y: Y(212), aliases: ['solution'] },

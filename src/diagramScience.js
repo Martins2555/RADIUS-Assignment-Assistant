@@ -2,7 +2,10 @@
 // molecule layout, pendulum, lever/moments, buoyancy and logic gates. The
 // model supplies only the parameters (angles, element, formula, forces);
 // every angle, shell, bond, moment, submerged fraction and truth-table row
-// is computed here, so the drawing always agrees with the physics.
+// is computed here, so the drawing always agrees with the physics. Solid
+// forms (glass prism, atom/nucleus/bob spheres, water, blocks) use the
+// shared theme-aware gradients from diagramStyle.js.
+import { diagramStyle } from './diagramStyle.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const W = 380
@@ -31,7 +34,9 @@ const deg = (rad) => (rad * 180) / Math.PI
 const rad = (d) => (d * Math.PI) / 180
 
 function T(x, y, label, { size = 12, anchor = 'middle', weight = 400, fill, italic, halo } = {}) {
-  return `<text x="${r1(clamp(x, 2, W - 2))}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${halo ? ` stroke="${halo}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"` : ''} fill="${fill}" font-family="${FONT}">${esc(label)}</text>`
+  const attrs = `x="${r1(clamp(x, 2, W - 2))}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''} font-family="${FONT}"`
+  const under = halo ? `<text ${attrs} stroke="${halo}" stroke-width="3.6" stroke-linejoin="round" fill="${halo}">${esc(label)}</text>` : ''
+  return `${under}<text ${attrs} fill="${fill}">${esc(label)}</text>`
 }
 const line = (x1, y1, x2, y2, stroke, w = 1.5, dash) =>
   `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`
@@ -101,9 +106,14 @@ export function prism(spec, p) {
     { from: apexPt, to: br, normal: [Math.cos(a), Math.sin(a)] },
     { from: bl, to: br, normal: [0, -1] },
   ]
-  let body = titleSvg(spec, p, 'Refraction through a prism')
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, 'Refraction through a prism')
   const tri = [apexPt, bl, br].map((pt) => S(pt).map(r1).join(',')).join(' ')
-  body += `<polygon points="${tri}" fill="${p.accent}" fill-opacity="0.09" stroke="${p.text}" stroke-width="2" stroke-linejoin="round"/>`
+  body += `<polygon points="${tri}" fill="${st.glass}" stroke="${p.text}" stroke-width="2" stroke-linejoin="round" filter="${st.shadow}"/>`
+  // Glass facet highlight down the left face.
+  const [ax, ay] = S(apexPt)
+  const [lx, ly] = S(bl)
+  body += `<path d="M ${r1(ax - 4)} ${r1(ay + 14)} L ${r1(lx + 16)} ${r1(ly - 12)}" stroke="#ffffff" stroke-opacity="0.65" stroke-width="4" stroke-linecap="round"/>`
 
   // Incident ray onto the left face, then trace with real Snell/reflection.
   const hit0 = vAdd(apexPt, vMul(vSub(bl, apexPt), 0.46))
@@ -174,10 +184,11 @@ export function prism(spec, p) {
 function prismTir(spec, p) {
   const n = clamp(num(spec.n ?? spec.refractiveIndex, 1.5), 1.01, 2.6)
   const critical = deg(Math.asin(1 / n))
-  let body = titleSvg(spec, p, 'Total internal reflection in a prism')
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, 'Total internal reflection in a prism')
   // Right-angle prism: ray enters the vertical face along the normal, meets
   // the hypotenuse at 45°, reflects, and leaves through the base.
-  body += `<polygon points="150,84 150,232 298,232" fill="${p.accent}" fill-opacity="0.09" stroke="${p.text}" stroke-width="2" stroke-linejoin="round"/>`
+  body += `<polygon points="150,84 150,232 298,232" fill="${st.glass}" stroke="${p.text}" stroke-width="2" stroke-linejoin="round" filter="${st.shadow}"/><path d="M 162 100 L 162 218" stroke="#ffffff" stroke-opacity="0.65" stroke-width="4" stroke-linecap="round"/>`
   body += arrow(66, 152, 150, 152, p.accent, 2.4)
   body += arrow(150, 152, 218, 152, p.accent, 2.4)
   body += arrow(218, 152, 218, 232, p.accent, 2.4)
@@ -240,25 +251,26 @@ export function bohr(spec, p) {
   const cx = 178
   const cy = 158
   const radii = shells.map((_, i) => 50 + i * 27)
-  let body = titleSvg(spec, p, el ? `Bohr model of ${el[2].toLowerCase()}` : 'Bohr model')
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, el ? `Bohr model of ${el[2].toLowerCase()}` : 'Bohr model')
   radii.forEach((r, i) => {
     body += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${p.sub}" stroke-width="1.3"/>`
     const count = shells[i]
     for (let k = 0; k < count; k++) {
       const ang = rad(-90 + i * 24 + (k * 360) / count)
-      body += `<circle cx="${r1(cx + r * Math.cos(ang))}" cy="${r1(cy + r * Math.sin(ang))}" r="5" fill="${p.accent}"/>`
+      body += `<circle cx="${r1(cx + r * Math.cos(ang))}" cy="${r1(cy + r * Math.sin(ang))}" r="5.5" fill="${st.sphere}" stroke="${p.accent}" stroke-width="0.8"/>`
     }
     body += T(cx + r + 13, cy + 4, String(count), { size: 12, weight: 700, fill: p.accent })
   })
-  body += `<circle cx="${cx}" cy="${cy}" r="29" fill="${p.accent}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+  body += `<circle cx="${cx}" cy="${cy}" r="29" fill="${st.sphere}" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/>`
   // Centre is the nucleus: element symbol (+ proton count) when the element
   // is known, otherwise just "Nucleus" — never the electron count ("20e-"
   // in the middle teaches the wrong thing; the count is in the footer).
   if (el) {
-    body += T(cx, cy + 1, el[1], { size: 17, weight: 700, fill: p.text })
-    body += T(cx, cy + 17, `${el[0]}p+`, { size: 11, fill: p.sub })
+    body += T(cx, cy + 1, el[1], { size: 17, weight: 700, fill: '#111827' })
+    body += T(cx, cy + 17, `${el[0]}p+`, { size: 11, weight: 600, fill: '#1f2937' })
   } else {
-    body += T(cx, cy + 5, 'Nucleus', { size: 13, weight: 700, fill: p.text })
+    body += T(cx, cy + 5, 'Nucleus', { size: 13, weight: 700, fill: '#111827' })
   }
   const outer = shells[shells.length - 1]
   body += foot(p, cy + radii[radii.length - 1] + 34, [
@@ -412,7 +424,18 @@ export function molecule(spec, p) {
   const cx = 190 - ((Math.max(...xs) + Math.min(...xs)) / 2) * scale
   const cy = 148 + ((Math.max(...ys) + Math.min(...ys)) / 2) * scale
   const P = (a) => [cx + a[1] * scale, cy - a[2] * scale]
-  let body = titleSvg(spec, p, title)
+  const st = diagramStyle(p)
+  const atomBase = { O: p.accent, H: '#e5e7eb', C: p.sub, N: '#60a5fa', Cl: '#4ade80', S: '#facc15', Na: '#c084fc' }
+  const atomSphere = {}
+  let sphereDefs = ''
+  for (const a of atoms) {
+    if (!atomSphere[a[0]]) {
+      const sphere = st.sphereFor(atomBase[a[0]] || p.sub)
+      atomSphere[a[0]] = sphere.fill
+      sphereDefs += sphere.def
+    }
+  }
+  let body = st.defs + sphereDefs + titleSvg(spec, p, title)
   for (const [u, v, order] of bonds) {
     const [x1, y1] = P(atoms[u])
     const [x2, y2] = P(atoms[v])
@@ -422,17 +445,17 @@ export function molecule(spec, p) {
     const rV = ATOM_R[atoms[v][0]] || 20
     const offsets = order === 2 ? [-4.5, 4.5] : order === 3 ? [-7, 0, 7] : [0]
     for (const off of offsets) {
-      body += line(x1 + d[0] * rU + nrm[0] * off, y1 + d[1] * rU + nrm[1] * off,
-        x2 - d[0] * rV + nrm[0] * off, y2 - d[1] * rV + nrm[1] * off, p.text, 2.2)
+      body += line(x1 + d[0] * rU * 0.55 + nrm[0] * off, y1 + d[1] * rU * 0.55 + nrm[1] * off,
+        x2 - d[0] * rV * 0.55 + nrm[0] * off, y2 - d[1] * rV * 0.55 + nrm[1] * off, p.sub, 5)
+      body += line(x1 + d[0] * rU * 0.55 + nrm[0] * off, y1 + d[1] * rU * 0.55 + nrm[1] * off,
+        x2 - d[0] * rV * 0.55 + nrm[0] * off, y2 - d[1] * rV * 0.55 + nrm[1] * off, '#ffffff', 1.6)
     }
   }
   atoms.forEach((a) => {
     const [x, y] = P(a)
     const r = ATOM_R[a[0]] || 20
-    const fill = a[0] === 'O' ? p.accent : a[0] === 'H' ? p.bg : p.sub
-    const opacity = a[0] === 'H' ? 1 : 0.28
-    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="${r}" fill="${fill}" fill-opacity="${opacity}" stroke="${p.text}" stroke-width="1.7"/>`
-    body += T(x, y + 5, a[0], { size: a[0].length > 1 ? 13 : 15, weight: 700, fill: p.text })
+    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="${r}" fill="${atomSphere[a[0]]}" stroke="${p.text}" stroke-width="1.4" filter="${st.shadowSm}"/>`
+    body += T(x, y + 5, a[0], { size: a[0].length > 1 ? 13 : 15, weight: 700, fill: '#111827' })
   })
   if (spec.lonePairs) {
     atoms.forEach((a, i) => {
@@ -466,14 +489,15 @@ export function pendulum(spec, p) {
   const pivot = [190, 56]
   const stringPx = 168
   const bob = [pivot[0] + stringPx * Math.sin(rad(angle)), pivot[1] + stringPx * Math.cos(rad(angle))]
-  let body = titleSvg(spec, p, 'Simple pendulum')
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, 'Simple pendulum')
   body += line(140, 48, 240, 48, p.text, 3)
   for (let x = 146; x <= 234; x += 14) body += line(x, 48, x - 7, 38, p.sub, 1.4)
   body += line(pivot[0], pivot[1], pivot[0], pivot[1] + stringPx, p.sub, 1.2, '5 4')
   body += `<circle cx="${pivot[0]}" cy="${pivot[1] + stringPx}" r="17" fill="none" stroke="${p.sub}" stroke-width="1.3" stroke-dasharray="4 4"/>`
   body += line(pivot[0], pivot[1], bob[0], bob[1], p.text, 2)
-  body += `<circle cx="${r1(bob[0])}" cy="${r1(bob[1])}" r="18" fill="${p.accent}" fill-opacity="0.25" stroke="${p.text}" stroke-width="1.8"/>`
-  if (spec.mass != null) body += T(bob[0], bob[1] + 5, `${fmt(num(spec.mass))} kg`, { size: 10, weight: 700, fill: p.text })
+  body += `<circle cx="${r1(bob[0])}" cy="${r1(bob[1])}" r="18" fill="${st.sphere}" stroke="${p.text}" stroke-width="1.8" filter="${st.shadow}"/>`
+  if (spec.mass != null) body += T(bob[0], bob[1] + 5, `${fmt(num(spec.mass))} kg`, { size: 10, weight: 700, fill: '#111827' })
   // Angle arc between the dashed vertical and the string.
   const arcR = 52
   const arcEnd = [pivot[0] + arcR * Math.sin(rad(angle)), pivot[1] + arcR * Math.cos(rad(angle))]
@@ -520,14 +544,15 @@ export function lever(spec, p) {
   const fx = 64 + 252 * (dLoad / (dLoad + dEffort))
   const fy = 168
   const beamY = (x) => fy - 26 + Math.tan(rad(tilt)) * (x - fx)
-  let body = titleSvg(spec, p, 'Lever and moments')
-  body += `<polygon points="${r1(fx - 24)},${fy + 34} ${r1(fx + 24)},${fy + 34} ${r1(fx)},${fy - 22}" fill="${p.accent}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, 'Lever and moments')
+  body += `<polygon points="${r1(fx - 24)},${fy + 34} ${r1(fx + 24)},${fy + 34} ${r1(fx)},${fy - 22}" fill="${st.accent}" fill-opacity="0.85" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round" filter="${st.shadowSm}"/>`
   body += line(52, fy + 34, 328, fy + 34, p.text, 2.4)
   for (let x = 60; x <= 320; x += 16) body += line(x, fy + 34, x - 7, fy + 43, p.sub, 1.2)
   body += T(fx, fy + 58, 'Fulcrum', { size: 11.5, fill: p.sub })
   body += line(64, beamY(64), 316, beamY(316), p.text, 5)
   // Load box on the left, effort arrow on the right.
-  body += `<rect x="66" y="${r1(beamY(88) - 46)}" width="46" height="42" rx="4" fill="${p.accent}" fill-opacity="0.22" stroke="${p.text}" stroke-width="1.8"/>`
+  body += `<rect x="66" y="${r1(beamY(88) - 46)}" width="46" height="42" rx="4" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/><rect x="69" y="${r1(beamY(88) - 43)}" width="40" height="7" rx="3" fill="#ffffff" fill-opacity="0.45"/>`
   body += T(89, beamY(88) - 20, Number.isFinite(load) ? `${fmt(load)} ${forceUnit}` : 'Load', { size: 12.5, weight: 700, fill: p.text })
   body += T(89, beamY(88) - 58, 'Load', { size: 11.5, fill: p.sub })
   body += arrow(292, beamY(292) - 62, 292, beamY(292) - 6, p.accent, 2.6, 10)
@@ -565,11 +590,12 @@ export function buoyancy(spec, p) {
   const blockX = 190 - blockW / 2
   const blockBottom = sinks ? tank.bottom - 2 : tank.water + shown * blockH
   const blockTop = blockBottom - blockH
-  let body = titleSvg(spec, p, 'Buoyancy and upthrust')
-  body += `<rect x="${tank.x0}" y="${tank.water}" width="${tank.x1 - tank.x0}" height="${tank.bottom - tank.water}" fill="${p.accent}" fill-opacity="0.14"/>`
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, 'Buoyancy and upthrust')
+  body += `<rect x="${tank.x0}" y="${tank.water}" width="${tank.x1 - tank.x0}" height="${tank.bottom - tank.water}" fill="${st.water}"/>`
   body += `<path d="M ${tank.x0} ${tank.water} q 14 -6 28 0 t 28 0 t 28 0 t 28 0 t 28 0 t 28 0 t 28 0 t 28 0" fill="none" stroke="${p.accent}" stroke-width="1.8"/>`
   body += `<path d="M ${tank.x0 - 6} ${tank.top} L ${tank.x0} ${tank.bottom} L ${tank.x1} ${tank.bottom} L ${tank.x1 + 6} ${tank.top}" fill="none" stroke="${p.text}" stroke-width="2" stroke-linejoin="round"/>`
-  body += `<rect x="${blockX}" y="${r1(blockTop)}" width="${blockW}" height="${blockH}" fill="${p.sub}" fill-opacity="0.3" stroke="${p.text}" stroke-width="2"/>`
+  body += `<rect x="${blockX}" y="${r1(blockTop)}" width="${blockW}" height="${blockH}" rx="4" fill="${st.neutral}" stroke="${p.text}" stroke-width="2" filter="${st.shadowSm}"/><rect x="${blockX + 4}" y="${r1(blockTop + 4)}" width="${blockW - 8}" height="9" rx="4" fill="#ffffff" fill-opacity="0.4"/>`
   if (Number.isFinite(rhoObj)) body += T(190, blockTop + 22, `${fmt(rhoObj)} kg/m³`, { size: 12, weight: 700, fill: p.text })
   if (!Number.isFinite(rhoObj)) body += T(190, blockTop + 26, 'Block', { size: 11.5, fill: p.text })
   const weightLen = sinks ? 58 : 46
@@ -620,7 +646,8 @@ export function logicGate(spec, p) {
   const gh = 84
   const gx = 158
   const gw = 74
-  let body = titleSvg(spec, p, `${gate} gate`)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p, `${gate} gate`)
   const inputYs = n === 1 ? [gy + gh / 2] : inputLabels.map((_, i) => gy + 18 + (i * (gh - 36)) / (n - 1))
   inputYs.forEach((y, i) => {
     body += line(84, y, gx + (gate === 'OR' || gate === 'NOR' || gate === 'XOR' || gate === 'XNOR' ? 10 : 0), y, p.text, 2)
@@ -629,16 +656,16 @@ export function logicGate(spec, p) {
   const bubble = ['NOT', 'NAND', 'NOR', 'XNOR'].includes(gate)
   const outX = gx + gw + (bubble ? 16 : 0)
   if (gate === 'AND' || gate === 'NAND') {
-    body += `<path d="M ${gx} ${gy} L ${gx + gw - gh / 2} ${gy} A ${gh / 2} ${gh / 2} 0 0 1 ${gx + gw - gh / 2} ${gy + gh} L ${gx} ${gy + gh} Z" fill="${p.accent}" fill-opacity="0.12" stroke="${p.text}" stroke-width="2.2"/>`
+    body += `<path d="M ${gx} ${gy} L ${gx + gw - gh / 2} ${gy} A ${gh / 2} ${gh / 2} 0 0 1 ${gx + gw - gh / 2} ${gy + gh} L ${gx} ${gy + gh} Z" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="2.2" filter="${st.shadowSm}"/>`
   } else if (gate === 'NOT') {
-    body += `<polygon points="${gx},${gy} ${gx},${gy + gh} ${gx + gw},${gy + gh / 2}" fill="${p.accent}" fill-opacity="0.12" stroke="${p.text}" stroke-width="2.2" stroke-linejoin="round"/>`
+    body += `<polygon points="${gx},${gy} ${gx},${gy + gh} ${gx + gw},${gy + gh / 2}" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="2.2" filter="${st.shadowSm}" stroke-linejoin="round"/>`
   } else {
-    body += `<path d="M ${gx} ${gy} Q ${gx + 22} ${gy + gh / 2} ${gx} ${gy + gh} Q ${gx + gw * 0.72} ${gy + gh} ${gx + gw} ${gy + gh / 2} Q ${gx + gw * 0.72} ${gy} ${gx} ${gy} Z" fill="${p.accent}" fill-opacity="0.12" stroke="${p.text}" stroke-width="2.2" stroke-linejoin="round"/>`
+    body += `<path d="M ${gx} ${gy} Q ${gx + 22} ${gy + gh / 2} ${gx} ${gy + gh} Q ${gx + gw * 0.72} ${gy + gh} ${gx + gw} ${gy + gh / 2} Q ${gx + gw * 0.72} ${gy} ${gx} ${gy} Z" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="2.2" filter="${st.shadowSm}" stroke-linejoin="round"/>`
     if (gate === 'XOR' || gate === 'XNOR') {
       body += `<path d="M ${gx - 12} ${gy} Q ${gx + 10} ${gy + gh / 2} ${gx - 12} ${gy + gh}" fill="none" stroke="${p.text}" stroke-width="2.2"/>`
     }
   }
-  if (bubble) body += `<circle cx="${gx + gw + 8}" cy="${gy + gh / 2}" r="8" fill="${p.bg}" stroke="${p.text}" stroke-width="2.2"/>`
+  if (bubble) body += `<circle cx="${gx + gw + 8}" cy="${gy + gh / 2}" r="8" fill="${st.sphereNeutral}" stroke="${p.text}" stroke-width="2.2"/>`
   body += line(outX, gy + gh / 2, 300, gy + gh / 2, p.text, 2)
   body += T(314, gy + gh / 2 + 5, outputLabel, { size: 14, weight: 700, fill: p.text })
   body += T(gx + gw / 2 - 4, gy + gh + 24, gate, { size: 13, weight: 700, fill: p.accent })
@@ -651,7 +678,7 @@ export function logicGate(spec, p) {
   const ty = gy + gh + 44
   const rowH = 25
   body += `<rect x="${tx}" y="${ty}" width="${tableW}" height="${rowH * (rows + 1)}" fill="none" stroke="${p.sub}" stroke-width="1.4"/>`
-  body += `<rect x="${tx}" y="${ty}" width="${tableW}" height="${rowH}" fill="${p.accent}" fill-opacity="0.16"/>`
+  body += `<rect x="${tx}" y="${ty}" width="${tableW}" height="${rowH}" fill="${st.accentSoft}"/>`
   for (let c = 1; c <= n; c++) body += line(tx + c * colW, ty, tx + c * colW, ty + rowH * (rows + 1), p.sub, 1)
   for (let r = 1; r <= rows; r++) body += line(tx, ty + r * rowH, tx + tableW, ty + r * rowH, p.sub, 1)
   ;[...inputLabels, outputLabel].forEach((label, c) => {

@@ -10,6 +10,7 @@ import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
 import { plantCell, animalCell, leafSection, titration, distillation, electrolysis } from './diagramTemplates.js'
 import { prism, bohr, molecule, pendulum, lever, buoyancy, logicGate, computePrism, resolveElement, bohrShellsFor, fmtAngle } from './diagramScience.js'
+import { diagramStyle } from './diagramStyle.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -173,8 +174,9 @@ function miller(spec, p) {
   const hidden = [[[0, 0, 0], [1, 0, 0]], [[0, 0, 0], [0, 1, 0]], [[0, 0, 0], [0, 0, 1]]]
   const seg = (a, b, stroke, w, dash) => line(...P(...a), ...P(...b), stroke, w, dash)
 
-  let body = ''
-  body += `<polygon points="${poly}" fill="${p.accent}" fill-opacity="0.3"/>`
+  const st = diagramStyle(p)
+  let body = st.defs
+  body += `<polygon points="${poly}" fill="${st.accentSoft}" fill-opacity="0.95"/>`
   hidden.forEach(([a, b]) => { body += seg(a, b, p.sub, 1.2, '5 4') })
   solid.forEach(([a, b]) => { body += seg(a, b, p.text, 1.6) })
   body += `<polygon points="${poly}" fill="none" stroke="${p.accent}" stroke-width="2.2" stroke-linejoin="round"/>`
@@ -203,17 +205,17 @@ function miller(spec, p) {
     if (h > 0) {
       const A = P(1 / h, 0, 0)
       body += line(A[0], A[1] + 5, A[0], 301, p.sub, 0.8, '3 3')
-      body += `<circle cx="${r1(A[0])}" cy="${r1(A[1])}" r="4.5" fill="${p.accent}"/>`
+      body += `<circle cx="${r1(A[0])}" cy="${r1(A[1])}" r="5" fill="${st.sphere}" stroke="${p.accent}" stroke-width="0.9"/>`
       body += T(A[0], 316, `x = ${fr(h)}`, { size: 13, weight: 600, fill: p.accent, halo: p.bg })
     }
     if (k > 0) {
       const B = P(0, 1 / k, 0)
-      body += `<circle cx="${r1(B[0])}" cy="${r1(B[1])}" r="4.5" fill="${p.accent}"/>`
+      body += `<circle cx="${r1(B[0])}" cy="${r1(B[1])}" r="5" fill="${st.sphere}" stroke="${p.accent}" stroke-width="0.9"/>`
       body += T(B[0] + 12, B[1] + 26, `y = ${fr(k)}`, { size: 13, weight: 600, fill: p.accent, anchor: 'start', halo: p.bg })
     }
     if (l > 0) {
       const C = P(0, 0, 1 / l)
-      body += `<circle cx="${r1(C[0])}" cy="${r1(C[1])}" r="4.5" fill="${p.accent}"/>`
+      body += `<circle cx="${r1(C[0])}" cy="${r1(C[1])}" r="5" fill="${st.sphere}" stroke="${p.accent}" stroke-width="0.9"/>`
       body += line(C[0] - 6, C[1], C[0] - 34, C[1], p.sub, 0.8, '3 3')
       body += T(C[0] - 38, C[1] + 5, `z = ${fr(l)}`, { size: 13, weight: 600, fill: p.accent, anchor: 'end', halo: p.bg })
     }
@@ -226,7 +228,7 @@ function miller(spec, p) {
   else sub = 'Intercepts: ' + [[h, 'x'], [k, 'y'], [l, 'z']].map(([i, a]) => `${a} = ${i === 0 ? '\u221E' : fr(i)}`).join(',  ')
   body += T(190, 363, sub, { size: 12, fill: p.sub })
 
-  body += `<rect x="64" y="378" width="16" height="10" rx="2" fill="${p.accent}" fill-opacity="0.3" stroke="${p.accent}" stroke-width="1.4"/>`
+  body += `<rect x="64" y="378" width="16" height="10" rx="2" fill="${st.accentSoft}" fill-opacity="0.95" stroke="${p.accent}" stroke-width="1.4"/>`
   body += T(86, 387, `${idx} plane`, { size: 12, fill: p.sub, anchor: 'start' })
   body += line(190, 383, 214, 383, p.sub, 1.2, '5 4')
   body += T(220, 387, 'hidden edge', { size: 12, fill: p.sub, anchor: 'start' })
@@ -244,7 +246,8 @@ function fbd(spec, p) {
   const forces = (Array.isArray(spec.forces) ? spec.forces : []).slice(0, 8)
   const kind = String(spec.object || 'block').toLowerCase()
   const colors = [p.accent, '#e5645b', '#4aa3ff', '#e8a33d', '#a678f5', '#2fbf9b', '#f06fa8', '#8fbf3f']
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   let cx
   let cy
 
@@ -255,15 +258,15 @@ function fbd(spec, p) {
     body += line(40, gy, 340, gy, p.sub, 1.6)
     for (let x = 48; x < 340; x += 12) body += line(x, gy, x - 8, gy + 9, p.sub, 1)
     if (kind === 'particle' || kind === 'point') body += `<circle cx="${cx}" cy="${cy}" r="6" fill="${p.text}"/>`
-    else if (kind === 'sphere' || kind === 'ball') body += `<circle cx="${cx}" cy="${gy - 22}" r="22" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>`
-    else body += `<rect x="${cx - 32}" y="${cy - 22}" width="64" height="44" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>`
+    else if (kind === 'sphere' || kind === 'ball') body += `<circle cx="${cx}" cy="${gy - 22}" r="22" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/>`
+    else body += `<rect x="${cx - 32}" y="${cy - 22}" width="64" height="44" rx="3" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/>`
   } else {
     const ax = 40
     const ay = 290
     const L = Math.min(300 / Math.cos(th), 190 / Math.sin(th), 330)
     const bx = ax + L * Math.cos(th)
     const ty = ay - L * Math.sin(th)
-    body += `<polygon points="${ax},${ay} ${r1(bx)},${ay} ${r1(bx)},${r1(ty)}" fill="${p.sub}" fill-opacity="0.12" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
+    body += `<polygon points="${ax},${ay} ${r1(bx)},${ay} ${r1(bx)},${r1(ty)}" fill="${st.neutral}" fill-opacity="0.45" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
     const s = L * 0.55
     const hh = kind === 'particle' ? 0 : 22
     const sx = ax + s * Math.cos(th)
@@ -275,9 +278,9 @@ function fbd(spec, p) {
     } else if (kind === 'sphere' || kind === 'ball') {
       cx = sx - Math.sin(th) * 22
       cy = sy - Math.cos(th) * 22
-      body += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="22" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>`
+      body += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="22" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/>`
     } else {
-      body += `<rect x="${r1(cx - 32)}" y="${r1(cy - 22)}" width="64" height="44" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8" transform="rotate(${r1(-incl)} ${r1(cx)} ${r1(cy)})"/>`
+      body += `<rect x="${r1(cx - 32)}" y="${r1(cy - 22)}" width="64" height="44" rx="3" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}" transform="rotate(${r1(-incl)} ${r1(cx)} ${r1(cy)})"/>`
     }
     const r = 44
     body += `<path d="M ${r1(ax + r)} ${ay} A ${r} ${r} 0 0 0 ${r1(ax + r * Math.cos(th))} ${r1(ay - r * Math.sin(th))}" fill="none" stroke="${p.sub}" stroke-width="1.4"/>`
@@ -324,10 +327,11 @@ function incline(spec, p) {
   const rise = run * Math.tan(th)
   const bx = ax + run
   const by = baseY - rise
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   body += T(W / 2, 24, String(spec.title || 'Block on an incline'), { size: 15, weight: 700, fill: p.text })
   // Single right triangle: base, vertical side, slope.
-  body += `<polygon points="${ax},${baseY} ${r1(bx)},${baseY} ${r1(bx)},${r1(by)}" fill="${p.sub}" fill-opacity="0.12" stroke="${p.text}" stroke-width="2" stroke-linejoin="round"/>`
+  body += `<polygon points="${ax},${baseY} ${r1(bx)},${baseY} ${r1(bx)},${r1(by)}" fill="${st.neutral}" fill-opacity="0.45" stroke="${p.text}" stroke-width="2" stroke-linejoin="round"/>`
   // Ground hatching under the base.
   for (let x = ax + 6; x < bx; x += 14) body += line(x, baseY, x - 8, baseY + 9, p.sub, 1)
   // Right-angle marker at the foot of the vertical side.
@@ -346,7 +350,7 @@ function incline(spec, p) {
   const bh = 40
   const cx = sx - Math.sin(th) * (bh / 2)
   const cy = sy - Math.cos(th) * (bh / 2)
-  body += `<rect x="${r1(cx - bw / 2)}" y="${r1(cy - bh / 2)}" width="${bw}" height="${bh}" rx="4" fill="${p.accent}" fill-opacity="0.22" stroke="${p.accent}" stroke-width="2.2" transform="rotate(${r1(-ang)} ${r1(cx)} ${r1(cy)})"/>`
+  body += `<rect x="${r1(cx - bw / 2)}" y="${r1(cy - bh / 2)}" width="${bw}" height="${bh}" rx="4" fill="${st.accentSoft}" stroke="${p.accent}" stroke-width="2.2" filter="${st.shadowSm}" transform="rotate(${r1(-ang)} ${r1(cx)} ${r1(cy)})"/>`
   if (Number.isFinite(mass) && mass > 0) {
     const label = T(cx, cy + 5, `${fmt(mass)} kg`, { size: 14, weight: 700, fill: p.text })
     body += `<g transform="rotate(${r1(-ang)} ${r1(cx)} ${r1(cy)})">${label}</g>`
@@ -377,7 +381,8 @@ function beam(spec, p) {
   const sc = (x) => x0 + (clamp(num(x, 0), 0, L) / L) * (x1 - x0)
   const supports = (Array.isArray(spec.supports) ? spec.supports : []).slice(0, 4)
   const loads = (Array.isArray(spec.loads) ? spec.loads : []).slice(0, 8)
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
 
   supports.forEach((s) => {
     const x = sc(s.at)
@@ -385,17 +390,17 @@ function beam(spec, p) {
     if (kind === 'fixed') {
       const right = num(s.at, 0) > L / 2
       const wx = right ? x : x - 12
-      body += `<rect x="${wx}" y="${by - 34}" width="12" height="76" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.6"/>`
+      body += `<rect x="${wx}" y="${by - 34}" width="12" height="76" fill="${st.neutral}" fill-opacity="0.75" stroke="${p.text}" stroke-width="1.6"/>`
       for (let yy = by - 30; yy < by + 40; yy += 10) {
         body += line(right ? wx + 12 : wx, yy, right ? wx + 22 : wx - 10, yy + 9, p.sub, 1)
       }
     } else if (kind === 'roller') {
-      body += `<polygon points="${r1(x)},${by + 4} ${r1(x - 13)},${by + 26} ${r1(x + 13)},${by + 26}" fill="none" stroke="${p.text}" stroke-width="1.6" stroke-linejoin="round"/>`
+      body += `<polygon points="${r1(x)},${by + 4} ${r1(x - 13)},${by + 26} ${r1(x + 13)},${by + 26}" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.6" stroke-linejoin="round"/>`
       body += `<circle cx="${r1(x - 6)}" cy="${by + 31}" r="4.5" fill="none" stroke="${p.text}" stroke-width="1.4"/><circle cx="${r1(x + 6)}" cy="${by + 31}" r="4.5" fill="none" stroke="${p.text}" stroke-width="1.4"/>`
       body += line(x - 20, by + 36, x + 20, by + 36, p.text, 1.6)
       body += hatch(x - 20, by + 36, 40, p)
     } else {
-      body += `<polygon points="${r1(x)},${by + 4} ${r1(x - 14)},${by + 28} ${r1(x + 14)},${by + 28}" fill="none" stroke="${p.text}" stroke-width="1.6" stroke-linejoin="round"/>`
+      body += `<polygon points="${r1(x)},${by + 4} ${r1(x - 14)},${by + 28} ${r1(x + 14)},${by + 28}" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.6" stroke-linejoin="round"/>`
       body += line(x - 22, by + 28, x + 22, by + 28, p.text, 1.6)
       body += hatch(x - 22, by + 28, 44, p)
     }
@@ -445,7 +450,7 @@ function beam(spec, p) {
     }
   })
 
-  body += `<rect x="${x0}" y="${by - 4}" width="${x1 - x0}" height="8" rx="1.5" fill="${p.text}" fill-opacity="0.85"/>`
+  body += `<rect x="${x0}" y="${by - 4}" width="${x1 - x0}" height="8" rx="1.5" fill="${st.neutral}" stroke="${p.text}" stroke-width="1" filter="${st.shadowSm}"/><rect x="${x0 + 2}" y="${by - 3}" width="${x1 - x0 - 4}" height="2.4" rx="1.2" fill="#ffffff" fill-opacity="0.5"/>`
 
   // Dimension lines between every support and load position.
   const keys = new Set([0, L])
@@ -526,7 +531,8 @@ function circuit(spec, p) {
   const L = 50
   const R = 330
   const top = 74
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   let H
 
   if (layout === 'parallel') {
@@ -606,7 +612,8 @@ function lens(spec, p) {
   const X = (x) => lx + x * sx
   const Y = (y) => ay - y * sy
   const real = !atFocus && v > 0
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   const clipR = 362
   const clipL = 18
   // Extends a ray (point + direction in data units) to the image edge.
@@ -623,6 +630,8 @@ function lens(spec, p) {
   body += line(clipL, ay, clipR, ay, p.sub, 1.2)
   // Lens
   const lh = Math.min(100, Math.max(Math.abs(h) * sy, Math.abs(hi) * sy) + 24)
+  const bulge = f > 0 ? 12 : 4
+  body += `<path d="M ${lx} ${ay - lh} Q ${lx + bulge} ${ay} ${lx} ${ay + lh} Q ${lx - bulge} ${ay} ${lx} ${ay - lh} Z" fill="${st.glass}" stroke="${p.accent}" stroke-opacity="0.55" stroke-width="1.2" filter="${st.shadowSm}"/>`
   body += line(lx, ay - lh, lx, ay + lh, p.text, 2.2)
   if (f > 0) {
     body += `<polygon points="${lx},${ay - lh - 2} ${lx - 6},${ay - lh + 10} ${lx + 6},${ay - lh + 10}" fill="${p.text}"/><polygon points="${lx},${ay + lh + 2} ${lx - 6},${ay + lh - 10} ${lx + 6},${ay + lh - 10}" fill="${p.text}"/>`
@@ -697,7 +706,8 @@ function wave(spec, p) {
   const L = 300 // length of the wave in drawing units
   const title = spec.title ? String(spec.title) : ''
   const titleH = title ? 24 : 0
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (title) body += T(W / 2, 18, title, { size: 14, weight: 700, fill: p.text })
 
   if (kind === 'transverse') {
@@ -724,11 +734,11 @@ function wave(spec, p) {
     const trough1 = left + (3 * lam) / 4
     // crest and trough
     if (want('crest')) {
-      body += `<circle cx="${r1(crest1)}" cy="${r1(y0 - A)}" r="4.2" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+      body += `<circle cx="${r1(crest1)}" cy="${r1(y0 - A)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
       body += T(crest1, y0 - A - 9, 'Crest', { size: 12.5, weight: 700, fill: p.text })
     }
     if (want('trough')) {
-      body += `<circle cx="${r1(trough1)}" cy="${r1(y0 + A)}" r="4.2" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+      body += `<circle cx="${r1(trough1)}" cy="${r1(y0 + A)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
       body += T(trough1, y0 + A + 19, 'Trough', { size: 12.5, weight: 700, fill: p.text })
     }
     // amplitude: from the rest line to the crest level, at the left edge
@@ -820,7 +830,7 @@ function wave(spec, p) {
   if (want('node')) body += T(left - 9, y0 + 4, 'Node', { size: 12, weight: 700, fill: p.text, anchor: 'end', halo: p.bg })
   const antiX = left + 0.5 * lenLoop
   if (want('antinode')) {
-    body += `<circle cx="${r1(antiX)}" cy="${r1(y0 - A)}" r="4.2" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += `<circle cx="${r1(antiX)}" cy="${r1(y0 - A)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
     body += T(antiX, y0 - A - 9, 'Antinode', { size: 12, weight: 700, fill: p.text })
   }
   if (want('wavelength') && loops >= 2) {
@@ -865,7 +875,8 @@ function projectile(spec, p) {
   const top = titleH + 50
   const groundY = top + Hm * s + 8
   const H = Math.round(groundY + 82)
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
   body += line(left - 14, groundY, left + R * s + 18, groundY, p.sub, 1.6)
   const ly = groundY - h0 * s
@@ -881,7 +892,9 @@ function projectile(spec, p) {
     const y = groundY - (h0 + vy * t - 0.5 * g * t * t) * s
     d += `${i ? 'L' : 'M'}${r1(x)} ${r1(y)}`
   }
+  body += `<path d="${d}L${r1(left + R * s)} ${r1(groundY)}L${left} ${r1(groundY)}Z" fill="${st.accentSoft}" fill-opacity="0.55" stroke="none"/>`
   body += `<path d="${d}" fill="none" stroke="${p.accent}" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>`
+  body += `<circle cx="${left}" cy="${r1(ly)}" r="7" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.2" filter="${st.shadowSm}"/>`
   // launch velocity and angle
   const vl = 48
   const tx = left + vl * Math.cos(th)
@@ -902,12 +915,12 @@ function projectile(spec, p) {
     const mxp = left + vx * tp * s
     const myp = groundY - Hm * s
     body += line(mxp, myp, mxp, groundY, p.sub, 1.2, '4 3')
-    body += `<circle cx="${r1(mxp)}" cy="${r1(myp)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += `<circle cx="${r1(mxp)}" cy="${r1(myp)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
     body += T(mxp, myp - 11, `H = ${fmt(Hm, 4)} ${unit}`, { size: 12, weight: 700, fill: p.text, halo: p.bg })
   }
   // landing point and range
   const lx = left + R * s
-  body += `<circle cx="${r1(lx)}" cy="${r1(groundY)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+  body += `<circle cx="${r1(lx)}" cy="${r1(groundY)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
   const ry = groundY + 22
   body += line(left, groundY + 4, left, ry + 5, p.sub, 1, '3 3')
   body += line(lx, groundY + 4, lx, ry + 5, p.sub, 1, '3 3')
@@ -949,7 +962,8 @@ function mirror(spec, p) {
   // x on the page where a ray at height py meets the curved mirror
   const hitX = (py) => mx + bulgePx * Math.max(0, 1 - ((py - ay) / 82) * ((py - ay) / 82))
   const XD = (dd, py) => (dd === 0 ? hitX(py) : X(dd))
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   body += line(X(front), ay, mx + Math.max(behind, 40) * sx > 366 ? 366 : mx + Math.max(behind, 40) * sx, ay, p.sub, 1.2)
   // the mirror: a smooth curve with hatching behind it
   const bulge = f > 0 ? 15 : -15
@@ -1055,7 +1069,8 @@ function sketch(spec, p) {
   const pts = (a) => (Array.isArray(a) ? a.map(pt).filter(Boolean).slice(0, 80) : [])
   const wd = (it, d) => clamp(num(it.w, d), 0.5, 6)
   const dash = (it) => (it.dashed ? ' stroke-dasharray="6 4"' : '')
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   let drawn = 0
   if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
   items.forEach((it) => {
@@ -1063,7 +1078,7 @@ function sketch(spec, p) {
     const k = String(it.k || it.kind || it.type || '').toLowerCase()
     const c = col(it.color, 'text')
     const fill = col(it.fill, 'none')
-    const fo = it.fill && it.fill !== 'none' && it.opacity === undefined ? ' fill-opacity="0.22"' : it.opacity !== undefined ? ` fill-opacity="${clamp(num(it.opacity, 1), 0, 1)}"` : ''
+    const fo = it.fill && it.fill !== 'none' && it.opacity === undefined ? ' fill-opacity="0.85"' : it.opacity !== undefined ? ` fill-opacity="${clamp(num(it.opacity, 1), 0, 1)}"` : ''
     if (k === 'curve' || k === 'spline') {
       const a = pts(it.pts || it.points)
       if (a.length < 2) return
@@ -1208,12 +1223,14 @@ function flow(spec, p) {
   let y = titleH + 14
   nodes.forEach((n) => { n.y = y + n.h / 2; y += n.h + 34 })
   const H = y - 34 + 24
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
   nodes.forEach((n) => {
     const x = cx - n.w / 2
     const yy = n.y - n.h / 2
-    const common = `fill="${p.bg}" stroke="${n.kind === 'decision' ? p.accent : p.text}" stroke-width="2"`
+    const boxFill = n.kind === 'decision' || n.kind === 'start' || n.kind === 'end' ? st.accentSoft : n.kind === 'io' ? st.glass : st.neutral
+    const common = `fill="${boxFill}"${n.kind === 'process' ? ' fill-opacity="0.55"' : ''} stroke="${n.kind === 'decision' ? p.accent : p.text}" stroke-width="2" filter="${st.shadowSm}"`
     if (n.kind === 'decision') body += `<polygon points="${cx},${r1(yy)} ${r1(cx + n.w / 2)},${r1(n.y)} ${cx},${r1(yy + n.h)} ${r1(cx - n.w / 2)},${r1(n.y)}" ${common} stroke-linejoin="round"/>`
     else if (n.kind === 'io') body += `<polygon points="${r1(x + 14)},${r1(yy)} ${r1(x + n.w)},${r1(yy)} ${r1(x + n.w - 14)},${r1(yy + n.h)} ${r1(x)},${r1(yy + n.h)}" ${common} stroke-linejoin="round"/>`
     else body += `<rect x="${r1(x)}" y="${r1(yy)}" width="${n.w}" height="${n.h}" rx="${n.kind === 'process' ? 5 : n.h / 2}" ${common}/>`
@@ -1273,8 +1290,11 @@ function networkDiagram(spec, p) {
     .map((e) => ({ a: find(e?.from), b: find(e?.to), label: String(e?.label || '').slice(0, 24), directed: e?.directed !== false }))
     .filter((e) => e.a >= 0 && e.b >= 0 && e.a !== e.b)
   const colors = [p.accent, '#4aa3ff', '#e5645b', '#e8a33d', '#a678f5']
+  const nodeStyles = colors.map((c) => diagramStyle(p).sphereFor(c))
   const shape = (n) => /database|storage|data/.test(n.kind) ? 'database' : /decision|diamond/.test(n.kind) ? 'diamond' : /start|end|terminal/.test(n.kind) ? 'round' : 'box'
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
+  body += `<defs>${nodeStyles.map((n) => n.def).join('')}</defs>`
   if (spec.title) body += T(W / 2, 20, String(spec.title).slice(0, 80), { size: 14, weight: 700, fill: p.text })
   edges.forEach((e) => {
     const a = nodes[e.a]
@@ -1296,11 +1316,12 @@ function networkDiagram(spec, p) {
     const w = 84
     const h = Math.max(38, labelLines.length * 14 + 16)
     const fill = colors[i % colors.length]
+    const nodeFill = nodeStyles[i % nodeStyles.length].fill
     const k = shape(n)
-    if (k === 'diamond') body += `<polygon points="${n.x},${n.y - h / 2} ${n.x + w / 2},${n.y} ${n.x},${n.y + h / 2} ${n.x - w / 2},${n.y}" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
-    else if (k === 'database') body += `<path d="M${n.x - w / 2} ${n.y - h / 2 + 6}a${w / 2} 6 0 1 0 ${w} 0v${h - 12}a${w / 2} 6 0 1 1 -${w} 0z" fill="${p.bg}" stroke="${fill}" stroke-width="2"/><ellipse cx="${n.x}" cy="${n.y - h / 2 + 6}" rx="${w / 2}" ry="6" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
-    else body += `<rect x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="${k === 'round' ? h / 2 : 8}" fill="${p.bg}" stroke="${fill}" stroke-width="2"/>`
-    labelLines.forEach((txt, j) => { body += T(n.x, n.y - ((labelLines.length - 1) * 14) / 2 + j * 14 + 4, txt, { size: 10.5, weight: 600, fill: p.text }) })
+    if (k === 'diamond') body += `<polygon points="${n.x},${n.y - h / 2} ${n.x + w / 2},${n.y} ${n.x},${n.y + h / 2} ${n.x - w / 2},${n.y}" fill="${nodeFill}" fill-opacity="0.88" stroke="${fill}" stroke-width="2" filter="${st.shadowSm}"/>`
+    else if (k === 'database') body += `<path d="M${n.x - w / 2} ${n.y - h / 2 + 6}a${w / 2} 6 0 1 0 ${w} 0v${h - 12}a${w / 2} 6 0 1 1 -${w} 0z" fill="${nodeFill}" fill-opacity="0.88" stroke="${fill}" stroke-width="2" filter="${st.shadowSm}"/><ellipse cx="${n.x}" cy="${n.y - h / 2 + 6}" rx="${w / 2}" ry="6" fill="${nodeFill}" stroke="${fill}" stroke-width="2"/>`
+    else body += `<rect x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="${k === 'round' ? h / 2 : 8}" fill="${nodeFill}" fill-opacity="0.88" stroke="${fill}" stroke-width="2" filter="${st.shadowSm}"/>`
+    labelLines.forEach((txt, j) => { body += T(n.x, n.y - ((labelLines.length - 1) * 14) / 2 + j * 14 + 4, txt, { size: 10.5, weight: 700, fill: '#111827' }) })
   })
   return wrap(W, H, body)
 }
@@ -1466,6 +1487,7 @@ function choroFill(p, binIdx, binCount) {
 }
 
 function countryMap(spec, p, outlines, context = {}) {
+  const st = diagramStyle(p)
   const base = mapBase(spec, outlines)
   const view = getCountryMapViewport(spec, outlines, context.mapView)
   const { region, country, countries, highlighted } = base
@@ -1522,9 +1544,9 @@ function countryMap(spec, p, outlines, context = {}) {
     } else if (statesMode && details.length && selected) {
       // State fills carry the meaning; the country outline is just a border
       // so highlighted/choropleth states are not washed out underneath.
-      shapes += `<path d="${d}" fill-rule="evenodd" fill="${p.sub}" fill-opacity="0.05" stroke="${p.accent}" stroke-opacity="0.95" stroke-width="1.35" stroke-linejoin="round"/>`
+      shapes += `<path d="${d}" fill-rule="evenodd" fill="${st.land}" fill-opacity="0.5" stroke="${p.accent}" stroke-opacity="0.95" stroke-width="1.35" stroke-linejoin="round"/>`
     } else {
-      shapes += `<path d="${d}" fill-rule="evenodd" fill="${selected ? p.accent : p.sub}" fill-opacity="${selected ? '0.24' : '0.08'}" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.95' : '0.55'}" stroke-width="${selected ? '1.35' : '0.55'}" stroke-linejoin="round"/>`
+      shapes += `<path d="${d}" fill-rule="evenodd" fill="${selected ? st.accentSoft : st.land}" fill-opacity="${selected ? '0.98' : '0.92'}" stroke="${selected ? p.accent : p.sub}" stroke-opacity="${selected ? '0.95' : '0.55'}" stroke-width="${selected ? '1.35' : '0.55'}" stroke-linejoin="round"/>`
     }
   }
 
@@ -1714,7 +1736,7 @@ function countryMap(spec, p, outlines, context = {}) {
     if (lon < view.west || lon > view.east || lat < view.south || lat > view.north) continue
     const [x, y] = project([lon, lat])
     const label = String(loc.label || loc.name || loc.state || '').slice(0, 40)
-    shapes += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${p.text}" stroke="${p.bg}" stroke-width="2"/>`
+    shapes += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4.6" fill="${st.sphere}" stroke="${p.bg}" stroke-width="2"/>`
     if (label) shapes += T(x + 7, y - 7, label, { size: 11, weight: 700, anchor: 'start', fill: p.text })
   }
   if (!statesMode) {
@@ -1726,8 +1748,8 @@ function countryMap(spec, p, outlines, context = {}) {
   }
 
   shapes += overlayLabels
-  let body = T(W / 2, 22, String(title), { size: 14, weight: 700, fill: p.text })
-  body += `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs><g clip-path="url(#${clipId})">${shapes}</g>`
+  let body = st.defs + T(W / 2, 22, String(title), { size: 14, weight: 700, fill: p.text })
+  body += `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}" rx="6" fill="${st.ocean}"/><g clip-path="url(#${clipId})">${shapes}</g><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}" rx="6" fill="none" stroke="${p.sub}" stroke-opacity="0.45" stroke-width="1"/>`
 
   // Choropleth legend: one swatch per bin plus a neutral "No data" swatch
   // when some regions have no value. Values are never invented to fill gaps.
@@ -1900,26 +1922,27 @@ function sfd(spec, p) {
   const bTop = sTop + sH + 12
   const bH = 140
   const H = Math.round(bTop + bH + 40)
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
   // guides down through both plots
   bps.forEach((x) => { body += line(X(x), yBeam + 68, X(x), bTop + bH + 4, p.sub, 0.8, '2 4') })
   // the beam
-  body += `<rect x="${x0}" y="${yBeam - 3}" width="${x1 - x0}" height="6" rx="1.5" fill="${p.text}"/>`
+  body += `<rect x="${x0}" y="${yBeam - 3}" width="${x1 - x0}" height="6" rx="1.5" fill="${st.neutral}" stroke="${p.text}" stroke-width="0.9"/>`
   const sups = fixed ? [{ kind: 'fixed', x: fixed === 'right' ? L : 0 }] : [{ kind: String((sup[0] && (sup[0].kind || sup[0].type)) || 'pin').toLowerCase(), x: a, label: sup[0] && sup[0].label }, { kind: String((sup[sup.length - 1] && sup.length > 1 && (sup[sup.length - 1].kind || sup[sup.length - 1].type)) || 'roller').toLowerCase(), x: b, label: sup.length > 1 ? sup[sup.length - 1].label : undefined }]
   sups.forEach((s, i) => {
     const px = X(s.x)
     if (s.kind === 'fixed') {
       const right = s.x > L / 2
       const wx = right ? px : px - 10
-      body += `<rect x="${r1(wx)}" y="${yBeam - 26}" width="10" height="56" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.5"/>`
+      body += `<rect x="${r1(wx)}" y="${yBeam - 26}" width="10" height="56" fill="${st.neutral}" fill-opacity="0.75" stroke="${p.text}" stroke-width="1.5"/>`
       for (let yy = yBeam - 22; yy < yBeam + 26; yy += 9) body += line(right ? wx + 10 : wx, yy, right ? wx + 18 : wx - 8, yy + 8, p.sub, 1)
     } else if (s.kind === 'roller' || (i === 1 && s.kind !== 'pin')) {
-      body += `<polygon points="${r1(px)},${yBeam + 3} ${r1(px - 11)},${yBeam + 21} ${r1(px + 11)},${yBeam + 21}" fill="none" stroke="${p.text}" stroke-width="1.5" stroke-linejoin="round"/>`
+      body += `<polygon points="${r1(px)},${yBeam + 3} ${r1(px - 11)},${yBeam + 21} ${r1(px + 11)},${yBeam + 21}" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.5" stroke-linejoin="round"/>`
       body += `<circle cx="${r1(px - 5)}" cy="${yBeam + 25}" r="3.6" fill="none" stroke="${p.text}" stroke-width="1.3"/><circle cx="${r1(px + 5)}" cy="${yBeam + 25}" r="3.6" fill="none" stroke="${p.text}" stroke-width="1.3"/>`
       body += line(px - 16, yBeam + 29, px + 16, yBeam + 29, p.text, 1.5)
     } else {
-      body += `<polygon points="${r1(px)},${yBeam + 3} ${r1(px - 11)},${yBeam + 22} ${r1(px + 11)},${yBeam + 22}" fill="none" stroke="${p.text}" stroke-width="1.5" stroke-linejoin="round"/>`
+      body += `<polygon points="${r1(px)},${yBeam + 3} ${r1(px - 11)},${yBeam + 22} ${r1(px + 11)},${yBeam + 22}" fill="${st.accentSoft}" stroke="${p.text}" stroke-width="1.5" stroke-linejoin="round"/>`
       body += line(px - 17, yBeam + 22, px + 17, yBeam + 22, p.text, 1.5)
     }
     if (s.label) body += T(px, yBeam + 46, String(s.label), { size: 13, weight: 700, fill: p.accent, halo: p.bg })
@@ -1968,7 +1991,7 @@ function sfd(spec, p) {
     let d = `M${r1(X(vals[0].x))} ${r1(zero)}`
     vals.forEach((q) => { d += `L${r1(X(q.x))} ${r1(Y(q.y))}` })
     d += `L${r1(X(vals[vals.length - 1].x))} ${r1(zero)}Z`
-    body += `<path d="${d}" fill="${p.accent}" fill-opacity="0.16" stroke="none"/>`
+    body += `<path d="${d}" fill="${st.accentSoft}" fill-opacity="0.95" stroke="none"/>`
     body += line(x0 - 8, zero, x1 + 8, zero, p.sub, 1.3)
     let dl = `M${r1(X(vals[0].x))} ${r1(zero)}`
     vals.forEach((q) => { dl += `L${r1(X(q.x))} ${r1(Y(q.y))}` })
@@ -2057,7 +2080,8 @@ function stressStrain(spec, p) {
   const mark = (q, letter, mx, my, anchor = 'middle') => dot(q) + T(q[0] + mx, q[1] + my, letter, { size: 13, weight: 700, anchor, fill: p.text, halo: p.bg })
   const cross = (q) => line(q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5, p.text, 2) + line(q[0] - 5, q[1] + 5, q[0] + 5, q[1] - 5, p.text, 2)
   const stroke = (d, col) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
   body += arrow(ox, oy, ox, 22 + dy, p.sub, 1.6, 8)
   body += arrow(ox, oy, 356, oy, p.sub, 1.6, 8)
@@ -2182,11 +2206,12 @@ function mohr(spec, p) {
   const ax0 = X(0)
   const sgn = txy >= 0 ? 1 : -1
   const dot = (x, y, c = p.accent) => `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" fill="${c}" stroke="${p.bg}" stroke-width="1.5"/>`
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
   body += arrow(offX - 6, cy, 372, cy, p.sub, 1.5, 8) + T(372, cy - 8, '\u03C3', { size: 13, anchor: 'end', fill: p.text })
   body += arrow(ax0, cy - rpx - 22, ax0, cy + rpx + 28, p.sub, 1.5, 8) + T(ax0 + 8, cy + rpx + 28, '\u03C4', { size: 13, anchor: 'start', fill: p.text })
-  body += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(rpx)}" fill="${p.accent}" fill-opacity="0.09" stroke="${p.accent}" stroke-width="2.4"/>`
+  body += `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(rpx)}" fill="${st.accentSoft}" fill-opacity="0.8" stroke="${p.accent}" stroke-width="2.4"/>`
   const Xp = [X(sx), cy + txy * sc]
   const Yp = [X(sy), cy - txy * sc]
   body += line(Xp[0], Xp[1], Yp[0], Yp[1], p.sub, 1.4, '5 4')
@@ -2296,7 +2321,8 @@ function pvCycle(spec, p) {
   const Pmax = Math.max(...st.map((q) => q[1])) * 1.12
   const X = (v) => left + (v / Vmax) * (right - left)
   const Y = (q) => bottom - (q / Pmax) * (bottom - top)
-  let body = ''
+  const sty = diagramStyle(p)
+  let body = sty.defs
   if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
   else body += T(W / 2, 20, `${kind === 'otto' ? 'Otto' : kind === 'diesel' ? 'Diesel' : kind === 'brayton' ? 'Brayton' : 'Carnot'} cycle on a P-V diagram`, { size: 14, weight: 700, fill: p.text })
   body += arrow(left, bottom, right + 14, bottom, p.sub, 1.6, 8) + arrow(left, bottom, left, top - 10, p.sub, 1.6, 8)
@@ -2305,6 +2331,7 @@ function pvCycle(spec, p) {
   const sc = (q) => [X(q[0]), Y(q[1])]
   segs.forEach((type, i) => {
     const pts = sample(type, st[i], st[(i + 1) % 4]).map(sc)
+    body += `<path d="${pts.map((q, k) => `${k ? 'L' : 'M'}${r1(q[0])} ${r1(q[1])}`).join('')}Z" fill="${sty.accentSoft}" fill-opacity="0.7" stroke="none"/>`
     body += `<path d="${pts.map((q, k) => `${k ? 'L' : 'M'}${r1(q[0])} ${r1(q[1])}`).join('')}" fill="none" stroke="${p.accent}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
     const n = pts.length
     const a = n === 2 ? [pts[0][0] + (pts[1][0] - pts[0][0]) * 0.45, pts[0][1] + (pts[1][1] - pts[0][1]) * 0.45] : pts[Math.floor((n - 1) * 0.46)]
@@ -2347,7 +2374,8 @@ function snCurve(spec, p) {
   const yTop = top + 16
   const y0 = top + 42
   const yKnee = top + 140
-  let body = ''
+  const st = diagramStyle(p)
+  let body = st.defs
   if (spec.title) body += T(W / 2, 20, String(spec.title), { size: 14, weight: 700, fill: p.text })
   body += arrow(left, bottom, right + 14, bottom, p.sub, 1.6, 8) + arrow(left, bottom, left, top - 10, p.sub, 1.6, 8)
   body += T(left + 8, top - 12, 'Stress amplitude S', { size: 12, anchor: 'start', fill: p.text })
@@ -2361,13 +2389,13 @@ function snCurve(spec, p) {
   if (!alu) {
     body += line(left, yKnee, right, yKnee, p.sub, 1.2, '5 4')
     body += `<path d="M${r1(X(3))} ${r1(y0)}L${r1(X(6))} ${r1(yKnee)}L${r1(right)} ${r1(yKnee)}" fill="none" stroke="${p.accent}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`
-    body += `<circle cx="${r1(X(6))}" cy="${r1(yKnee)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += `<circle cx="${r1(X(6))}" cy="${r1(yKnee)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
     body += T(right, yKnee + 16, `S_e, endurance limit${val('se')}`, { size: 11, anchor: 'end', fill: p.text, halo: p.bg })
     items = ['Steel: the curve levels off at the endurance limit S_e', 'Above S_e the life is finite and falls as stress rises', 'At or below S_e the life is effectively infinite']
   } else {
     const yEnd = top + 166
     body += `<path d="${smoothPath([[X(3), y0], [X(4.5), top + 78], [X(6), top + 114], [X(7.5), top + 144], [X(8.7), yEnd]])}" fill="none" stroke="${p.accent}" stroke-width="2.8" stroke-linecap="round"/>`
-    body += `<circle cx="${r1(X(8.7))}" cy="${r1(yEnd)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
+    body += `<circle cx="${r1(X(8.7))}" cy="${r1(yEnd)}" r="4.6" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.5"/>`
     body += line(X(8.7), yEnd, X(8.7), bottom, p.sub, 1.2, '5 4')
     body += T(X(8.7) - 8, yEnd + 18, `Fatigue strength at 5\u00D710^8 cycles${val('sf')}`, { size: 11, anchor: 'end', fill: p.text, halo: p.bg })
     items = ['Aluminium: no endurance limit, the curve keeps falling', 'So a fatigue strength is quoted at a stated life', 'for example at 5\u00D710^8 cycles']
@@ -2390,11 +2418,12 @@ function pulley(spec, p) {
   const W = 380
   const RED = '#e5645b'
   const GREEN = '#22a979'
+  const st = diagramStyle(p)
   const has = (k) => spec[k] !== undefined && spec[k] !== null && spec[k] !== '' && Number.isFinite(Number(spec[k]))
   const g = has('g') && Number(spec.g) > 0 ? Number(spec.g) : 9.8
-  const ms = (m, size) => `<rect x="${r1(m.cx - m.w / 2)}" y="${r1(m.top)}" width="${m.w}" height="${m.h}" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>` + T(m.cx, m.top + m.h / 2 + 5, m.label, { size, weight: 700, fill: p.text })
+  const ms = (m, size) => `<rect x="${r1(m.cx - m.w / 2)}" y="${r1(m.top)}" width="${m.w}" height="${m.h}" rx="3" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/>` + T(m.cx, m.top + m.h / 2 + 5, m.label, { size, weight: 700, fill: p.text })
   const sizeOf = (m, ref) => clamp(Math.round(34 + 14 * (m / ref)), 34, 48)
-  let body = ''
+  let body = st.defs
   let lines = []
   let H = 300
   if (spec.title) body += T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text })
@@ -2444,7 +2473,7 @@ function pulley(spec, p) {
     body += line(pcx, dy + 30, pcx, pcy, p.text, 2)
     // ropes and pulley
     body += line(cx1, pcy, cx1, t1, p.text, 1.8) + line(cx2, pcy, cx2, t2, p.text, 1.8)
-    body += `<circle cx="${pcx}" cy="${pcy}" r="${pr}" fill="${p.bg}" stroke="${p.text}" stroke-width="2.4"/><circle cx="${pcx}" cy="${pcy}" r="4" fill="${p.text}"/>`
+    body += `<circle cx="${pcx}" cy="${pcy}" r="${pr}" fill="${st.sphereNeutral}" stroke="${p.text}" stroke-width="2.4" filter="${st.shadowSm}"/><circle cx="${pcx}" cy="${pcy}" r="4" fill="${p.text}"/>`
     body += `<path d="M${cx1} ${pcy} A${pr} ${pr} 0 0 1 ${cx2} ${pcy}" fill="none" stroke="${p.text}" stroke-width="2.4"/>`
     const bx = [{ cx: cx1, top: t1, w: w1, h: bh, label: 'm_1' }, { cx: cx2, top: t2, w: w2, h: bh, label: 'm_2' }]
     bx.forEach((m, i) => {
@@ -2517,12 +2546,12 @@ function pulley(spec, p) {
     const hx = pcx + pr
     const htop = pcy + 78
     // table
-    body += `<rect x="24" y="${ty}" width="${pcx - pr - 24 + 2}" height="16" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+    body += `<rect x="24" y="${ty}" width="${pcx - pr - 24 + 2}" height="16" fill="${st.neutral}" fill-opacity="0.7" stroke="${p.text}" stroke-width="1.8"/>`
     for (let x = 30; x < pcx - pr - 6; x += 10) body += line(x, ty + 16, x - 7, ty + 24, p.sub, 1)
     body += line(pcx - pr + 2, ty + 12, pcx - 4, pcy + 4, p.text, 2)
     // rope, pulley, hanging mass
     body += line(cxb + bw1 / 2, ropeY, pcx, ropeY, p.text, 1.8)
-    body += `<circle cx="${pcx}" cy="${pcy}" r="${pr}" fill="${p.bg}" stroke="${p.text}" stroke-width="2.4"/><circle cx="${pcx}" cy="${pcy}" r="3.5" fill="${p.text}"/>`
+    body += `<circle cx="${pcx}" cy="${pcy}" r="${pr}" fill="${st.sphereNeutral}" stroke="${p.text}" stroke-width="2.4" filter="${st.shadowSm}"/><circle cx="${pcx}" cy="${pcy}" r="3.5" fill="${p.text}"/>`
     body += `<path d="M${pcx} ${ropeY} A${pr} ${pr} 0 0 1 ${hx} ${pcy}" fill="none" stroke="${p.text}" stroke-width="2.4"/>`
     body += line(hx, pcy, hx, htop, p.text, 1.8)
     body += ms({ cx: cxb, top: ty - bh, w: bw1, h: bh, label: 'm_1' }, 14)
@@ -2594,7 +2623,7 @@ function pulley(spec, p) {
     const d = [cosT, -sinT]
     const nrm = [-sinT, -cosT]
     // incline
-    body += `<polygon points="${ax0},${ay0} ${r1(bxp)},${ay0} ${r1(bxp)},${r1(typ)}" fill="${p.sub}" fill-opacity="0.12" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
+    body += `<polygon points="${ax0},${ay0} ${r1(bxp)},${ay0} ${r1(bxp)},${r1(typ)}" fill="${st.neutral}" fill-opacity="0.45" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
     const r = 16
     const off = 22
     const tt = 28
@@ -2606,7 +2635,7 @@ function pulley(spec, p) {
     const bc = [ax0 + s * cosT + nrm[0] * off, ay0 - s * sinT + nrm[1] * off]
     const bw = nums ? sizeOf(m1, Math.max(m1, m2)) + 14 : 58
     const bh = 40
-    body += `<rect x="${r1(bc[0] - bw / 2)}" y="${r1(bc[1] - bh / 2)}" width="${bw}" height="${bh}" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8" transform="rotate(${r1(-ang)} ${r1(bc[0])} ${r1(bc[1])})"/>`
+    body += `<rect x="${r1(bc[0] - bw / 2)}" y="${r1(bc[1] - bh / 2)}" width="${bw}" height="${bh}" rx="3" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}" transform="rotate(${r1(-ang)} ${r1(bc[0])} ${r1(bc[1])})"/>`
     body += `<g transform="rotate(${r1(-ang)} ${r1(bc[0])} ${r1(bc[1])})">${T(bc[0], bc[1] + 5, 'm_1', { size: 14, weight: 700, fill: p.text })}</g>`
     // angle
     const ar = 42
@@ -2618,7 +2647,7 @@ function pulley(spec, p) {
     const htop = cp[1] + 70
     body += line(bxp + nrm[0] * (off - r) + d[0] * 0 - 0, typ, cp[0], cp[1], p.text, 2) // support from the apex
     body += line(edge[0], edge[1], t1[0], t1[1], p.text, 1.8)
-    body += `<circle cx="${r1(cp[0])}" cy="${r1(cp[1])}" r="${r}" fill="${p.bg}" stroke="${p.text}" stroke-width="2.4"/><circle cx="${r1(cp[0])}" cy="${r1(cp[1])}" r="3" fill="${p.text}"/>`
+    body += `<circle cx="${r1(cp[0])}" cy="${r1(cp[1])}" r="${r}" fill="${st.sphereNeutral}" stroke="${p.text}" stroke-width="2.4" filter="${st.shadowSm}"/><circle cx="${r1(cp[0])}" cy="${r1(cp[1])}" r="3" fill="${p.text}"/>`
     body += `<path d="M${r1(t1[0])} ${r1(t1[1])} A${r} ${r} 0 0 1 ${r1(rp[0])} ${r1(rp[1])}" fill="none" stroke="${p.text}" stroke-width="2.4"/>`
     body += line(rp[0], rp[1], rp[0], htop, p.text, 1.8)
     body += ms({ cx: rp[0], top: htop, w: hw2, h: bh, label: 'm_2' }, 14)
@@ -2714,10 +2743,10 @@ function pulley(spec, p) {
   body += line(fL - 14, yTop - rr - 26, fR + 14, yTop - rr - 26, p.text, 2.4)
   for (let x = fL - 14; x < fR + 14; x += 9) body += line(x, yTop - rr - 26, x + 7, yTop - rr - 34, p.sub, 1)
   body += line((fL + fR) / 2, yTop - rr - 26, (fL + fR) / 2, yTop - rr - 10, p.text, 2)
-  body += `<rect x="${r1(fL)}" y="${r1(yTop - rr - 10)}" width="${r1(fR - fL)}" height="${r1(rr + 18)}" rx="4" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+  body += `<rect x="${r1(fL)}" y="${r1(yTop - rr - 10)}" width="${r1(fR - fL)}" height="${r1(rr + 18)}" rx="4" fill="${st.neutral}" fill-opacity="0.7" stroke="${p.text}" stroke-width="1.8"/>`
   const mL = sx(Math.min(...movXs)) - 12
   const mR = sx(Math.max(...movXs)) + 12
-  body += `<rect x="${r1(mL)}" y="${r1(yBot - 8)}" width="${r1(mR - mL)}" height="${r1(rr + 16)}" rx="4" fill="${p.sub}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
+  body += `<rect x="${r1(mL)}" y="${r1(yBot - 8)}" width="${r1(mR - mL)}" height="${r1(rr + 16)}" rx="4" fill="${st.neutral}" fill-opacity="0.7" stroke="${p.text}" stroke-width="1.8"/>`
   // sheaves
   topPairs.forEach(([a, b]) => { body += `<circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yTop}" r="${r1(rr - 3)}" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/><circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yTop}" r="2" fill="${p.text}"/>` })
   botPairs.forEach(([a, b]) => { body += `<circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yBot}" r="${r1(rr - 3)}" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/><circle cx="${r1((sx(a) + sx(b)) / 2)}" cy="${yBot}" r="2" fill="${p.text}"/>` })
@@ -2740,7 +2769,7 @@ function pulley(spec, p) {
   const lx = (mL + mR) / 2
   const ly = yBot + rr + 36
   body += line(lx, yBot + rr + 8, lx, ly, p.text, 1.8)
-  body += `<rect x="${r1(lx - 30)}" y="${r1(ly)}" width="60" height="38" rx="3" fill="${p.sub}" fill-opacity="0.2" stroke="${p.text}" stroke-width="1.8"/>`
+  body += `<rect x="${r1(lx - 30)}" y="${r1(ly)}" width="60" height="38" rx="3" fill="${st.neutral}" fill-opacity="0.92" stroke="${p.text}" stroke-width="1.8" filter="${st.shadowSm}"/>`
   body += T(lx, ly + 24, Number.isFinite(load) ? `W = ${fmt(load)}` : 'Load W', { size: 12.5, weight: 700, fill: p.text })
   body += arrow(lx + 44, ly + 6, lx + 44, ly + 46, RED, 2.4, 9)
   const bottom = Math.max(ly + 38, yBot + 70)
@@ -2833,7 +2862,8 @@ function structure(spec, p) {
   const solved = spec.solve ? solveTruss(spec) : null
   if (spec.solve && !solved) throw new Error('This truss cannot be solved as given.')
   const unit = String(spec.unit || 'kN')
-  let body = spec.title ? T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text }) : ''
+  const st = diagramStyle(p)
+  let body = st.defs + (spec.title ? T(W / 2, 18, String(spec.title), { size: 14, weight: 700, fill: p.text }) : '')
   let labels = ''
   // Member labels used to sit at every midpoint, so crossing members put theirs in
   // exactly the same place. Now each label tries a few spots along its member and
@@ -2880,7 +2910,8 @@ function structure(spec, p) {
     const [A, B] = [P(a), P(b)]
     const f = solved ? solved.members[i].force : null
     const comp = f !== null && f < -1e-6
-    body += line(A[0], A[1], B[0], B[1], f === null ? p.text : comp ? p.accent : p.text, 2.6, comp ? '7 4' : undefined)
+    body += line(A[0], A[1], B[0], B[1], p.sub, 5.2, comp ? '7 4' : undefined)
+    body += line(A[0], A[1], B[0], B[1], f === null ? p.text : comp ? p.accent : p.text, 2.8, comp ? '7 4' : undefined)
     const text = f === null ? label : Math.abs(f) < 1e-6 ? '0' : `${fmt(Math.abs(f))} ${comp ? 'C' : 'T'}`
     if (text) {
       const [lx, ly] = labelAt(String(text), A, B)
@@ -2890,7 +2921,7 @@ function structure(spec, p) {
   ;(spec.supports || []).forEach(([n, kind]) => {
     if (!names.includes(n)) return
     const [x, y] = P(n)
-    body += `<path d="M${r1(x)} ${r1(y)}l-9 15h18Z" fill="none" stroke="${p.sub}" stroke-width="1.6"/>`
+    body += `<path d="M${r1(x)} ${r1(y)}l-9 15h18Z" fill="${st.accentSoft}" stroke="${p.sub}" stroke-width="1.6"/>`
     if (kind !== 'pin') body += line(x - 10, y + 20, x + 10, y + 20, p.sub, 1.6)
   })
   const force = (n, fx, fy, label, color) => {
@@ -2932,7 +2963,7 @@ function structure(spec, p) {
   })
   names.forEach((n) => {
     const [x, y] = P(n)
-    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="3.5" fill="${p.text}"/>`
+    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4.6" fill="${st.sphereNeutral}" stroke="${p.text}" stroke-width="1.2"/>`
     labels += T(x - 11, y - 6, n.slice(0, 6), { size: 13, weight: 700, fill: p.text, halo: p.bg })
   })
   let foot = H - 40
@@ -3290,7 +3321,7 @@ export function renderDiagram(spec, p, context = {}) {
   if (!Number.isFinite(width) || !Number.isFinite(height)) return out
   const lines = wrapCaptionLines(caption, Math.max(34, Math.floor(width / 7)))
   const band = lines.length * 15 + 16
-  const texts = lines.map((l, i) => T(width / 2, height + 20 + i * 15, l, { size: 11.5, fill: p.sub, italic: true })).join('')
+  const texts = `<line x1="18" y1="${height + 5}" x2="${width - 18}" y2="${height + 5}" stroke="${p.sub}" stroke-opacity="0.35" stroke-width="1"/>` + lines.map((l, i) => T(width / 2, height + 20 + i * 15, l, { size: 11.5, fill: p.sub, italic: true })).join('')
   const svg = out.svg
     .replace(/viewBox="[^"]*"/, `viewBox="0 0 ${width} ${Math.round(height + band)}"`)
     .replace(/<\/svg>\s*$/, `${texts}</svg>`)

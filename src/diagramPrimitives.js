@@ -5,6 +5,9 @@
 // Every renderer validates its spec and throws on a bad one, which the
 // drawing pipeline turns into a fallback/retry instead of a broken picture.
 // Labels are truncated and clamped to the canvas as a final sanity net.
+// Solid forms use shared theme-aware gradients (diagramStyle.js); chart
+// geometry/values stay exact, shading only fills the encoded shapes.
+import { diagramStyle } from './diagramStyle.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const W = 380
@@ -40,8 +43,9 @@ function wrapLabel(s, max, lines = 2) {
   return out
 }
 function T(x, y, label, { size = 12, anchor = 'middle', weight = 400, fill, italic, halo } = {}) {
-  const cx = clamp(x, 4, W - 4)
-  return `<text x="${r1(cx)}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${halo ? ` stroke="${halo}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"` : ''} fill="${fill}" font-family="${FONT}">${esc(label)}</text>`
+  const attrs = `x="${r1(clamp(x, 4, W - 4))}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''} font-family="${FONT}"`
+  const under = halo ? `<text ${attrs} stroke="${halo}" stroke-width="3.6" stroke-linejoin="round" fill="${halo}">${esc(label)}</text>` : ''
+  return `${under}<text ${attrs} fill="${fill}">${esc(label)}</text>`
 }
 function textBlock(x, y, label, { size = 11.5, max = 18, lines = 2, fill, weight = 400, lineHeight = 14, anchor = 'middle', halo } = {}) {
   return wrapLabel(label, max, lines).map((l, i) => T(x, y + i * lineHeight, l, { size, fill, weight, anchor, halo })).join('')
@@ -98,13 +102,14 @@ export function timeline(spec, p) {
   const H = axisY + 84
   const x0 = 34
   const x1 = W - 34
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   body += arrow(x0 - 12, axisY, x1 + 14, axisY, p.text, 2)
   events.forEach((e, i) => {
     const x = events.length === 1 ? W / 2 : x0 + (i * (x1 - x0)) / (events.length - 1)
     const above = i % 2 === 0
     const labelX = clamp(x, 52, W - 52)
-    body += `<circle cx="${r1(x)}" cy="${axisY}" r="5" fill="${p.accent}"/>`
+    body += `<circle cx="${r1(x)}" cy="${axisY}" r="6.5" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1" filter="${st.shadowSm}"/>`
     body += line(x, axisY, x, axisY + (above ? -18 : 18), p.sub, 1.2)
     if (above) {
       body += textBlock(labelX, axisY - 52, e.label, { fill: p.text, max: 16 })
@@ -131,7 +136,8 @@ export function cycleDiagram(spec, p) {
   const cy = top + 126
   const R = 80
   const H = cy + R + 58
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   // Ring arcs with arrowheads between neighbouring steps.
   list.forEach((s, i) => {
     const a0 = -Math.PI / 2 + (i * 2 * Math.PI) / list.length
@@ -150,8 +156,8 @@ export function cycleDiagram(spec, p) {
     const a = -Math.PI / 2 + (i * 2 * Math.PI) / list.length
     const x = cx + R * Math.cos(a)
     const y = cy + R * Math.sin(a)
-    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="13" fill="${p.accent}"/>`
-    body += T(x, y + 4.5, String(i + 1), { size: 12, weight: 700, fill: p.bg })
+    body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="13.5" fill="${st.sphere}" stroke="${p.accent}" stroke-width="1.2" filter="${st.shadowSm}"/>`
+    body += T(x, y + 4.5, String(i + 1), { size: 12, weight: 700, fill: '#111827' })
     // Labels sit clear of their node: pushed outward along the radius, and
     // side labels are lifted above the node so the text never crosses it.
     // The centre is clamped by the label's own half-width, not a fixed
@@ -207,7 +213,8 @@ export function hierarchy(spec, p) {
   const rowH = depth >= 7 ? 46 : depth >= 5 ? 50 : 56
   const H = top + depth * rowH + 44
   const slotW = (W - 24) / tree.leaves
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   const place = (n, left, level) => {
     n.x = left + (n.leaves * slotW) / 2
     n.y = top + level * rowH
@@ -223,7 +230,7 @@ export function hierarchy(spec, p) {
     }
     const bw = clamp(Math.max(...wrapLabel(n.label, 14, 2).map((l) => l.length)) * 6.4 + 14, 44, Math.max(48, slotW - 4))
     const bx = clamp(n.x - bw / 2, 4, W - bw - 4)
-    body += `<rect x="${r1(bx)}" y="${r1(n.y - 16)}" width="${r1(bw)}" height="32" rx="7" fill="${level === 0 ? p.accent : 'none'}" stroke="${level === 0 ? p.accent : p.sub}" stroke-width="1.4"/>`
+    body += `<rect x="${r1(bx)}" y="${r1(n.y - 16)}" width="${r1(bw)}" height="32" rx="7" fill="${level === 0 ? st.accent : level === 1 ? st.accentSoft : st.neutral}" fill-opacity="${level === 0 ? 1 : level === 1 ? 0.9 : 0.55}" stroke="${level === 0 ? p.accent : p.sub}" stroke-width="1.4" filter="${st.shadowSm}"/>`
     const lines = wrapLabel(n.label, Math.max(6, Math.floor(bw / 6.4)), 2)
     lines.forEach((l, i) => {
       body += T(bx + bw / 2, n.y + (lines.length === 1 ? 4 : i * 13 - 2), l, { size: 11, weight: level === 0 ? 700 : 500, fill: level === 0 ? p.bg : p.text })
@@ -269,7 +276,8 @@ export function geometry(spec, p) {
   const oy = top + plotH / 2 + ((minY + maxY) / 2) * scale
   const X = (pt) => ox + pt[0] * scale
   const Y = (pt) => oy - pt[1] * scale
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
 
   for (const c of circles) {
     body += `<circle cx="${r1(X(points[c.center]))}" cy="${r1(Y(points[c.center]))}" r="${r1(c.r * scale)}" fill="none" stroke="${p.text}" stroke-width="1.8"/>`
@@ -341,7 +349,7 @@ export function geometry(spec, p) {
   }
   for (const name of names) {
     const pt = points[name]
-    body += `<circle cx="${r1(X(pt))}" cy="${r1(Y(pt))}" r="3.6" fill="${p.text}"/>`
+    body += `<circle cx="${r1(X(pt))}" cy="${r1(Y(pt))}" r="4.2" fill="${st.sphere}" stroke="${p.accent}" stroke-width="0.9"/>`
     // Vertex letter pushed outward from the centre, clear of both sides.
     let vx = X(pt) - centroid[0]
     let vy = Y(pt) - centroid[1]
@@ -363,7 +371,8 @@ export function venn(spec, p) {
   const only = sets.map((s) => items(s.only || s.items))
   const top = (spec.title ? 40 : 14) + titleExtra(spec)
   const H = top + 252
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   const regionText = (x, y, list, fill = p.text) => list.map((t, i) => T(x, y + i * 15, t, { size: 11.5, fill })).join('')
   // Universal set: always drawn as a rectangle (\u03be). When a total is given
   // the "neither" count is worked out in code from the region numbers.
@@ -380,7 +389,7 @@ export function venn(spec, p) {
     if (neither < 0) neither = NaN
   }
   const boxY = top + 6
-  body += `<rect x="22" y="${boxY}" width="${W - 44}" height="${H - boxY - 12}" rx="8" fill="none" stroke="${p.sub}" stroke-width="1.4"/>`
+  body += `<rect x="22" y="${boxY}" width="${W - 44}" height="${H - boxY - 12}" rx="8" fill="${st.glass}" stroke="${p.sub}" stroke-width="1.4"/>`
   body += T(38, boxY + 19, trunc(spec.universalLabel || '\u03be', 10), { size: 14, weight: 700, fill: p.sub })
   if (Number.isFinite(total)) body += T(34, H - 24, `Total = ${fmt(total)}`, { size: 11.5, weight: 600, fill: p.sub, anchor: 'start' })
   if (Number.isFinite(neither)) {
@@ -388,8 +397,8 @@ export function venn(spec, p) {
   }
   if (sets.length === 2) {
     const cy = top + 128
-    body += `<circle cx="148" cy="${cy}" r="88" fill="${p.accent}" fill-opacity="0.14" stroke="${p.accent}" stroke-width="1.8"/>`
-    body += `<circle cx="232" cy="${cy}" r="88" fill="${p.sub}" fill-opacity="0.14" stroke="${p.sub}" stroke-width="1.8"/>`
+    body += `<circle cx="148" cy="${cy}" r="88" fill="${st.accentSoft}" fill-opacity="0.62" stroke="${p.accent}" stroke-width="1.8"/>`
+    body += `<circle cx="232" cy="${cy}" r="88" fill="${st.water}" fill-opacity="0.55" stroke="${p.sub}" stroke-width="1.8"/>`
     body += T(104, top + 34, trunc(sets[0].label || 'A', 20), { size: 13, weight: 700, fill: p.accent })
     body += T(276, top + 34, trunc(sets[1].label || 'B', 20), { size: 13, weight: 700, fill: p.sub })
     body += regionText(108, cy - (only[0].length - 1) * 7.5, only[0])
@@ -400,8 +409,9 @@ export function venn(spec, p) {
     const cy = top + 120
     const centers = [[150, cy - 32], [230, cy - 32], [190, cy + 36]]
     const cols = [p.accent, p.sub, p.text]
+    const fills = [st.accentSoft, st.water, st.glass]
     centers.forEach(([cx, cyy], i) => {
-      body += `<circle cx="${cx}" cy="${cyy}" r="80" fill="${cols[i]}" fill-opacity="0.12" stroke="${cols[i]}" stroke-width="1.8"/>`
+      body += `<circle cx="${cx}" cy="${cyy}" r="80" fill="${fills[i]}" fill-opacity="0.58" stroke="${cols[i]}" stroke-width="1.8"/>`
     })
     body += T(92, top + 32, trunc(sets[0].label || 'A', 18), { size: 13, weight: 700, fill: p.accent })
     body += T(288, top + 32, trunc(sets[1].label || 'B', 18), { size: 13, weight: 700, fill: p.sub })
@@ -466,7 +476,8 @@ export function punnett(spec, p) {
   const x0 = (W - gridW) / 2 + 14
   const y0 = top + 26
   const H = y0 + cell * n + 76
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   const parentLabel = parents[0] && parents[1] ? `${parents[0]} × ${parents[1]}` : ''
   if (parentLabel) body += T(W / 2, top + 2, trunc(spec.trait ? `${spec.trait}: ${parentLabel}` : parentLabel, 44), { size: 12.5, weight: 600, fill: p.sub })
   cols.forEach((c, j) => { body += T(x0 + cell * (j + 0.5), y0 - 9, c, { size: 13, weight: 700, fill: p.accent }) })
@@ -477,7 +488,7 @@ export function punnett(spec, p) {
       const genotype = combineGametes(r, c)
       counts.set(genotype, (counts.get(genotype) || 0) + 1)
       const dominant = /[A-Z]/.test(genotype)
-      body += `<rect x="${r1(x0 + cell * j)}" y="${r1(y0 + cell * i)}" width="${r1(cell)}" height="${r1(cell)}" fill="${dominant ? p.accent : p.sub}" fill-opacity="${dominant ? 0.13 : 0.08}" stroke="${p.sub}" stroke-width="1.2"/>`
+      body += `<rect x="${r1(x0 + cell * j)}" y="${r1(y0 + cell * i)}" width="${r1(cell)}" height="${r1(cell)}" fill="${dominant ? st.accentSoft : st.neutral}" fill-opacity="${dominant ? 0.95 : 0.32}" stroke="${p.sub}" stroke-width="1.2"/>`
       body += T(x0 + cell * (j + 0.5), y0 + cell * (i + 0.5) + 5, genotype, { size: cell > 56 ? 15 : 13, weight: 600, fill: p.text })
     })
   })
@@ -526,7 +537,8 @@ export function histogram(spec, p) {
   const y1 = top + 8
   const H = y0 + 52
   const maxV = niceCeil(Math.max(...list.map((b) => b.value)))
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   for (let i = 0; i <= 4; i++) {
     const v = (maxV * i) / 4
     const y = y0 - ((y0 - y1) * i) / 4
@@ -536,7 +548,7 @@ export function histogram(spec, p) {
   const bw = (x1 - x0) / list.length
   list.forEach((b, i) => {
     const h = ((y0 - y1) * b.value) / maxV
-    body += `<rect x="${r1(x0 + i * bw + 1)}" y="${r1(y0 - h)}" width="${r1(bw - 2)}" height="${r1(h)}" fill="${p.accent}" fill-opacity="0.75" stroke="${p.accent}" stroke-width="1.2"/>`
+    body += `<rect x="${r1(x0 + i * bw + 1)}" y="${r1(y0 - h)}" width="${r1(bw - 2)}" height="${r1(h)}" rx="2" fill="${st.accent}" fill-opacity="0.94" stroke="${p.accent}" stroke-width="1.2"/><rect x="${r1(x0 + i * bw + 3)}" y="${r1(y0 - h + 2)}" width="${r1(Math.max(0, bw - 6))}" height="4" rx="2" fill="#ffffff" fill-opacity="0.4"/>`
     body += T(x0 + (i + 0.5) * bw, y0 - h - 6, fmt(b.value), { size: 11, weight: 600, fill: p.text })
     const rotate = list.length > 7 || b.label.length > 7
     body += rotate
@@ -564,15 +576,16 @@ export function populationPyramid(spec, p) {
   const yTop = top + 10
   const H = yTop + rowH * list.length + 34
   const maxV = niceCeil(Math.max(...list.flatMap((g) => [g.male, g.female])))
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   body += T(cx - half / 2, top, trunc(spec.maleLabel || 'Male', 18), { size: 12, weight: 700, fill: p.accent })
   body += T(cx + half / 2, top, trunc(spec.femaleLabel || 'Female', 18), { size: 12, weight: 700, fill: p.sub })
   ;[...list].reverse().forEach((g, i) => {
     const y = yTop + i * rowH
     const mw = (half * g.male) / maxV
     const fw = (half * g.female) / maxV
-    body += `<rect x="${r1(cx - 34 - mw)}" y="${r1(y + 2)}" width="${r1(mw)}" height="${r1(rowH - 5)}" fill="${p.accent}" fill-opacity="0.8"/>`
-    body += `<rect x="${cx + 34}" y="${r1(y + 2)}" width="${r1(fw)}" height="${r1(rowH - 5)}" fill="${p.sub}" fill-opacity="0.65"/>`
+    body += `<rect x="${r1(cx - 34 - mw)}" y="${r1(y + 2)}" width="${r1(mw)}" height="${r1(rowH - 5)}" rx="2" fill="${st.accent}" fill-opacity="0.95"/>`
+    body += `<rect x="${cx + 34}" y="${r1(y + 2)}" width="${r1(fw)}" height="${r1(rowH - 5)}" rx="2" fill="${st.neutral}" fill-opacity="0.95"/>`
     body += T(cx, y + rowH / 2 + 4, trunc(g.label, 10), { size: 10.5, weight: 600, fill: p.text })
     body += T(cx - 38 - mw, y + rowH / 2 + 4, fmt(g.male), { size: 10, fill: p.sub, anchor: 'end' })
     body += T(cx + 38 + fw, y + rowH / 2 + 4, fmt(g.female), { size: 10, fill: p.sub, anchor: 'start' })
@@ -676,14 +689,15 @@ export function supplyDemand(spec, p) {
   const H = y0 + 54
   const X = (q) => x0 + ((x1 - x0) * q) / maxQ
   const Y = (price) => y0 - ((y0 - y1) * price) / maxP
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   const shade = String(spec.shade || '')
   if (!shift && (shade === 'consumer' || shade === 'both')) {
-    body += `<polygon points="${r1(X(0))},${r1(Y(Math.min(dIntercept, maxP)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${p.accent}" fill-opacity="0.22"/>`
+    body += `<polygon points="${r1(X(0))},${r1(Y(Math.min(dIntercept, maxP)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${st.accentSoft}" fill-opacity="0.95"/>`
     body += T(X(qe * 0.32), Y(pe + (Math.min(dIntercept, maxP) - pe) * 0.3), 'CS', { size: 11, weight: 700, fill: p.accent })
   }
   if (!shift && (shade === 'producer' || shade === 'both')) {
-    body += `<polygon points="${r1(X(0))},${r1(Y(Math.max(sIntercept, 0)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${p.sub}" fill-opacity="0.22"/>`
+    body += `<polygon points="${r1(X(0))},${r1(Y(Math.max(sIntercept, 0)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${st.neutral}" fill-opacity="0.8"/>`
     body += T(X(qe * 0.32), Y(pe - (pe - Math.max(sIntercept, 0)) * 0.3), 'PS', { size: 11, weight: 700, fill: p.sub })
   }
   // Clip a line (intercept, slope) to the plot box, returning pixel ends.
@@ -767,10 +781,11 @@ export function ppc(spec, p) {
   const H = y0 + 54
   const X = (v) => x0 + ((x1 - x0) * v) / maxX
   const Y = (v) => y0 - ((y0 - y1) * v) / maxY
-  let body = titleSvg(spec, p)
+  const st = diagramStyle(p)
+  let body = st.defs + titleSvg(spec, p)
   const curve = frontier.map(([x, y]) => `${r1(X(x))},${r1(Y(y))}`).join(' ')
   if (spec.shade !== 'none') {
-    body += `<polygon points="${r1(X(0))},${r1(Y(0))} ${curve} ${r1(X(frontier[frontier.length - 1][0]))},${r1(Y(0))}" fill="${p.accent}" fill-opacity="0.16"/>`
+    body += `<polygon points="${r1(X(0))},${r1(Y(0))} ${curve} ${r1(X(frontier[frontier.length - 1][0]))},${r1(Y(0))}" fill="${st.accentSoft}" fill-opacity="0.95"/>`
     body += T(X(maxX * 0.3), Y(maxY * 0.24), 'Attainable', { size: 11, weight: 600, fill: p.accent })
   }
   body += `<polyline points="${curve}" fill="none" stroke="${p.accent}" stroke-width="2.6" stroke-linejoin="round"/>`
