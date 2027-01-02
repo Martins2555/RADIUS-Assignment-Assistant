@@ -95,7 +95,11 @@ Set these in **Vercel → Settings → Environment Variables** (or in a local `.
 | `FIRST_TOKEN_MS` | Optional | Server | Milliseconds before giving up waiting on first token for speed fallback (default `5500`). |
 | `FIRST_TOKEN_PRIMARY_MS` | Optional | Server | Milliseconds for primary-model first-token timeout (default adapts: `4000` short plain, `9000` normal, `13000` big job). |
 | `IDLE_MS` | Optional | Server | Idle-stream timeout in ms between chunks (default `15000`). |
-| `FAST_LANE` | Optional | Server | Enabled by default; set `'false'` to disable trying fast Groq lane early when `GROQ_API_KEY` is set. |
+| `FAST_LANE` | Optional | Server | Routing v1 only (see `ROUTING_V2`); set `'false'` to disable the old Groq fast lane. |
+| `ROUTING_V2` | Optional | Server | Difficulty-tiered routing (default on): routine questions use Flash-Lite/small-model pools, hard text uses Groq/Cloudflare/OpenRouter strong models, Gemini Flash is reserved for the hardest questions, PDFs and Verify. Set `'off'` to return to the previous Gemini-first chain. |
+| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | Optional (fallback) | Server | Cloudflare Workers AI free pool (10,000 Neurons/day). Inert until both are set; create the token with the Workers AI template. |
+| `QUEUE_MAX_WAIT_MS` | Optional | Server | Longest honest queue wait when every provider pool is throttled (default `20000`). |
+| `PROVIDER_BUDGET_DB` | Optional | Server | Set `'on'` only after applying `supabase/migrations/20270102090000_provider_budget.sql`; mirrors provider attempts to Supabase for a shared budget view. |
 | `SEARCH_ALWAYS` | Optional (`'true'`) | Server | Set `'true'` to run Tavily web search on every non-casual eligible question (uses more search quota). |
 
 ### Build, PWA and security notes

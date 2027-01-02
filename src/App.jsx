@@ -1197,7 +1197,8 @@ export function Dashboard({ session, splashDone = true }) {
           let ev
           try { ev = JSON.parse(line) } catch (e) { return }
           if (ev.t === 'delta') {
-            if (waitingMore) { waitingMore = false; setStatusNote(''); setStreaming(true) }
+            if (waitingMore) { waitingMore = false; setStreaming(true) }
+            setStatusNote('')
             streamText += ev.text
             const shown = cleanStreamText(streamText, true)
             if (!shown) return
@@ -1209,6 +1210,9 @@ export function Dashboard({ session, splashDone = true }) {
               pendingShown = shown
               if (!rafId) rafId = requestAnimationFrame(flushStream)
             }
+          } else if (ev.t === 'status') {
+            // Honest queueing/degradation note from the server (busy pools).
+            if (typeof ev.text === 'string' && ev.text) setStatusNote(ev.text)
           } else if (ev.t === 'reset') {
             streamText = ''
             removePlaceholder()
