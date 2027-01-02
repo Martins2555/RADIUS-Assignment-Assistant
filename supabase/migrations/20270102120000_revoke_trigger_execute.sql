@@ -1,0 +1,31 @@
+-- RECONSTRUCTED / UNVERIFIED: proposed 2027-01-02, not yet applied to the live project.
+-- Audit H4 (Phase B2): revoke direct EXECUTE on the two plan-limit
+-- trigger functions from PUBLIC and anon.
+--
+-- Baseline (verified live snapshot, 2027-01-02): both
+-- public.radius_enforce_memory_plan() and public.radius_enforce_pin_plan()
+-- are no-argument SECURITY DEFINER trigger functions (triggers:
+-- radius_memory_plan_limit on public.user_memory, radius_pin_plan_limit on
+-- public.conversations) that were executable by PUBLIC/anon. Trigger
+-- functions do not need EXECUTE granted to the roles whose writes fire
+-- them — Postgres runs them as part of the triggering statement — so
+-- revoking direct execution does not change trigger behaviour; it only
+-- stops anon/authenticated callers invoking them directly via RPC.
+--
+-- NOT APPLIED by this PR. Martins: run this in the Supabase SQL editor
+-- (or via a write-scoped token) after review, then verify with:
+--
+--   select p.proname,
+--          has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_execute,
+--          has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated_can_execute
+--   from pg_proc p
+--   join pg_namespace n on n.oid = p.pronamespace
+--   where n.nspname = 'public'
+--     and p.proname in ('radius_enforce_memory_plan', 'radius_enforce_pin_plan');
+--
+-- Expected after running: anon_can_execute = false for both rows.
+-- (authenticated may still show true if it was granted separately; that
+-- is out of scope for this migration — review before revoking further.)
+
+revoke execute on function public.radius_enforce_memory_plan() from public, anon;
+revoke execute on function public.radius_enforce_pin_plan() from public, anon;

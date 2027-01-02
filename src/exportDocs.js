@@ -3,6 +3,8 @@
 // rest of the app is not slower. Equations are drawn as sharp images (MathJax),
 // diagrams and graphs are embedded as pictures.
 
+import { markdownUrlTransform } from './urlSafety.js'
+
 const DRAWING_RE = /```(diagram|graph|svg)[^\n]*\n([\s\S]*?)(?:```|$)/g
 
 function saveBlob(blob, filename) {
@@ -500,7 +502,10 @@ export async function exportChatPdf(messages, { title = 'RADIUS chat', accentCol
   const { diagramComponents } = diagramMod
   const { getPalette } = themeMod
 
-  const comps = diagramComponents(getPalette('light', accentColor), true)
+  const comps = {
+    ...diagramComponents(getPalette('light', accentColor), true),
+    img: ({ node, ...props }) => (props.src ? createElement('img', props) : createElement('span', null, props.alt || '')),
+  }
   const renderedSections = turns.map((m, i) =>
     createElement(
       'section',
@@ -510,6 +515,7 @@ export async function exportChatPdf(messages, { title = 'RADIUS chat', accentCol
         'div',
         { className: 'radius-markdown' },
         createElement(ReactMarkdown, {
+          urlTransform: markdownUrlTransform,
           remarkPlugins: [[remarkGfm, { singleTilde: false }], remarkMath],
           rehypePlugins: [[rehypeKatex, { errorColor: '#b45309' }]],
           components: comps,

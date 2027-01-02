@@ -11,11 +11,13 @@ import { noSelectStyle, useLongPress, useSwipeReply } from './gestures.js'
 import { styles } from './styles.js'
 import { StudyDeck } from './study.jsx'
 import { SlideDeck, parseSlides } from './slides.jsx'
+import { isSafeHttpsUrl, markdownUrlTransform } from './urlSafety.js'
 
 // Small site-logo chips shown under a reply that used web search results.
 function SourceChips({ sources, c }) {
   const [failed, setFailed] = useState({})
-  const list = Array.isArray(sources) ? sources.filter((s) => s && s.u) : []
+  // Stored source URLs are only rendered as https links (audit L2).
+  const list = Array.isArray(sources) ? sources.filter((s) => s && isSafeHttpsUrl(s.u)) : []
   if (!list.length) return null
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: '0.5rem 0 0.1rem 0.2rem', flexWrap: 'wrap' }}>
@@ -36,7 +38,7 @@ function SourceChips({ sources, c }) {
             {failed[i] || !host ? (
               (host[0] || '?').toUpperCase()
             ) : (
-              <img src={`https://www.google.com/s2/favicons?domain=${host}&sz=64`} alt="" width="16" height="16" onError={() => setFailed((f) => ({ ...f, [i]: true }))} style={{ borderRadius: '4px', display: 'block' }} />
+              <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`} alt="" width="16" height="16" onError={() => setFailed((f) => ({ ...f, [i]: true }))} style={{ borderRadius: '4px', display: 'block' }} />
             )}
           </a>
         )
@@ -84,6 +86,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
 
   const renderMd = (txt) => (
     <ReactMarkdown
+      urlTransform={markdownUrlTransform}
       remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
       rehypePlugins={[[rehypeKatex, { errorColor: c.warn }]]}
       components={{
@@ -100,7 +103,9 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
             <table {...rest} className="md-table" />
           </div>
         ),
-        img: (props) => (
+        img: (props) => (!props.src ? (
+          <span>{props.alt || ''}</span>
+        ) : (
           <a href={props.src} target="_blank" rel="noreferrer">
             <img
               {...props}
@@ -116,8 +121,9 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
               }}
             />
           </a>
-        ),
+        )),
         a: (props) => {
+          if (!props.href) return <span>{props.children}</span>
           const raw = Array.isArray(props.children) ? props.children.join('') : String(props.children ?? '')
           if (raw.startsWith('📄 ')) {
             const label = raw.slice(2).trim()

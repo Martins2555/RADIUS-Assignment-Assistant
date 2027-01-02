@@ -41,9 +41,15 @@ export default async function handler(req, res) {
   const url = process.env.VITE_SUPABASE_URL
   const anonKey = process.env.VITE_SUPABASE_ANON_KEY
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !anonKey || !serviceKey) return json(res, 500, { error: 'Login is temporarily unavailable.' })
-
-  const secret = process.env.AUTH_LOGIN_HASH_SECRET || serviceKey
+  // Fail closed (audit L4): the login-guard hashes must use their own
+  // dedicated secret, never the service-role key. If AUTH_LOGIN_HASH_SECRET
+  // is missing in Vercel, login is unavailable rather than silently keyed
+  // with the most sensitive secret in the system.
+  const secret = process.env.AUTH_LOGIN_HASH_SECRET
+  if (!url || !anonKey || !serviceKey || !secret) {
+    console.error('Login misconfigured: missing', [!url && 'VITE_SUPABASE_URL', !anonKey && 'VITE_SUPABASE_ANON_KEY', !serviceKey && 'SUPABASE_SERVICE_ROLE_KEY', !secret && 'AUTH_LOGIN_HASH_SECRET'].filter(Boolean).join(', '))
+    return json(res, 500, { error: 'Login is temporarily unavailable.' })
+  }
   const admin = createServerClient(url, serviceKey)
   const emailHash = digest(secret, 'email', normalizedEmail)
   const ip = clientIp(req)

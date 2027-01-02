@@ -43,7 +43,17 @@ test('vercel.json sets security headers while keeping frame denial and camera/mi
   assert.equal(map['X-Frame-Options'], 'DENY')
   assert.ok(map['Permissions-Policy'].includes('camera=(self)') && map['Permissions-Policy'].includes('microphone=(self)'))
   const csp = map['Content-Security-Policy']
-  for (const piece of ["frame-ancestors 'none'", "object-src 'none'", 'fonts.googleapis.com', 'fonts.gstatic.com', 'supabase.co', 'generativelanguage.googleapis.com', 'api.tavily.com', 'connect-src', 'challenges.cloudflare.com', "'unsafe-inline'"]) {
+  for (const piece of ["frame-ancestors 'none'", "object-src 'none'", 'fonts.googleapis.com', 'fonts.gstatic.com', 'supabase.co', 'connect-src', 'challenges.cloudflare.com', "'unsafe-inline'"]) {
     assert.ok(csp.includes(piece), `CSP includes ${piece}`)
+  }
+  // L3: server-only provider origins must not be in the browser CSP — the
+  // Gemini/Tavily keys live in api/ functions, the browser never calls them.
+  // No realtime channels are used, so wss:// Supabase is not needed either.
+  const connectSrc = csp.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src')) || ''
+  for (const banned of ['generativelanguage.googleapis.com', 'api.tavily.com', 'wss://']) {
+    assert.ok(!connectSrc.includes(banned), `connect-src excludes ${banned}`)
+  }
+  for (const needed of ["'self'", 'https://*.supabase.co', 'https://challenges.cloudflare.com', 'vercel-insights.com', 'ingest.sentry.io']) {
+    assert.ok(connectSrc.includes(needed), `connect-src keeps browser-used ${needed}`)
   }
 })
