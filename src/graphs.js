@@ -2,6 +2,9 @@
 // The AI only supplies equations or data. The maths (evaluation, intercepts,
 // turning points, axes, scaling) is all done here, so graphs are exact.
 // No eval() is used: equations go through a small parser of our own.
+// Shading is subtle and exact: a glass plot wash and gradient fills for
+// shaded regions only; curves/axes/values are unchanged.
+import { diagramStyle } from './diagramStyle.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -585,7 +588,7 @@ function describeGraph(R, view, shownLabels, y2v) {
   })
   R.lines.forEach((l, i) => parts.push(`${l.label || `line ${i + 1}`} (${l.dashed ? 'dashed' : 'solid'} line)`))
   R.vlines.concat(R.hlines).forEach((g) => { if (g.label) parts.push(`${g.label} (guide line)`) })
-  R.shades.forEach((sh) => {
+  R.shades.forEach((sh, shadeIdx) => {
     const c1 = R.curves[sh.ci]
     const what = sh.cj >= 0 ? `between ${c1.label || 'curve ' + (sh.ci + 1)} and ${R.curves[sh.cj].label || 'curve ' + (sh.cj + 1)}` : `under ${c1.label || 'curve ' + (sh.ci + 1)}`
     parts.push(`shaded area ${what} from x = ${fmtVal(isNum(sh.a) ? sh.a : view.xmin)} to x = ${fmtVal(isNum(sh.b) ? sh.b : view.xmax)}`)
@@ -841,8 +844,10 @@ export function renderGraph(spec, p, viewOverride) {
   const Ys = (sr) => (sr.right ? Y2 : Y)
   const cid = `rg${++clipCounter}`
 
-  let body = ''
+  const gst = diagramStyle(p)
+  let body = gst.defs
   body += `<defs><clipPath id="${cid}"><rect x="${left}" y="${top}" width="${pw}" height="${ph}"/></clipPath></defs>`
+  body += `<rect x="${left}" y="${top}" width="${pw}" height="${ph}" fill="${gst.glass}" fill-opacity="0.55"/>`
   if (title) body += `<text x="${W / 2}" y="19" text-anchor="middle" font-size="14" font-weight="700" fill="${p.text}" font-family="${FONT}">${esc(title)}</text>`
   if (showLegend) {
     legend.forEach((lg, i) => {
@@ -942,14 +947,14 @@ export function renderGraph(spec, p, viewOverride) {
   // guide lines
   R.vlines.forEach((q) => {
     body += `<line x1="${r1(X(q.x))}" y1="${top}" x2="${r1(X(q.x))}" y2="${bottom}" stroke="${p.sub}" stroke-width="1.4" stroke-dasharray="6 4"/>`
-    if (q.label) body += `<text x="${r1(X(q.x)) + 4}" y="${top + 13}" font-size="11" fill="${p.sub}" font-family="${FONT}" paint-order="stroke" stroke="${p.bg}" stroke-width="3">${esc(q.label)}</text>`
+    if (q.label) body += `<text x="${r1(X(q.x)) + 4}" y="${top + 13}" font-size="11" fill="${p.bg}" stroke="${p.bg}" stroke-width="3" stroke-linejoin="round" font-family="${FONT}">${esc(q.label)}</text><text x="${r1(X(q.x)) + 4}" y="${top + 13}" font-size="11" fill="${p.sub}" font-family="${FONT}">${esc(q.label)}</text>`
   })
   R.hlines.forEach((q) => {
     body += `<line x1="${left}" y1="${r1(Y(q.y))}" x2="${right}" y2="${r1(Y(q.y))}" stroke="${p.sub}" stroke-width="1.4" stroke-dasharray="6 4"/>`
     if (q.label) body += `<text x="${right - 4}" y="${r1(Y(q.y)) - 4}" text-anchor="end" font-size="11" fill="${p.sub}" font-family="${FONT}">${esc(q.label)}</text>`
   })
   // shaded regions (drawn before the curves so the lines stay on top)
-  R.shades.forEach((sh) => {
+  R.shades.forEach((sh, shadeIdx) => {
     const c1 = R.curves[sh.ci]
     const c2 = sh.cj >= 0 ? R.curves[sh.cj] : null
     const lo = Math.max(isNum(sh.a) ? sh.a : xmin, c1.domain ? c1.domain[0] : -Infinity, c2 && c2.domain ? c2.domain[0] : -Infinity)
@@ -968,7 +973,9 @@ export function renderGraph(spec, p, viewOverride) {
     if (upper.length < 2) { renderProblems.push('A shaded region could not be drawn (the curve has no values there).'); return }
     const col = pickColor(sh.color, curveCols[sh.ci], p)
     const ring = upper.concat(lower.reverse())
-    body += `<polygon points="${ring.map((q) => `${r1(q[0])},${r1(q[1])}`).join(' ')}" fill="${col}" fill-opacity="0.28" stroke="none"/>`
+    const shadeId = `${cid}-shade-${shadeIdx}`
+    body += `<defs><linearGradient id="${shadeId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="0.42"/><stop offset="1" stop-color="${col}" stop-opacity="0.12"/></linearGradient></defs>`
+    body += `<polygon points="${ring.map((q) => `${r1(q[0])},${r1(q[1])}`).join(' ')}" fill="url(#${shadeId})" stroke="none"/>`
     if (sh.label) {
       const xm = (lo + hi) / 2
       const ya = c1.f(xm)
@@ -977,7 +984,7 @@ export function renderGraph(spec, p, viewOverride) {
         const lx = X(xm)
         const ly = Y((ya + yb) / 2)
         if (lx > left && lx < right && ly > top && ly < bottom) {
-          body += `<text x="${r1(lx)}" y="${r1(ly)}" text-anchor="middle" font-size="12" font-weight="700" fill="${p.text}" font-family="${FONT}" paint-order="stroke" stroke="${p.bg}" stroke-width="3">${esc(prettyPow(sh.label))}</text>`
+          body += `<text x="${r1(lx)}" y="${r1(ly)}" text-anchor="middle" font-size="12" font-weight="700" fill="${p.bg}" stroke="${p.bg}" stroke-width="3" stroke-linejoin="round" font-family="${FONT}">${esc(prettyPow(sh.label))}</text><text x="${r1(lx)}" y="${r1(ly)}" text-anchor="middle" font-size="12" font-weight="700" fill="${p.text}" font-family="${FONT}">${esc(prettyPow(sh.label))}</text>`
         }
       }
     }
@@ -1089,7 +1096,7 @@ export function renderGraph(spec, p, viewOverride) {
     const cy = Math.min(Math.max(py, at[1]), at[1] + hgt)
     const far = Math.hypot(px - cx, py - cy) > 22
     const leader = far ? `<line x1="${r1(px)}" y1="${r1(py)}" x2="${r1(cx)}" y2="${r1(cy)}" stroke="${p.sub}" stroke-width="0.9"/>` : ''
-    return `${leader}<text x="${r1(at[0] + 3)}" y="${r1(at[1] + 11)}" font-size="11" font-weight="600" fill="${col}" font-family="${FONT}" paint-order="stroke" stroke="${p.bg}" stroke-width="3" stroke-linejoin="round">${esc(text)}</text>`
+    return `${leader}<text x="${r1(at[0] + 3)}" y="${r1(at[1] + 11)}" font-size="11" font-weight="600" fill="${p.bg}" stroke="${p.bg}" stroke-width="3" stroke-linejoin="round" font-family="${FONT}">${esc(text)}</text><text x="${r1(at[0] + 3)}" y="${r1(at[1] + 11)}" font-size="11" font-weight="600" fill="${col}" font-family="${FONT}">${esc(text)}</text>`
   }
   const inside = (px, py) => px >= left - 0.5 && px <= right + 0.5 && py >= top - 0.5 && py <= bottom + 0.5
   if (spec.markers !== false && R.curves.length <= 3) {
