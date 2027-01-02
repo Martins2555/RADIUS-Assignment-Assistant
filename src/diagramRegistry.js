@@ -160,9 +160,9 @@ export const DIAGRAM_REGISTRY = [
   {
     id: 'venn', recipe: 26, priority: 190, render: 'venn',
     aliases: ['venn_diagram'],
-    trigger: /\bvenn\b/i,
+    trigger: /\b(venn|set\s*diagram|universal\s*set)\b|\bhow many\b[^.?!]{0,60}\bneither\b/i,
     infer: (o) => Array.isArray(o.sets),
-    schema: '{title, sets:[{label, only:[...]}], overlap:[...], pairwise:{ab,ac,bc}, center:[...]} (2-3 sets)',
+    schema: '{title, caption, total, neither, sets:[{label, only:[...]}], overlap:[...], pairwise:{ab,ac,bc}, center:[...]} (2-3 sets, universal-set rectangle drawn in code)',
   },
   {
     id: 'timeline', recipe: 22, priority: 200, render: 'timeline', fallback: true,
@@ -181,14 +181,14 @@ export const DIAGRAM_REGISTRY = [
   {
     id: 'hierarchy', recipe: 24, priority: 220, render: 'hierarchy',
     aliases: ['tree', 'tree_diagram', 'family_tree', 'org_chart', 'organisation_chart', 'organization_chart', 'classification_tree'],
-    trigger: /\b(hierarchy|family\s*tree|classification\s*tree|org(anisation|anization)?\s*chart|taxonomic\s*(tree|hierarchy)|tree\s*diagram)\b/i,
+    trigger: /\b(hierarchy|family\s*tree|classification\s*(tree|hierarchy)|org(anisation|anization)?\s*chart|taxonom\w*|tree\s*diagram)\b|\b(domain|kingdom|phylum)\b[^.?!]{0,80}\b(genus|species)\b/i,
     infer: (o) => !!(o.root || o.tree),
     schema: '{title, root:{label, children:[{label, children:[...]}]}}',
   },
   {
-    id: 'geometry', recipe: 25, priority: 230, render: 'geometry',
-    aliases: ['geometric', 'bearing', 'bearings', 'geometry_diagram'],
-    trigger: /\b(bearings?|geometry|geometric\s*(diagram|figure|construction)|circle\s*theorems?|angles?\s+in\s+a\s+triangle|triangle\s+angles?)\b/i,
+    id: 'geometry', recipe: 25, priority: 230, render: 'geometry', fallback: true, forcePreset: true,
+    aliases: ['geometric', 'bearing', 'bearings', 'geometry_diagram', 'triangle'],
+    trigger: /\b(bearings?|geometry|geometric\s*(diagram|figure|construction)|circle\s*theorems?|triangles?|cosine\s*rule|sine\s*rule|pythagoras|hypotenuse)\b/i,
     infer: (o) => has(o, 'segments', 'angles', 'bearings', 'circles'),
     schema: '{title, points:{A:[x,y]}, segments:[[A,B,label]], angles:[{at,from,to,label}], circles:[{center,r,label}], bearings:[{from,to,label}]}',
   },
@@ -207,11 +207,11 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, unit, groups:[{label, male, female}]} youngest first',
   },
   {
-    id: 'supply_demand', recipe: 30, priority: 260, render: 'supplyDemand', chart: true,
+    id: 'supply_demand', recipe: 30, priority: 260, render: 'supplyDemand', chart: true, fallback: true, forcePreset: true,
     aliases: ['demand_supply', 'supply_and_demand', 'market_equilibrium'],
-    trigger: /\b(supply\s*(and|&)\s*demand|demand\s*curve|supply\s*curve|equilibrium\s*price|consumer\s*surplus|producer\s*surplus|price\s*(ceiling|floor))\b/i,
+    trigger: /\b(supply\s*(and|&)\s*demand|demand\s*curve|supply\s*curve|(shift|increase|decrease|rise|fall|change)\w*\s+(in|of)\s+(supply|demand)|(supply|demand)\s+(shifts?|increases?|decreases?|rises?|falls?)|equilibrium\s*(price|quantity)|market\s*equilibrium|consumer\s*surplus|producer\s*surplus|price\s*(ceiling|floor)|costs?\s+of\s+production|production\s+costs?)\b/i,
     infer: (o) => has(o, 'demand') && has(o, 'supply'),
-    schema: '{title, xlabel, ylabel, demand:[[q,p],[q,p]], supply:[[q,p],[q,p]], shade, ceiling, floor}',
+    schema: '{title, caption, xlabel, ylabel, demand:[[q,p],[q,p]], supply:[[q,p],[q,p]], shift: supply-left|supply-right|demand-left|demand-right, shade, ceiling, floor}',
   },
   {
     id: 'ppc', recipe: 31, priority: 270, render: 'ppc', chart: true,
@@ -266,7 +266,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).
@@ -308,7 +308,8 @@ export function selectDiagramRecipes(question) {
     }
   }
   if (!recipeIds.length && !graph) recipeIds.push(20)
-  for (const entry of DIAGRAM_REGISTRY.filter((e) => e.lastResort)) {
+  const forced = matched.some((e) => e.forcePreset)
+  for (const entry of DIAGRAM_REGISTRY.filter((e) => e.lastResort && !forced)) {
     if (entry.recipe != null && !recipeIds.includes(entry.recipe)) recipeIds.push(entry.recipe)
   }
   return { recipeIds, graph }

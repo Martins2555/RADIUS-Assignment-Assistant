@@ -140,6 +140,26 @@ function objectEnd(t, s) {
 }
 
 // Reads a raw JSON-ish string. Returns { spec } | { failed: true } | { other: true }.
+// A model drawing that must not stand: sketch used where a preset fits
+// (supply/demand shift, a determinable triangle), a supply/demand spec that
+// forgot the shift, or a venn missing the total/neither from the question.
+function transformSpec(spec, ctx) {
+  if (!ctx.question) return spec
+  const o = normalizeSpec(spec)
+  const type = inferType(o)
+  const forced = ctx.forcedSpec()
+  if (type === 'sketch' && forced) { ctx.replaced = true; return forced }
+  if (type === 'supply_demand' && forced?.type === 'supply_demand' && forced.shift && !o.shift) {
+    return { ...o, shift: forced.shift, caption: o.caption || forced.caption }
+  }
+  if (type === 'geometry' && forced?.type === 'geometry') {
+    const pts = Object.keys(o.points || {})
+    if (pts.length < 3 || !(o.angles || []).length) { ctx.replaced = true; return forced }
+  }
+  if (type === 'venn') return vennAugment(o, ctx.question, ctx.reply)
+  return spec
+}
+
 function readRegion(raw, ctx, canRepair) {
   let o = null
   try { o = parseLoose(raw) } catch (e) {
@@ -147,6 +167,7 @@ function readRegion(raw, ctx, canRepair) {
   }
   if (o === null) return DRAWING_START.test(raw.slice(0, 300)) ? { failed: true } : { other: true }
   if (!isDrawingSpec(normalizeSpec(o))) return { other: true }
+  o = transformSpec(o, ctx)
   if (!ctx.check) return { spec: normalizeSpec(o) }
   try { return { spec: validate(o) } } catch (e) { return { failed: true, type: inferType(normalizeSpec(o)) || 'unknown' } }
 }
@@ -176,7 +197,7 @@ function processFence(seg, ctx) {
   const raw = seg.bodyLines.join('\n').trim()
   if (!raw.startsWith('{')) return keep
   const r = readRegion(raw, ctx, ctx.final || seg.closed)
-  if (r.spec) { ctx.drawn++; ctx.events.push({ type: inferType(r.spec) || 'unknown', source: 'model' }); return drawingBlock(r.spec) }
+  if (r.spec) { ctx.drawn++; ctx.events.push({ type: inferType(r.spec) || 'unknown', source: ctx.replaced ? 'fallback' : 'model' }); ctx.replaced = false; return drawingBlock(r.spec) }
   if (r.failed) {
     if (!ctx.final && !seg.closed) return '\n\n```diagram\n' + raw // still streaming: the app shows a placeholder
     return replacement(ctx, r.type)
@@ -222,7 +243,7 @@ function processText(text, ctx) {
     out += before.slice(0, cut)
     const tail = /^[ \t]*`+/.exec(text.slice(e))
     if (tail) e += tail[0].length
-    if (r.spec) { ctx.drawn++; ctx.events.push({ type: inferType(r.spec) || 'unknown', source: 'model' }); out += drawingBlock(r.spec) } else out += replacement(ctx, r.type)
+    if (r.spec) { ctx.drawn++; ctx.events.push({ type: inferType(r.spec) || 'unknown', source: ctx.replaced ? 'fallback' : 'model' }); ctx.replaced = false; out += drawingBlock(r.spec) } else out += replacement(ctx, r.type)
     pos = e
   }
   return out + text.slice(pos)
@@ -308,7 +329,12 @@ function segments(text) {
 export function canonicalizeDrawings(text, opts = {}) {
   const src = String(text || '')
   if (!src.includes('{')) { if (opts.stats) { opts.stats.drawn = 0; opts.stats.dropped = 0; opts.stats.events = [] } return src }
-  const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [] }
+  const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [], question: opts.question || '', reply: text, replaced: false }
+  let forcedCache
+  ctx.forcedSpec = () => {
+    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text)) : null
+    return forcedCache
+  }
   const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
   if (opts.stats) { opts.stats.drawn = ctx.drawn; opts.stats.dropped = ctx.dropped; opts.stats.events = ctx.events }
   return out.replace(/\n{3,}/g, '\n\n')
@@ -422,6 +448,189 @@ export function timelineFrom(question, reply) {
   return events.length >= 3 ? { type: 'timeline', events } : null
 }
 
+// ---------------------------------------------------------------------------
+// Supply/demand preset from the question words. Live tests showed the model
+// drawing three horizontal sketch lines for a cost-increase question, so
+// economics shift questions are worked out in code: cost up -> supply shifts
+// left/up (S to S'), price up, quantity down; and the mirror cases.
+// ---------------------------------------------------------------------------
+export function supplyDemandFrom(question, reply = '') {
+  const q = String(question || '')
+  const econ = /\b(supply|demand|market\s*equilibrium|equilibrium\s*(price|quantity)|costs?\s+of\s+production|production\s+costs?)\b/i.test(q)
+  if (!econ) return null
+  const shift = (() => {
+    if (/\b(costs?|input\s+prices?|wages?|tax\w*|rent|fuel\s+prices?)\b[^.?!]{0,50}\b(increas\w*|rise\w*|rising|higher|up|go(es)?\s+up)\b/i.test(q)
+      || /\b(increas\w*|rise\w*|higher)\b[^.?!]{0,50}\b(costs?|input\s+prices?|wages?|tax\w*)\b/i.test(q)
+      || /\bsupply\b[^.?!]{0,40}\b(decreas\w*|falls?|falling|shifts?\s+(left|up)|contracts?)\b/i.test(q)
+      || /\b(decreas\w*|fall\w*|shift\w*\s+(left|up))\b[^.?!]{0,40}\bsupply\b/i.test(q)) return 'supply-left'
+    if (/\b(costs?|input\s+prices?|wages?|tax\w*)\b[^.?!]{0,50}\b(decreas\w*|falls?|falling|lower|down)\b/i.test(q)
+      || /\b(subsid\w*|better\s+technology|technological\s+improvement|improved\s+technology)\b/i.test(q)
+      || /\bsupply\b[^.?!]{0,40}\b(increas\w*|rises?|rising|shifts?\s+(right|down)|expands?)\b/i.test(q)
+      || /\b(increas\w*|rise\w*|shift\w*\s+(right|down))\b[^.?!]{0,40}\bsupply\b/i.test(q)) return 'supply-right'
+    if (/\bdemand\b[^.?!]{0,40}\b(increas\w*|rises?|rising|shifts?\s+right|expands?)\b/i.test(q)
+      || /\b(increas\w*|rise\w*)\b[^.?!]{0,40}\bdemand\b/i.test(q)
+      || /\b(income|population)\b[^.?!]{0,40}\b(increas\w*|rises?|rising|higher)\b/i.test(q)) return 'demand-right'
+    if (/\bdemand\b[^.?!]{0,40}\b(decreas\w*|falls?|falling|shifts?\s+left|contracts?)\b/i.test(q)
+      || /\b(decreas\w*|fall\w*)\b[^.?!]{0,40}\bdemand\b/i.test(q)
+      || /\b(income|population)\b[^.?!]{0,40}\b(decreas\w*|falls?|falling|lower)\b/i.test(q)) return 'demand-left'
+    return null
+  })()
+  // Only force the preset when the question is really about the curves or a
+  // shift, not any passing mention of supply/demand in another topic.
+  const aboutCurves = shift || /\b(supply\s*(and|&)\s*demand|demand\s*curve|supply\s*curve|equilibrium|surplus|price\s*(ceiling|floor))\b/i.test(q)
+  if (!aboutCurves) return null
+  const captions = {
+    'supply-left': "Higher production costs shift supply left from S to S′, so equilibrium moves from E to E′: price rises from P to P′ and quantity falls from Q to Q′.",
+    'supply-right': "Lower costs shift supply right from S to S′, so equilibrium moves from E to E′: price falls from P to P′ and quantity rises from Q to Q′.",
+    'demand-right': "Demand shifts right from D to D′, so equilibrium moves from E to E′: both price and quantity rise.",
+    'demand-left': "Demand shifts left from D to D′, so equilibrium moves from E to E′: both price and quantity fall.",
+  }
+  return {
+    type: 'supply_demand',
+    title: shift === 'supply-left' ? 'Supply and demand: cost increase' : 'Supply and demand',
+    xlabel: 'Quantity', ylabel: 'Price', schematic: true,
+    ...(shift ? { shift } : {}),
+    caption: shift ? captions[shift] : 'Demand (D) slopes down and supply (S) slopes up; they cross at equilibrium E, where quantity demanded equals quantity supplied.',
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Triangle from the question words (SSS, SAS or ASA/AAS): exact coordinates
+// in code, so vertices are labelled, the angle arc sits at its vertex and
+// proportions are true. Live tests showed a sketch with the angle label
+// mid-side, unlabelled vertices and arrowheads on every side.
+// ---------------------------------------------------------------------------
+export function triangleFrom(question, reply = '') {
+  const q = String(question || '')
+  if (!/\btriangle\b/i.test(q)) return null
+  const letters = (() => {
+    const m = /\btriangle\s+([A-Z])([A-Z])([A-Z])\b/.exec(q)
+    return m ? [m[1], m[2], m[3]] : ['A', 'B', 'C']
+  })()
+  const [A, B, C] = letters
+  const sideKey = (x, y) => [x, y].sort().join('')
+  const sides = {}
+  const angles = {}
+  let unit = ''
+  const scan = (text, overwrite) => {
+    for (const m of String(text).matchAll(/\b([A-Z])([A-Z])\s*(?:=|≈|is)\s*(\d+(?:\.\d+)?)\s*(cm|mm|km|m)?\b/g)) {
+      if (!letters.includes(m[1]) || !letters.includes(m[2]) || m[1] === m[2]) continue
+      const key = sideKey(m[1], m[2])
+      if (overwrite || sides[key] == null) sides[key] = Number(m[3])
+      if (m[4] && !unit) unit = m[4]
+    }
+    for (const m of String(text).matchAll(/(?:angle|∠)\s*([A-Z])([A-Z])([A-Z])\s*(?:=|≈|is)?\s*(\d+(?:\.\d+)?)\s*(?:°|degrees?)/gi)) {
+      const vertex = m[2].toUpperCase()
+      if (letters.includes(vertex) && (overwrite || angles[vertex] == null)) angles[vertex] = Number(m[4])
+    }
+    for (const m of String(text).matchAll(/(?:angle|∠)\s*(?:at\s+)?([A-Z])\b\s*(?:=|≈|is)?\s*(\d+(?:\.\d+)?)\s*(?:°|degrees?)/gi)) {
+      const vertex = m[1].toUpperCase()
+      if (letters.includes(vertex) && (overwrite || angles[vertex] == null)) angles[vertex] = Number(m[2])
+    }
+    // "the included angle is 50°" between the two named sides, or a right angle.
+    const included = /included\s+angle[^0-9]{0,30}(\d+(?:\.\d+)?)\s*(?:°|degrees?)/i.exec(text)
+    if (included) {
+      const known = Object.keys(sides)
+      if (known.length >= 2) {
+        const shared = letters.find((v) => known.filter((k) => k.includes(v)).length >= 2)
+        if (shared && angles[shared] == null) angles[shared] = Number(included[1])
+      }
+    }
+    const right = /right[-\s]?angled?\s+(?:at\s+)?([A-Z])\b/i.exec(text)
+    if (right && letters.includes(right[1].toUpperCase())) angles[right[1].toUpperCase()] = 90
+  }
+  scan(q, true)
+  // The reply may state the computed side/angle; it only fills gaps.
+  scan(String(reply || '').replace(/\$/g, ''), false)
+  const ab = sides[sideKey(A, B)]
+  const bc = sides[sideKey(B, C)]
+  const ca = sides[sideKey(C, A)]
+  const knownSides = [ab, bc, ca].filter((v) => v > 0).length
+  const knownAngles = Object.values(angles).filter((v) => v > 0 && v < 180).length
+  // ASA/AAS: two angles and a side -> all sides by the sine rule.
+  let sideAB = ab, sideBC = bc, sideCA = ca
+  if (knownSides === 1 && knownAngles >= 2) {
+    const vals = letters.map((v) => angles[v])
+    if (vals.filter(Boolean).length === 2) {
+      const missing = vals.findIndex((v) => !v)
+      vals[missing] = 180 - vals.reduce((sum, v) => sum + (v || 0), 0)
+      letters.forEach((v, i) => { angles[v] = vals[i] })
+    }
+    if (letters.every((v) => angles[v] > 0)) {
+      const opp = { [A]: sideBC, [B]: sideCA, [C]: sideAB }
+      const knownVertex = letters.find((v) => opp[v] > 0)
+      const ratio = opp[knownVertex] / Math.sin(angles[knownVertex] * Math.PI / 180)
+      sideBC = ratio * Math.sin(angles[A] * Math.PI / 180)
+      sideCA = ratio * Math.sin(angles[B] * Math.PI / 180)
+      sideAB = ratio * Math.sin(angles[C] * Math.PI / 180)
+    }
+  }
+  let points = null
+  const r2 = (n) => Math.round(n * 1000) / 1000
+  if (sideAB > 0 && sideBC > 0 && sideCA > 0) {
+    // SSS (also covers SAS once the third side is known from the reply).
+    const x = (sideCA ** 2 - sideBC ** 2 + sideAB ** 2) / (2 * sideAB)
+    const y2 = sideCA ** 2 - x ** 2
+    if (!(y2 > 0)) return null
+    points = { [A]: [0, 0], [B]: [r2(sideAB), 0], [C]: [r2(x), r2(Math.sqrt(y2))] }
+  } else {
+    // SAS: two sides around their included angle, placed exactly.
+    const sas = [
+      { v: A, s1: sideAB, s2: sideCA, p1: B, p2: C },
+      { v: B, s1: sideAB, s2: sideBC, p1: A, p2: C },
+      { v: C, s1: sideCA, s2: sideBC, p1: A, p2: B },
+    ].find(({ v, s1, s2 }) => s1 > 0 && s2 > 0 && angles[v] > 0 && angles[v] < 180)
+    if (!sas) return null
+    const rad = angles[sas.v] * Math.PI / 180
+    points = {
+      [sas.v]: [0, 0],
+      [sas.p1]: [r2(sas.s1), 0],
+      [sas.p2]: [r2(sas.s2 * Math.cos(rad)), r2(sas.s2 * Math.sin(rad))],
+    }
+    // Fill the third side by the cosine rule for its label.
+    const third = Math.sqrt(sas.s1 ** 2 + sas.s2 ** 2 - 2 * sas.s1 * sas.s2 * Math.cos(rad))
+    if (sideKey(sas.p1, sas.p2) === sideKey(A, B)) sideAB = third
+    if (sideKey(sas.p1, sas.p2) === sideKey(B, C)) sideBC = third
+    if (sideKey(sas.p1, sas.p2) === sideKey(C, A)) sideCA = third
+  }
+  if (!points) return null
+  const fmtSide = (v) => `${Number(v.toPrecision(3))}${unit ? ` ${unit}` : ''}`
+  const segments = [
+    [A, B, sideAB > 0 ? `${A}${B} = ${fmtSide(sideAB)}` : undefined],
+    [B, C, sideBC > 0 ? `${B}${C} = ${fmtSide(sideBC)}` : undefined],
+    [C, A, sideCA > 0 ? `${C}${A} = ${fmtSide(sideCA)}` : undefined],
+  ].map(([x, y, label]) => (label ? [x, y, label] : [x, y]))
+  const angleSpecs = letters.filter((v) => angles[v] > 0 && angles[v] < 180).map((v) => {
+    const others = letters.filter((x) => x !== v)
+    return { at: v, from: others[0], to: others[1], label: `${angles[v]}°` }
+  })
+  const sideText = segments.map((seg) => seg[2]).filter(Boolean).join(', ')
+  const angleText = angleSpecs.map((a) => `angle ${a.at} = ${a.label}`).join(', ')
+  return {
+    type: 'geometry',
+    title: `Triangle ${A}${B}${C}`,
+    points, segments, angles: angleSpecs,
+    caption: `Triangle ${A}${B}${C} drawn to scale${sideText ? ` with ${sideText}` : ''}${angleText ? ` and ${angleText} marked at its vertex` : ''}.`,
+  }
+}
+
+// A venn spec that forgot the universal-set total/neither gains them from
+// the question/reply words ("40 students", "5 students study neither").
+export function vennAugment(spec, question, reply = '') {
+  const o = { ...spec }
+  if (o.total == null) {
+    const m = /\b(\d+)\s+(?:students|people|pupils|members|children|persons|items|elements)\b/i.exec(String(question || ''))
+      || /\b(?:total|class|group|survey|sample)\s+of\s+(\d+)\b/i.exec(String(question || ''))
+    if (m) o.total = Number(m[1])
+  }
+  if (o.neither == null && o.outside == null) {
+    const m = /\b(\d+)\b[^.?!]{0,40}\bneither\b/i.exec(String(reply || ''))
+      || /\bneither\b[^.?!]{0,40}?\b(\d+)\b/i.exec(String(reply || ''))
+    if (m) o.neither = Number(m[1])
+  }
+  return o
+}
+
 // Returns a drawing spec that is certain to match the question, or null.
 // needIntent: only answer when the student asked for (or the reply promised) a drawing.
 export function autoDraw(question, reply, tool, needIntent = true) {
@@ -432,6 +641,8 @@ export function autoDraw(question, reply, tool, needIntent = true) {
     // code can work out exactly from the words, never a guess.
     const builders = {
       incline: () => inclineFrom(q),
+      supply_demand: () => supplyDemandFrom(q, reply),
+      geometry: () => triangleFrom(q, reply),
       punnett: () => punnettFrom(q),
       timeline: () => timelineFrom(q, reply),
       miller_plane: () => {
@@ -460,7 +671,7 @@ export function autoDraw(question, reply, tool, needIntent = true) {
 export function finalizeDrawings(text, { question = '', tool = '', diagramExpected = false } = {}) {
   const stats = {}
   const loose = autoDraw(question, text, tool, false) // used in place of a broken drawing
-  let out = canonicalizeDrawings(text, { final: true, fallback: loose, stats })
+  let out = canonicalizeDrawings(text, { final: true, fallback: loose, stats, question })
   let drawn = stats.drawn
   const events = [...(stats.events || [])]
   if (!drawn) {
@@ -471,8 +682,8 @@ export function finalizeDrawings(text, { question = '', tool = '', diagramExpect
   // An incline can be worked out exactly from the question, so add it rather
   // than leaving the student with no diagram (other topics stay model-only).
   if (!drawn && diagramExpected) {
-    const incline = inclineFrom(question)
-    if (incline) { out = out.trimEnd() + drawingBlock(incline); drawn = 1; events.push({ type: 'incline', source: 'fallback' }) }
+    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out)
+    if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1; events.push({ type: inferType(sure) || 'unknown', source: 'fallback' }) }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
   return { text: out.replace(/\n{3,}/g, '\n\n'), drawn, wanted, events }
