@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { solveTruss, renderDiagram } from '../src/diagrams.js'
-import { noteFor, needsSecondCheck, secondCheckModels, secondCheck, NOTES } from '../api/_secondCheck.js'
+import { noteFor, needsSecondCheck, secondCheckModels, secondCheck, secondCheckProviders, NOTES } from '../api/_secondCheck.js'
 import { checkTruss } from '../api/_trussCheck.js'
 import { auditArithmetic, arithmeticNote } from '../api/_mathGuard.js'
 
@@ -79,16 +79,20 @@ describe('second check', () => {
     expect(needsSecondCheck({ ...base, env: {} })).toBe(false) // off unless switched on
     expect(needsSecondCheck({ ...base, text: 'what is a truss' })).toBe(false)
     expect(needsSecondCheck({ ...base, isContinuation: true })).toBe(false)
+    expect(needsSecondCheck({ ...base, deterministicVerified: true })).toBe(false) // code already verified it
   })
   it('never claims Checked unless the verdict is agree', () => {
     expect(noteFor('{"verdict":"agree"}')).toBe(NOTES.agree)
     expect(noteFor('{"verdict":"disagree","differences":"DE differs"}')).toContain('DE differs')
     for (const bad of ['', 'agree', '{"verdict":"unclear"}', '{broken']) expect(noteFor(bad)).toBe(NOTES.none)
   })
-  it('second-solve models default to 3.8, 3.6, lite and can be overridden', () => {
-    expect(secondCheckModels({})).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])
-    expect(secondCheckModels({ SECOND_CHECK_MODELS: 'gemini-3.8-flash, gemini-3.5-flash-lite' })).toEqual(['gemini-3.8-flash', 'gemini-3.5-flash-lite'])
-    expect(secondCheckModels({ SECOND_CHECK_MODELS: ' , ' })).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])
+  it('blind solve runs off Gemini; Gemini lite is only the safety net', () => {
+    expect(secondCheckModels({})).toEqual(['gemini-3.5-flash-lite'])
+    const providers = secondCheckProviders({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k' })
+    expect(providers[0]).toMatchObject({ name: 'groq', model: 'openai/gpt-oss-120b' })
+    expect(providers.some((p) => p.name === 'gemini')).toBe(false)
+    // Unconfigured providers never join the chain.
+    expect(secondCheckProviders({})).toEqual([])
   })
   it('arithmetic warnings say what to do in plain words', () => {
     const slips = auditArithmetic('$$2 + 3 = 6$$')
@@ -101,7 +105,7 @@ describe('second check', () => {
   })
   it('says so when the second solution does not arrive', async () => {
     vi.stubGlobal('fetch', vi.fn())
-    expect(await secondCheck({ key: 'k', model: 'm', blind: Promise.resolve(''), reply: 'x', ms: 10000 })).toBe(NOTES.none)
+    expect(await secondCheck({ env: {}, blind: Promise.resolve({ text: '', provider: null }), reply: 'x', ms: 10000 })).toBe(NOTES.none)
     expect(fetch).not.toHaveBeenCalled()
   })
 })
