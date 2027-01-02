@@ -221,6 +221,27 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, xlabel, ylabel, frontier:[[x,y]] or maxX/maxY, shade, point:{at,label}}',
   },
   {
+    id: 'plant_cell', recipe: 32, priority: 162, render: 'plantCell', fallback: true, forcePreset: true,
+    aliases: ['plant_cell_diagram', 'labelled_plant_cell'],
+    trigger: /\bplant\s*cells?\b/i,
+    infer: (o) => o.template === 'plant_cell',
+    schema: '{title, labels:{cell_wall, cell_membrane, cytoplasm, nucleus, vacuole, chloroplast, mitochondria, ribosome}, show:[...], hide:[...]} (fixed outline, leader lines in code)',
+  },
+  {
+    id: 'animal_cell', recipe: 33, priority: 163, render: 'animalCell', fallback: true, forcePreset: true,
+    aliases: ['animal_cell_diagram', 'labelled_animal_cell'],
+    trigger: /\banimal\s*cells?\b/i,
+    infer: (o) => o.template === 'animal_cell',
+    schema: '{title, labels:{cell_membrane, cytoplasm, nucleus, mitochondria, ribosome, lysosome, golgi, vacuole}, show:[...], hide:[...]} (fixed outline, leader lines in code)',
+  },
+  {
+    id: 'leaf_section', recipe: 34, priority: 164, render: 'leafSection', fallback: true, forcePreset: true,
+    aliases: ['leaf', 'leaf_diagram', 'leaf_cross_section', 'cross_section_of_leaf'],
+    trigger: /\bleaf\b[^.?!]{0,50}\b(cross[-\s]?section|structure|label\w*|diagram|draw\w*|sketch\w*)\b|\b(draw\w*|sketch\w*|label\w*|diagram|cross[-\s]?section|internal\s+structure)\b[^.?!]{0,50}\bleaf\b/i,
+    infer: (o) => o.template === 'leaf_section',
+    schema: '{title, labels:{cuticle, upper_epidermis, palisade, spongy, lower_epidermis, chloroplast, air_space, vein, guard_cells, stoma}, show:[...], hide:[...]}',
+  },
+  {
     id: 'sketch', recipe: 9, priority: 900, render: 'sketch', lastResort: true,
     aliases: ['drawing', 'illustration', 'scene', 'figure', 'free_drawing'],
     trigger: null,
@@ -266,7 +287,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).

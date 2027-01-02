@@ -6,6 +6,7 @@
 import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
+import { plantCell, animalCell, leafSection } from './diagramTemplates.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2693,6 +2694,12 @@ function renderDiagramInner(spec, p, context = {}) {
       return supplyDemand(spec, p)
     case 'ppc':
       return ppc(spec, p)
+    case 'plant_cell':
+      return plantCell(spec, p)
+    case 'animal_cell':
+      return animalCell(spec, p)
+    case 'leaf_section':
+      return leafSection(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
@@ -2706,9 +2713,19 @@ function renderDiagramInner(spec, p, context = {}) {
 // diagram is ever left unexplained. It is drawn inside the SVG so it also
 // appears in downloaded images.
 // ---------------------------------------------------------------------------
+// Simplified-anatomy / apparatus templates always carry a schematic note,
+// even when the model wrote its own caption.
+const SCHEMATIC_TYPES = new Set(['plant_cell', 'animal_cell', 'leaf_section'])
+
 export function captionFor(spec) {
   const given = String(spec?.caption || spec?.note || '').trim()
-  if (given) return given.slice(0, 220)
+  if (given) {
+    const type = inferType(spec || {})
+    if (SCHEMATIC_TYPES.has(type) && !/schematic|not to scale|simplified/i.test(given)) {
+      return `${given.slice(0, 180)} (Schematic, simplified and not to scale.)`
+    }
+    return given.slice(0, 220)
+  }
   const type = inferType(spec || {})
   const title = String(spec?.title || '').trim()
   const list = (v) => (Array.isArray(v) ? v : [])
@@ -2811,6 +2828,12 @@ export function captionFor(spec) {
     case 'country_map':
     case 'map':
       return `Schematic map${title ? ` of ${title.replace(/ — schematic map$/, '')}` : ''} from Natural Earth boundaries; marked places are approximate.`
+    case 'plant_cell':
+      return 'Schematic plant cell (simplified, not to scale): the rigid cell wall and chloroplasts for photosynthesis and the large central vacuole are what distinguish it from an animal cell.'
+    case 'animal_cell':
+      return 'Schematic animal cell (simplified, not to scale): only a flexible cell membrane, with no cell wall or chloroplasts, and mitochondria releasing energy.'
+    case 'leaf_section':
+      return 'Schematic leaf cross-section (simplified, not to scale): palisade cells packed with chloroplasts catch the light, and gases enter through the stoma in the lower epidermis.'
     case 'sketch':
       return title ? `Labelled diagram of ${title.charAt(0).toLowerCase()}${title.slice(1)}.` : 'Labelled diagram of the figure described in the answer.'
     default:

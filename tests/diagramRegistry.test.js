@@ -43,7 +43,6 @@ test('sketch and svg last-resort recipes are always included, topic recipes capp
   const prompts = [
     'Draw a circuit with a battery and resistor',
     'Draw the shear force diagram, the truss, the circuit, the lens ray diagram and the wave',
-    'Draw a labelled diagram of a leaf',
   ]
   for (const q of prompts) {
     const nums = recipeNumbers(diagramRulesFor(q))
@@ -51,7 +50,9 @@ test('sketch and svg last-resort recipes are always included, topic recipes capp
     expect(nums, q).toContain(19)
     expect(nums.filter((n) => n !== 9 && n !== 19).length, q).toBeLessThanOrEqual(3)
   }
-  expect(selectDiagramRecipes('Draw a labelled diagram of a leaf').recipeIds).toEqual([20, 9, 19])
+  // A leaf cross-section has a fixed template (Phase 2), so the sketch/SVG
+  // last-resort recipes are withheld, like supply/demand and geometry.
+  expect(selectDiagramRecipes('Draw a labelled diagram of a leaf').recipeIds).toEqual([34])
 })
 
 test('aliases normalise to canonical types, pinning kind where the name implies it', () => {
