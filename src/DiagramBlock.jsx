@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport, mapCountryStats } from './diagrams.js'
 import { mapNameKey, countryMatches } from './mapRegions.js'
 import { needsAdmin1 } from './diagramMaps.js'
@@ -298,8 +299,11 @@ function build(kind, source, pal, partial, countryOutlines) {
 // The student never sees an error here: a drawing is either shown, or (while
 // the reply is still arriving) a short "Drawing..." card, or nothing at all.
 let admin1IndexPromise
+const fetchJson = (url) => (typeof fetch === 'function'
+  ? fetch(url)
+  : Promise.reject(new Error('fetch unavailable')))
 const loadAdmin1Index = () => {
-  if (!admin1IndexPromise) admin1IndexPromise = fetch(`${import.meta.env.BASE_URL}admin1/index.json`).then((r) => {
+  if (!admin1IndexPromise) admin1IndexPromise = fetchJson(`${import.meta.env.BASE_URL}admin1/index.json`).then((r) => {
     if (!r.ok) throw new Error('Admin-1 index unavailable')
     return r.json()
   }).catch((e) => { admin1IndexPromise = undefined; throw e })
@@ -330,7 +334,7 @@ const countryOutlineCache = new Map()
 const placesDataCache = new Map()
 let capitalsPromise
 const loadCapitals = () => {
-  if (!capitalsPromise) capitalsPromise = fetch(`${import.meta.env.BASE_URL}places/capitals.json`).then((r) => {
+  if (!capitalsPromise) capitalsPromise = fetchJson(`${import.meta.env.BASE_URL}places/capitals.json`).then((r) => {
     if (!r.ok) throw new Error('Capitals unavailable')
     return r.json()
   }).then((data) => data?.places || []).catch((e) => { capitalsPromise = undefined; throw e })
@@ -339,7 +343,7 @@ const loadCapitals = () => {
 const fetchChunk = (cache, code, path) => {
   let request = cache.get(code)
   if (!request) {
-    request = fetch(`${import.meta.env.BASE_URL}${path}/${code}.json`).then((r) => {
+    request = fetchJson(`${import.meta.env.BASE_URL}${path}/${code}.json`).then((r) => {
       if (!r.ok) throw new Error(`${path} unavailable for ${code}`)
       return r.json()
     }).catch((e) => { cache.delete(code); throw e })
@@ -545,68 +549,225 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
     setView({ scale: nextScale, cx: anchorLon - (fx - 0.5) * width, cy: anchorLat + (fy - 0.5) * height })
   }
 
+  // Full-screen Explore with transform-only gestures: during a pan/pinch/
+  // wheel the already-rendered SVG is moved with a CSS transform (GPU
+  // composited, no React re-render, no SVG rebuild per pointer move — the
+  // old inline explore re-rendered the whole map on every move and lagged).
+  // When the gesture ends (or wheel pauses) the transform is committed to
+  // a real map view once, which re-renders crisply at the new zoom and
+  // triggers the viewport-based detail loading above.
+  const innerRef = useRef(null)
+  const closeRef = useRef(null)
+  const gesture = useRef(null)
+  const commitTimer = useRef(null)
+  const rafPending = useRef(false)
+
+  const applyTransform = () => {
+    const el = innerRef.current
+    const g = gesture.current
+    if (!el || !g) return
+    el.style.transformOrigin = `${g.ox}px ${g.oy}px`
+    el.style.transform = `translate(${g.tx}px, ${g.ty}px) scale(${g.k})`
+  }
+  const scheduleTransform = () => {
+    if (rafPending.current) return
+    rafPending.current = true
+    const run = () => { rafPending.current = false; applyTransform() }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else run()
+  }
+  const clearTransform = () => {
+    const el = innerRef.current
+    if (el) el.style.transform = ''
+  }
+  const beginGesture = (ox, oy) => {
+    if (gesture.current) return gesture.current
+    const rect = boxRef.current?.getBoundingClientRect()
+    gesture.current = {
+      tx: 0, ty: 0, k: 1, ox, oy,
+      width: rect?.width || 1, height: rect?.height || 1,
+      base: getCountryMapViewport(spec, countryOutlines, viewRef.current),
+    }
+    return gesture.current
+  }
+  const commitGesture = () => { 
+    clearTimeout(commitTimer.current)
+    const g = gesture.current
+    gesture.current = null
+    pinchDistance.current = 0
+    if (!g || (g.k === 1 && g.tx === 0 && g.ty === 0)) { clearTransform(); return }
+    const nextScale = Math.max(1, Math.min(64, g.base.scale * g.k))
+    const k = nextScale / g.base.scale
+    // The geo point now under the centre of the screen becomes the centre
+    // of the committed view (invert translate+scale about the origin).
+    const px = g.ox + (g.width / 2 - g.tx - g.ox) / k
+    const py = g.oy + (g.height / 2 - g.ty - g.oy) / k
+    const fx = px / g.width
+    const fy = py / g.height
+    const anchorLon = g.base.west + fx * (g.base.east - g.base.west)
+    const anchorLat = g.base.north - fy * (g.base.north - g.base.south)
+    // The geo point under the screen centre is the new view centre.
+    setView({ scale: nextScale, cx: anchorLon, cy: anchorLat })
+    // Transform is cleared by the view-change effect once the crisp
+    // re-render lands, so there is no flash of the untransformed map.
+  }
+  useEffect(() => { clearTransform() }, [view])
+  useEffect(() => () => clearTimeout(commitTimer.current), [])
+
+  const closeExplore = () => {
+    commitGesture()
+    pointers.current.clear()
+    setExplore(false)
+  }
+
+  // Esc closes, body scroll locks, and focus lands on Close while the
+  // full-screen overlay is open.
+  useEffect(() => {
+    if (!explore) return undefined
+    const onKey = (e) => { if (e.key === 'Escape') closeExplore() }
+    document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeRef.current?.focus?.()
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [explore])
+
+  // Mouse wheel zoom needs a non-passive listener to stop page scrolling;
+  // it accumulates into the gesture transform and commits when it pauses.
   useEffect(() => {
     const el = boxRef.current
     if (!el || !explore) return undefined
     const onWheel = (e) => {
       e.preventDefault()
       const rect = el.getBoundingClientRect()
-      zoomAt(Math.exp(e.deltaY * 0.0015), (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
+      const g = beginGesture(e.clientX - rect.left, e.clientY - rect.top)
+      g.ox = e.clientX - rect.left
+      g.oy = e.clientY - rect.top
+      g.k = Math.max(0.2, Math.min(80, g.k * Math.exp(-e.deltaY * 0.0015)))
+      scheduleTransform()
+      clearTimeout(commitTimer.current)
+      commitTimer.current = setTimeout(commitGesture, 160)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [explore, spec, countryOutlines])
 
   const onPointerDown = (e) => {
-    if (!explore) return
+    if (!explore || !boxRef.current) return
+    const rect = boxRef.current.getBoundingClientRect()
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch (err) { /* ignore */ }
+    beginGesture(e.clientX - rect.left, e.clientY - rect.top)
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()]
       pinchDistance.current = Math.hypot(a.x - b.x, a.y - b.y)
     }
   }
   const onPointerMove = (e) => {
-    if (!explore || !pointers.current.has(e.pointerId) || !viewport || !boxRef.current) return
+    if (!explore || !pointers.current.has(e.pointerId) || !boxRef.current) return
     const prev = pointers.current.get(e.pointerId)
     const rect = boxRef.current.getBoundingClientRect()
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const g = beginGesture(e.clientX - rect.left, e.clientY - rect.top)
     if (pointers.current.size >= 2) {
       const [a, b] = [...pointers.current.values()]
       const distance = Math.hypot(a.x - b.x, a.y - b.y)
+      const midX = (a.x + b.x) / 2
+      const midY = (a.y + b.y) / 2
       if (pinchDistance.current > 0 && distance > 0) {
-        const midX = (a.x + b.x) / 2
-        const midY = (a.y + b.y) / 2
-        zoomAt(pinchDistance.current / distance, (midX - rect.left) / rect.width, (midY - rect.top) / rect.height)
+        g.k = Math.max(0.2, Math.min(80, g.k * (distance / pinchDistance.current)))
       }
+      g.ox = midX - rect.left
+      g.oy = midY - rect.top
       pinchDistance.current = distance
-      return
+    } else {
+      g.tx += e.clientX - prev.x
+      g.ty += e.clientY - prev.y
     }
-    const dx = (e.clientX - prev.x) / rect.width * (viewport.east - viewport.west)
-    const dy = (e.clientY - prev.y) / rect.height * (viewport.north - viewport.south)
-    setView({ scale: viewport.scale, cx: viewport.cx - dx, cy: viewport.cy + dy })
+    scheduleTransform()
   }
-  const onPointerUp = (e) => { pointers.current.delete(e.pointerId); pinchDistance.current = 0 }
+  const onPointerUp = (e) => { 
+    pointers.current.delete(e.pointerId)
+    if (pointers.current.size === 0) commitGesture()
+    else pinchDistance.current = 0
+  }
+  const onDoubleClick = (e) => {
+    if (!explore || !boxRef.current) return
+    const rect = boxRef.current.getBoundingClientRect()
+    const g = beginGesture(e.clientX - rect.left, e.clientY - rect.top)
+    g.ox = e.clientX - rect.left
+    g.oy = e.clientY - rect.top
+    g.k *= 1.8
+    applyTransform()
+    commitGesture()
+  }
   const getOut = () => renderDiagram(spec, EXPORT_PAL, { countryOutlines, mapView: view, mapRegions, hiOutlines, places })
   if (out.err) return <Note c={c} text={out.err} />
-  return (
-    <Frame c={c}>
+  const overlay = explore && !print ? createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Explore map full screen"
+      style={{
+        position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', flexDirection: 'column',
+        backgroundColor: c.bg || c.surfaceAlt, color: c.text,
+        paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.6rem 0.7rem', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          ref={closeRef}
+          aria-label="Close full-screen map"
+          onClick={closeExplore}
+          style={{ padding: '0.4rem 0.9rem', borderRadius: '16px', border: `1.5px solid ${c.accent}`, backgroundColor: c.accentSoft, color: c.text, fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
+        >
+          ✕ Close
+        </button>
+        <SmallBtn c={c} label="Zoom in" onClick={() => zoomAt(0.65)}>+</SmallBtn>
+        <SmallBtn c={c} label="Zoom out" onClick={() => zoomAt(1 / 0.65)}>{'−'}</SmallBtn>
+        {view && <SmallBtn c={c} onClick={() => { setView(null); setDetailStatus('') }}>Reset</SmallBtn>}
+        <DownloadControl c={c} name="radius-map" getOut={getOut} />
+        <span style={{ fontSize: '0.76rem', color: c.subtext }}>
+          {detailStatus || 'Drag to move · pinch or scroll to zoom · double-tap to zoom in'}
+        </span>
+      </div>
       <div
         ref={boxRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        style={{ padding: '0.6rem 0.4rem 0', touchAction: explore ? 'none' : 'auto', cursor: explore ? 'grab' : 'default', userSelect: 'none' }}
-        dangerouslySetInnerHTML={{ __html: out.ok.svg }}
-      />
-      {!print && <Bar c={c} status={explore ? (detailStatus || 'Drag or pinch to zoom; use +/− for precise control') : ''}>
-        <SmallBtn c={c} active={explore} onClick={() => setExplore((v) => !v)}>{explore ? 'Done' : 'Explore'}</SmallBtn>
-        {explore && <SmallBtn c={c} label="Zoom in" onClick={() => zoomAt(0.65)}>+</SmallBtn>}
-        {explore && <SmallBtn c={c} label="Zoom out" onClick={() => zoomAt(1 / 0.65)}>{'−'}</SmallBtn>}
-        {explore && view && <SmallBtn c={c} onClick={() => { setView(null); setDetailStatus('') }}>Reset</SmallBtn>}
+        onDoubleClick={onDoubleClick}
+        style={{
+          flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          overflow: 'hidden', touchAction: 'none', cursor: 'grab', userSelect: 'none',
+          WebkitUserSelect: 'none',
+        }}
+      >
+        <div
+          ref={innerRef}
+          style={{
+            width: 'min(100vw, calc((100dvh - 130px) * 1.27))',
+            willChange: 'transform',
+          }}
+          dangerouslySetInnerHTML={{ __html: out.ok.svg }}
+        />
+      </div>
+    </div>,
+    document.body,
+  ) : null
+  return (
+    <Frame c={c}>
+      <div style={{ padding: '0.6rem 0.4rem 0' }} dangerouslySetInnerHTML={{ __html: out.ok.svg }} />
+      {!print && <Bar c={c}>
+        <SmallBtn c={c} active={explore} onClick={() => setExplore(true)}>Explore</SmallBtn>
         <DownloadControl c={c} name="radius-map" getOut={getOut} />
       </Bar>}
+      {overlay}
     </Frame>
   )
 }
