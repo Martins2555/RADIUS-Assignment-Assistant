@@ -12,7 +12,7 @@
 // The diagram/graph spec is NOT included here: generate.js appends the sliced
 // diagram rules only when the question could need a drawing.
 
-import { LEAN_PRESENTATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
+import { leanPresentationRulesFor, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 
 export const LEAN_MATHS_RULES = `MATHS: Write every formula and symbol as LaTeX, never plain text or Unicode symbols: Greek letters and operators as commands (\\Delta, \\eta, \\int, \\le, \\ge, \\approx, \\times), subscripts and powers as _{...} and ^{...}, fractions as \\frac{numerator}{denominator} (never a slash). A formula that stands alone goes in its own $$ ... $$ display block; a symbol inside a sentence uses $...$.
 For a worked calculation use this layout: a short "Given" list with units and a one-line "Find" when it helps, then "### Step 1: title", "### Step 2: title" and so on. Under each step write ONE short sentence saying what is being done and why, then the working in display blocks: formula in symbols, then substitution with numbers, then result, each on its own line. Never chain A = B = C on one line; use \\begin{aligned} with aligned equals signs inside $$ ... $$. Carry at least 5 significant figures and round only the final answer. Always write units with numbers (\\text{ kN}, \\text{ m}, \\text{ V}). Put each final answer in its own display block as \\boxed{R_B = 13.75 \\text{ kN}} and end with a "### Final Answer" section listing every boxed result once, with units. Before finishing, substitute the result back into the original equation and confirm it matches; if it does not, find the slip and redo that step. Never put a backslash command inside \\text{...}; write directions in words.`
@@ -34,7 +34,7 @@ export function buildLeanSystemInstruction({ mode = '', tool = 'chat', solving =
   parts.push(`TABLES: When a table or comparison is asked for, output a valid markdown table (header row, | --- | separator, same columns in every row, blank lines before and after, short cells).`)
   if (toolLine) parts.push(toolLine)
   if (diagramBlock) parts.push(diagramBlock)
-  parts.push(LEAN_PRESENTATION_RULES)
+  parts.push(leanPresentationRulesFor({ mode, tool, solving }))
   const tail = [todayText ? `Today's date is ${todayText}. Your knowledge stops at an earlier date: never claim something does not exist or has not happened just because you do not recognise it.` : '', styleLine ? `Answer length preference: ${styleLine}` : '']
     .filter(Boolean)
     .join(' ')
