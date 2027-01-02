@@ -1939,7 +1939,7 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
     // anything unusable, so the student never sees raw JSON or a stuck card.
     try {
       const drawQuestion = guardQuestion
-      const fin = finalizeDrawings(text, { question: drawQuestion, tool: effTool })
+      const fin = finalizeDrawings(text, { question: drawQuestion, tool: effTool, diagramExpected: diagramOn })
       text = removeUnknownCountryMapBlocks(fin.text)
       // Only explicit drawing requests get the extra drawing-model retry.
       // "Always draw" is already represented in the first-answer instructions.
