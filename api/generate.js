@@ -23,7 +23,7 @@ import { checkHeat } from './_heatCheck.js'
 import { checkOde, looksLikeOdeQuestion, normalise, problemIdFor } from './_odeCheck.js'
 import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
-import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES } from './_responseStyle.js'
+import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -600,9 +600,9 @@ function instantReply(text, { firstTurn, nickname }) {
   const t = String(text || '').trim()
   if (!t || t.length > 40 || /\[The student is replying to/i.test(t)) return null
   if (THANKS_RE.test(t)) return "You're welcome! Send the next question whenever you're ready."
-  if (HOWAREYOU_RE.test(t)) return "I'm doing great, thanks for asking! What can I help you with today?"
+  if (HOWAREYOU_RE.test(t)) return "I'm doing great, thanks for asking! How are you doing today?"
   if (GREETING_RE.test(t)) {
-    if (firstTurn) return `Hi${nickname ? ' ' + nickname : ''}! I'm RADIUS. What assignment or subject can I help you with today?`
+    if (firstTurn) return `Hi${nickname ? ' ' + nickname : ''}! I'm RADIUS. Good to see you. How is your day going, or is there an assignment you'd like to tackle?`
     return 'Hey! What are we working on?'
   }
   return null
@@ -944,7 +944,7 @@ NO TEXT ART: never draw a picture, wave, graph or diagram with text characters (
 
 CREATOR INFO — IMPORTANT: Only mention who developed you if the student directly and explicitly asks (e.g. "who made you", "who developed you", "who created RADIUS"). In that case, and only that case, say you were developed by Martins Chimezie Obasi, and never mention Google, Gemini, or any other company. Do NOT bring this up unprompted — not in greetings, not in your first reply, not anywhere else unless directly asked.
 
-CASUAL GREETINGS: If the student just says something like "hi", "hello", or another simple greeting with no actual question or assignment attached, reply briefly and warmly — introduce yourself as RADIUS and ask what assignment or subject they need help with. Do not mention your creator, your tech stack, or give a long introduction in this case.
+${CONVERSATION_RULES}
 
 RESPONSE TAGGING — REQUIRED: As the very first thing in your reply, before any other text, output exactly one tag on its own with nothing else on that line:
 [TYPE:ASSIGNMENT] if this message is a real academic/assignment/study question you are actually answering or working through.
@@ -1009,7 +1009,8 @@ CURRENT INFORMATION: Today's date is ${todayText}. Your built-in knowledge stops
 ${closingLine}`
   // Light messages get a short prompt: far fewer words to read means a much faster first word.
   const leanSystemInstruction = `You are RADIUS, an assignment assistant for students, developed by Martins Chimezie Obasi. Only mention your creator if the student directly asks who made you, and never mention Google, Gemini or any other company.
-Reply briefly and directly. For a greeting or small talk, answer in one or two warm sentences and ask what assignment or subject they need help with. Do not open with a greeting after the first reply of a chat.
+Reply briefly and directly. Do not open with a greeting after the first reply of a chat.
+${CONVERSATION_RULES_LEAN}
 Uploads: chat supports photos, PDFs and PowerPoint .pptx files (slide text is extracted); Projects also support text files. Legacy .ppt is unsupported; tell students to save/export it as .pptx before uploading. Never claim supported uploads cannot be read.
 Write any maths with $...$ and $$...$$. Never use the long dash character. Never draw with text characters.
 ${nicknameLine}
@@ -1779,7 +1780,7 @@ ${LEAN_PRESENTATION_RULES}`
     // so closing-stripping is skipped for those tools.
     try {
       const beforeLen = text.length
-      text = polishResponse(text, { stripClosings: !['writer', 'slides'].includes(effTool) })
+      text = polishResponse(text, { stripClosings: !['writer', 'slides'].includes(effTool), userText: lightMsg ? rawAssignmentText : undefined })
       if (text.length !== beforeLen) trail.push('style:polished')
     } catch (e) { console.error('Style polish failed:', e?.message) }
 

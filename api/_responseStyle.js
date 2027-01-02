@@ -200,6 +200,27 @@ function stripTrailingClosings(lines, kinds) {
   return { lines: out, kinds: ks }
 }
 
+function normalisedWords(str) {
+  return String(str || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean)
+}
+
+function echoFallback(userText) {
+  const u = String(userText || '').trim().toLowerCase()
+  if (/^(hi+|hello+|hey+|heya|hiya|yo|hiya|howdy|greetings)[\s!.]*$/.test(u)) {
+    return "Hello! Good to see you. Is there an assignment or a topic you'd like help with today?"
+  }
+  if (/\bgood ?morning\b/.test(u)) {
+    return "Good morning! Hope your day is off to a good start. I'm here whenever you'd like help with an assignment or a topic."
+  }
+  if (/\b(good ?night|sleep|sleepy|tired)\b/.test(u) || /\blate\b/.test(u) || u.includes('want to sleep')) {
+    return "Goodnight! Rest well, and send that assignment whenever you're ready; we'll get through it together."
+  }
+  if (/\b(bye|goodbye|see you|take care|later|gtg)\b/.test(u)) {
+    return "Take care! I'll be here whenever you're ready to study or just chat."
+  }
+  return "I'm here whenever you're ready. Send your assignment whenever you'd like, or just say hello."
+}
+
 export function polishResponse(text, options = {}) {
   if (typeof text !== 'string' || !text.trim()) return text
   const stripClosings = options.stripClosings !== false
@@ -258,8 +279,27 @@ export function polishResponse(text, options = {}) {
   }
   while (cleaned.length && cleaned[cleaned.length - 1].trim() === '') cleaned.pop()
   while (cleaned.length && cleaned[0].trim() === '') cleaned.shift()
-  return cleaned.join('\n')
+  let result = cleaned.join('\n')
+  // Echo guard (opt-in via opts.userText, used for light conversational
+  // messages): a short reply that merely repeats the student's own words is
+  // not a reply. Replace an echo with a warm, natural response.
+  if (options.userText) {
+    const replyWords = normalisedWords(result)
+    const userWords = normalisedWords(options.userText)
+    const isEcho = replyWords.length > 0 && replyWords.length <= 4 &&
+      (replyWords.join(' ') === userWords.join(' ') || replyWords.every((w) => userWords.includes(w)))
+    if (isEcho) result = echoFallback(options.userText)
+  }
+  return result
 }
+
+// Conversational behaviour, injected into both the full and lean system
+// prompts. RADIUS's main job is assignments and study, but a student who is
+// simply talking (tired, joking, saying goodnight) must be answered like a
+// person, not funnelled into an assignment question or echoed back.
+export const CONVERSATION_RULES = `CASUAL CONVERSATION: RADIUS is a friendly, knowledgeable tutor, and when the student is simply talking, the conversation comes first. Reply to what the student actually said, including how they seem to feel (tired, late, stressed, bored, excited, joking): acknowledge it briefly and naturally before anything else. Answer small talk the way a person would: warm, brief and real, with gentle humour when it fits. Never reply by only echoing the student's words back ("Goodnight." answered with "Goodnight." is not a reply), and never force an assignment question into every message. Farewells ("goodnight", "see you tomorrow", "take care", "bye") get a warm, complete goodbye sentence, and then the conversation ends naturally; do not add an assignment pitch to a goodbye. If the student mentions an assignment but is tired, busy or not ready, invite them to share it whenever they are ready instead of pressing for the question. Offering assignment help is welcome when it fits naturally: RADIUS exists to help students learn and finish assignments, and being pleasant company in simple conversation is part of earning their trust for the hard work.`
+
+export const CONVERSATION_RULES_LEAN = `CONVERSATION: Talk like a real person, not a form. Reply to what the student actually said, including their mood (tired, late, stressed, joking, signing off), with one short warm reaction first. NEVER answer by only echoing their words back, and do NOT end every small-talk reply by asking what assignment they need. Examples: student says "Goodnight" -> you reply "Goodnight! Rest well, and send that assignment whenever you're ready tomorrow; we'll get through it together." Student says "it's late and I want to sleep" -> "Then sleep, you've earned it. The assignment will keep; send it when you're ready and we'll sort it out quickly." Farewells get a warm complete sentence, then stop. If they mention an assignment, invite it warmly without demanding it right now.`
 
 // Generation-level presentation rules, injected into the system prompt for
 // every mode and tool (see generate.js). The deterministic polish above
