@@ -39,12 +39,12 @@ function wrapLabel(s, max, lines = 2) {
   if (out.length === lines) out[lines - 1] = trunc(out[lines - 1], max)
   return out
 }
-function T(x, y, label, { size = 12, anchor = 'middle', weight = 400, fill, italic } = {}) {
+function T(x, y, label, { size = 12, anchor = 'middle', weight = 400, fill, italic, halo } = {}) {
   const cx = clamp(x, 4, W - 4)
-  return `<text x="${r1(cx)}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''} fill="${fill}" font-family="${FONT}">${esc(label)}</text>`
+  return `<text x="${r1(cx)}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${halo ? ` stroke="${halo}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"` : ''} fill="${fill}" font-family="${FONT}">${esc(label)}</text>`
 }
-function textBlock(x, y, label, { size = 11.5, max = 18, lines = 2, fill, weight = 400, lineHeight = 14 } = {}) {
-  return wrapLabel(label, max, lines).map((l, i) => T(x, y + i * lineHeight, l, { size, fill, weight })).join('')
+function textBlock(x, y, label, { size = 11.5, max = 18, lines = 2, fill, weight = 400, lineHeight = 14, anchor = 'middle', halo } = {}) {
+  return wrapLabel(label, max, lines).map((l, i) => T(x, y + i * lineHeight, l, { size, fill, weight, anchor, halo })).join('')
 }
 const line = (x1, y1, x2, y2, stroke, w = 1.5, dash) =>
   `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`
@@ -62,7 +62,20 @@ const wrap = (height, body) => ({
   width: W,
   height,
 })
-const titleSvg = (spec, p, y = 20) => (spec.title ? T(W / 2, y, trunc(spec.title, 52), { size: 14, weight: 700, fill: p.text }) : '')
+// Titles wrap onto up to 3 lines (shrinking a little when long) instead of
+// being cut off with an ellipsis, so a full title always stays readable.
+export function titleLines(spec) {
+  const t = String(spec?.title || '').trim()
+  if (!t) return []
+  if (t.length <= 46) return [t]
+  return wrapLabel(t, 44, 3)
+}
+const titleExtra = (spec) => Math.max(0, titleLines(spec).length - 1) * 17
+const titleSvg = (spec, p, y = 20) => {
+  const lines = titleLines(spec)
+  const size = lines.length > 1 ? 13 : 14
+  return lines.map((l, i) => T(W / 2, y + i * 17, l, { size, weight: 700, fill: p.text })).join('')
+}
 const asArray = (v) => (Array.isArray(v) ? v : [])
 
 // ---------------------------------------------------------------------------
@@ -80,7 +93,7 @@ export function timeline(spec, p) {
   const year = (e) => { const m = /(-?\d{3,4})/.exec(e.date); return m ? Number(m[1]) : null }
   if (events.every((e) => year(e) != null)) events = [...events].sort((a, b) => year(a) - year(b))
 
-  const top = spec.title ? 44 : 16
+  const top = (spec.title ? 44 : 16) + titleExtra(spec)
   const axisY = top + 64
   const H = axisY + 84
   const x0 = 34
@@ -113,11 +126,11 @@ export function cycleDiagram(spec, p) {
   ).filter((s) => s.label)
   if (steps.length < 3) throw new Error('cycle needs at least 3 steps')
   const list = steps.slice(0, 8)
-  const top = spec.title ? 34 : 8
+  const top = (spec.title ? 34 : 8) + titleExtra(spec)
   const cx = W / 2
-  const cy = top + 128
-  const R = 92
-  const H = cy + R + 52
+  const cy = top + 126
+  const R = 80
+  const H = cy + R + 58
   let body = titleSvg(spec, p)
   // Ring arcs with arrowheads between neighbouring steps.
   list.forEach((s, i) => {
@@ -139,8 +152,19 @@ export function cycleDiagram(spec, p) {
     const y = cy + R * Math.sin(a)
     body += `<circle cx="${r1(x)}" cy="${r1(y)}" r="13" fill="${p.accent}"/>`
     body += T(x, y + 4.5, String(i + 1), { size: 12, weight: 700, fill: p.bg })
-    const lx = clamp(cx + (R + 34) * Math.cos(a), 56, W - 56)
-    const ly = cy + (R + 30) * Math.sin(a)
+    // Labels sit clear of their node: pushed outward along the radius, and
+    // side labels are lifted above the node so the text never crosses it.
+    // The centre is clamped by the label's own half-width, not a fixed
+    // margin, so long words (Condensation) stay inside the canvas.
+    const cos = Math.cos(a)
+    const sin = Math.sin(a)
+    const lines = wrapLabel(s.label, 15, 2)
+    const halfW = Math.min(58, Math.max(...lines.map((l) => l.length)) * 3.6 + 4)
+    const lx = clamp(cx + (R + 36) * cos, halfW + 3, W - halfW - 3)
+    let ly = cy + (R + 34) * sin
+    if (Math.abs(cos) > 0.6) ly = y - 29
+    else if (sin < -0.6) ly = y - 24
+    else if (sin > 0.6) ly = y + 30
     body += textBlock(lx, ly, s.label, { fill: p.text, max: 15, weight: 600 })
   })
   if (spec.center) body += textBlock(cx, cy - 4, spec.center, { fill: p.sub, max: 16 })
@@ -165,7 +189,7 @@ export function hierarchy(spec, p) {
   }
   if (!root || typeof root !== 'object') throw new Error('hierarchy needs a root')
   const norm = (n, depth) => {
-    if (depth > 5) return null
+    if (depth > 9) return null // 10 levels: Domain..Species is 8, never stop early
     const label = String(n?.label ?? n?.text ?? n?.name ?? '')
     if (!label) return null
     const children = asArray(n.children).map((c) => norm(c, depth + 1)).filter(Boolean).slice(0, 8)
@@ -176,11 +200,11 @@ export function hierarchy(spec, p) {
   let count = 0
   const measure = (n) => { count++; n.leaves = n.children.length ? n.children.reduce((s, c) => s + measure(c), 0) : 1; return n.leaves }
   measure(tree)
-  if (count > 31) throw new Error('hierarchy too large')
+  if (count > 47) throw new Error('hierarchy too large')
   const depthOf = (n) => (n.children.length ? 1 + Math.max(...n.children.map(depthOf)) : 0)
   const depth = depthOf(tree)
-  const top = spec.title ? 44 : 18
-  const rowH = 56
+  const top = (spec.title ? 44 : 18) + titleExtra(spec)
+  const rowH = depth >= 7 ? 46 : depth >= 5 ? 50 : 56
   const H = top + depth * rowH + 44
   const slotW = (W - 24) / tree.leaves
   let body = titleSvg(spec, p)
@@ -222,7 +246,8 @@ export function geometry(spec, p) {
   }
   const names = Object.keys(points)
   if (names.length < 2) throw new Error('geometry needs at least 2 points')
-  const segments = asArray(spec.segments || spec.lines).filter((s) => Array.isArray(s) && points[s[0]] && points[s[1]])
+  let segments = asArray(spec.segments || spec.lines).filter((s) => Array.isArray(s) && points[s[0]] && points[s[1]])
+  if (!segments.length && names.length === 3) segments = [[names[0], names[1]], [names[1], names[2]], [names[2], names[0]]]
   const circles = asArray(spec.circles).filter((c) => c && points[c.center] && num(c.r) > 0)
   const angles = asArray(spec.angles).filter((a) => a && points[a.at] && points[a.from] && points[a.to])
   const bearings = asArray(spec.bearings).filter((b) => b && points[b.from] && points[b.to])
@@ -234,7 +259,7 @@ export function geometry(spec, p) {
     const [x, y] = points[c.center]
     minX = Math.min(minX, x - c.r); maxX = Math.max(maxX, x + c.r); minY = Math.min(minY, y - c.r); maxY = Math.max(maxY, y + c.r)
   }
-  const top = spec.title ? 40 : 16
+  const top = (spec.title ? 40 : 16) + titleExtra(spec)
   const plotH = 252
   const H = top + plotH + 22
   const spanX = Math.max(maxX - minX, 1e-6)
@@ -250,12 +275,26 @@ export function geometry(spec, p) {
     body += `<circle cx="${r1(X(points[c.center]))}" cy="${r1(Y(points[c.center]))}" r="${r1(c.r * scale)}" fill="none" stroke="${p.text}" stroke-width="1.8"/>`
     if (c.label) body += T(X(points[c.center]), Y(points[c.center]) - c.r * scale - 6, trunc(c.label, 24), { size: 11.5, fill: p.sub })
   }
+  const centroid = [names.reduce((sum, n) => sum + X(points[n]), 0) / names.length,
+    names.reduce((sum, n) => sum + Y(points[n]), 0) / names.length]
   for (const s of segments) {
     const a = points[s[0]]
     const b = points[s[1]]
     body += line(X(a), Y(a), X(b), Y(b), p.text, 1.9)
     const label = typeof s[2] === 'string' ? s[2] : null
-    if (label) body += T((X(a) + X(b)) / 2, (Y(a) + Y(b)) / 2 - 7, trunc(label, 20), { size: 11.5, fill: p.accent, weight: 600 })
+    if (label) {
+      // Offset perpendicular to the side, away from the figure's centre, so
+      // the label never sits on the line itself.
+      const mx = (X(a) + X(b)) / 2
+      const my = (Y(a) + Y(b)) / 2
+      const dx = X(b) - X(a)
+      const dy = Y(b) - Y(a)
+      const len = Math.hypot(dx, dy) || 1
+      let nx = -dy / len
+      let ny = dx / len
+      if ((mx - centroid[0]) * nx + (my - centroid[1]) * ny < 0) { nx = -nx; ny = -ny }
+      body += T(clamp(mx + nx * 25, 40, W - 40), my + ny * 25 + 4, trunc(label, 20), { size: 11.5, fill: p.accent, weight: 600 })
+    }
   }
   for (const a of angles) {
     const at = points[a.at]
@@ -267,7 +306,8 @@ export function geometry(spec, p) {
     while (sweep > Math.PI) sweep -= 2 * Math.PI
     while (sweep < -Math.PI) sweep += 2 * Math.PI
     const deg = Math.abs(sweep) * 180 / Math.PI
-    const R = 26
+    const sidePx = Math.min(Math.hypot(v1[0], v1[1]), Math.hypot(v2[0], v2[1])) * scale
+    const R = clamp(sidePx * 0.32, 15, 30)
     const steps = 24
     let d = ''
     for (let i = 0; i <= steps; i++) {
@@ -276,7 +316,7 @@ export function geometry(spec, p) {
     }
     body += `<path d="${d}" fill="none" stroke="${p.accent}" stroke-width="1.6"/>`
     const mid = a1 + sweep / 2
-    body += T(X(at) + (R + 16) * Math.cos(mid), Y(at) - (R + 16) * Math.sin(mid) + 4, trunc(a.label || `${fmt(deg)}°`, 16), { size: 11.5, fill: p.accent, weight: 600 })
+    body += T(X(at) + (R + 17) * Math.cos(mid), Y(at) - (R + 17) * Math.sin(mid) + 4, trunc(a.label || `${fmt(deg)}°`, 16), { size: 11.5, fill: p.accent, weight: 600 })
   }
   for (const b of bearings) {
     const from = points[b.from]
@@ -302,7 +342,12 @@ export function geometry(spec, p) {
   for (const name of names) {
     const pt = points[name]
     body += `<circle cx="${r1(X(pt))}" cy="${r1(Y(pt))}" r="3.6" fill="${p.text}"/>`
-    body += T(X(pt) + 9, Y(pt) - 8, trunc(name, 8), { size: 12.5, weight: 700, fill: p.text, anchor: 'start' })
+    // Vertex letter pushed outward from the centre, clear of both sides.
+    let vx = X(pt) - centroid[0]
+    let vy = Y(pt) - centroid[1]
+    const vl = Math.hypot(vx, vy) || 1
+    vx /= vl; vy /= vl
+    body += T(clamp(X(pt) + vx * 16, 12, W - 12), Y(pt) + vy * 16 + 4.5, trunc(name, 8), { size: 13, weight: 700, fill: p.text })
   }
   return wrap(H, body)
 }
@@ -316,37 +361,57 @@ export function venn(spec, p) {
   if (sets.length < 2) throw new Error('venn needs 2 or 3 sets')
   const items = (v) => asArray(v).map((x) => trunc(x, 16)).slice(0, 4)
   const only = sets.map((s) => items(s.only || s.items))
-  const top = spec.title ? 40 : 14
-  const H = top + 238
+  const top = (spec.title ? 40 : 14) + titleExtra(spec)
+  const H = top + 252
   let body = titleSvg(spec, p)
   const regionText = (x, y, list, fill = p.text) => list.map((t, i) => T(x, y + i * 15, t, { size: 11.5, fill })).join('')
+  // Universal set: always drawn as a rectangle (\u03be). When a total is given
+  // the "neither" count is worked out in code from the region numbers.
+  const total = num(spec.total ?? spec.universal ?? spec.universalTotal)
+  const pw = spec.pairwise || {}
+  const regionValues = [...only.flat(),
+    ...(sets.length === 2 ? items(spec.overlap || spec.intersection || spec.both) : []),
+    ...items(pw.ab), ...items(pw.ac), ...items(pw.bc),
+    ...(sets.length === 3 ? items(spec.center || spec.overlap) : [])]
+  let neither = num(spec.neither ?? spec.outside ?? spec.none)
+  if (!Number.isFinite(neither) && Number.isFinite(total) && regionValues.length
+    && regionValues.every((v) => Number.isFinite(Number(v)))) {
+    neither = total - regionValues.reduce((sum, v) => sum + Number(v), 0)
+    if (neither < 0) neither = NaN
+  }
+  const boxY = top + 6
+  body += `<rect x="22" y="${boxY}" width="${W - 44}" height="${H - boxY - 12}" rx="8" fill="none" stroke="${p.sub}" stroke-width="1.4"/>`
+  body += T(38, boxY + 19, trunc(spec.universalLabel || '\u03be', 10), { size: 14, weight: 700, fill: p.sub })
+  if (Number.isFinite(total)) body += T(34, H - 24, `Total = ${fmt(total)}`, { size: 11.5, weight: 600, fill: p.sub, anchor: 'start' })
+  if (Number.isFinite(neither)) {
+    body += T(W - 34, H - 24, `Neither: ${fmt(neither)}`, { size: 12, weight: 700, fill: p.text, anchor: 'end' })
+  }
   if (sets.length === 2) {
-    const cy = top + 118
-    body += `<circle cx="148" cy="${cy}" r="92" fill="${p.accent}" fill-opacity="0.14" stroke="${p.accent}" stroke-width="1.8"/>`
-    body += `<circle cx="232" cy="${cy}" r="92" fill="${p.sub}" fill-opacity="0.14" stroke="${p.sub}" stroke-width="1.8"/>`
-    body += T(104, top + 16, trunc(sets[0].label || 'A', 20), { size: 13, weight: 700, fill: p.accent })
-    body += T(276, top + 16, trunc(sets[1].label || 'B', 20), { size: 13, weight: 700, fill: p.sub })
+    const cy = top + 128
+    body += `<circle cx="148" cy="${cy}" r="88" fill="${p.accent}" fill-opacity="0.14" stroke="${p.accent}" stroke-width="1.8"/>`
+    body += `<circle cx="232" cy="${cy}" r="88" fill="${p.sub}" fill-opacity="0.14" stroke="${p.sub}" stroke-width="1.8"/>`
+    body += T(104, top + 34, trunc(sets[0].label || 'A', 20), { size: 13, weight: 700, fill: p.accent })
+    body += T(276, top + 34, trunc(sets[1].label || 'B', 20), { size: 13, weight: 700, fill: p.sub })
     body += regionText(108, cy - (only[0].length - 1) * 7.5, only[0])
     body += regionText(272, cy - (only[1].length - 1) * 7.5, only[1])
     const overlap = items(spec.overlap || spec.intersection || spec.both)
     body += regionText(190, cy - (overlap.length - 1) * 7.5, overlap)
   } else {
-    const cy = top + 112
-    const centers = [[150, cy - 34], [230, cy - 34], [190, cy + 38]]
+    const cy = top + 120
+    const centers = [[150, cy - 32], [230, cy - 32], [190, cy + 36]]
     const cols = [p.accent, p.sub, p.text]
     centers.forEach(([cx, cyy], i) => {
-      body += `<circle cx="${cx}" cy="${cyy}" r="84" fill="${cols[i]}" fill-opacity="0.12" stroke="${cols[i]}" stroke-width="1.8"/>`
+      body += `<circle cx="${cx}" cy="${cyy}" r="80" fill="${cols[i]}" fill-opacity="0.12" stroke="${cols[i]}" stroke-width="1.8"/>`
     })
-    body += T(92, top + 14, trunc(sets[0].label || 'A', 18), { size: 13, weight: 700, fill: p.accent })
-    body += T(288, top + 14, trunc(sets[1].label || 'B', 18), { size: 13, weight: 700, fill: p.sub })
-    body += T(190, H - 8, trunc(sets[2].label || 'C', 18), { size: 13, weight: 700, fill: p.text })
-    body += regionText(112, cy - 58, only[0].slice(0, 3))
-    body += regionText(268, cy - 58, only[1].slice(0, 3))
-    body += regionText(190, cy + 86, only[2].slice(0, 3))
-    const pw = spec.pairwise || {}
-    body += regionText(190, cy - 62, items(pw.ab).slice(0, 2))
-    body += regionText(138, cy + 34, items(pw.ac).slice(0, 2))
-    body += regionText(242, cy + 34, items(pw.bc).slice(0, 2))
+    body += T(92, top + 32, trunc(sets[0].label || 'A', 18), { size: 13, weight: 700, fill: p.accent })
+    body += T(288, top + 32, trunc(sets[1].label || 'B', 18), { size: 13, weight: 700, fill: p.sub })
+    body += T(96, H - 24, trunc(sets[2].label || 'C', 18), { size: 13, weight: 700, fill: p.text })
+    body += regionText(112, cy - 54, only[0].slice(0, 3))
+    body += regionText(268, cy - 54, only[1].slice(0, 3))
+    body += regionText(190, cy + 80, only[2].slice(0, 3))
+    body += regionText(190, cy - 58, items(pw.ab).slice(0, 2))
+    body += regionText(140, cy + 32, items(pw.ac).slice(0, 2))
+    body += regionText(240, cy + 32, items(pw.bc).slice(0, 2))
     body += regionText(190, cy - 6, items(spec.center || spec.overlap).slice(0, 3))
   }
   return wrap(H, body)
@@ -395,7 +460,7 @@ export function punnett(spec, p) {
   if (rows.length > 4 || cols.length > 4 || rows.some((r) => r.length !== cols[0].length)) throw new Error('punnett gametes do not match')
   const n = rows.length
   const m = cols.length
-  const top = spec.title ? 46 : 22
+  const top = (spec.title ? 46 : 22) + titleExtra(spec)
   const gridW = Math.min(280, 64 * m)
   const cell = gridW / m
   const x0 = (W - gridW) / 2 + 14
@@ -454,7 +519,7 @@ export function histogram(spec, p) {
   }).filter((b) => Number.isFinite(b.value) && b.value >= 0)
   if (bins.length < 2) throw new Error('histogram needs at least 2 bins')
   const list = bins.slice(0, 14)
-  const top = spec.title ? 46 : 22
+  const top = (spec.title ? 46 : 22) + titleExtra(spec)
   const x0 = 52
   const x1 = W - 26
   const y0 = top + 196
@@ -492,7 +557,7 @@ export function populationPyramid(spec, p) {
   })).filter((g) => g.label && Number.isFinite(g.male) && Number.isFinite(g.female) && g.male >= 0 && g.female >= 0)
   if (groups.length < 2) throw new Error('population pyramid needs at least 2 age groups')
   const list = groups.slice(0, 12)
-  const top = spec.title ? 52 : 28
+  const top = (spec.title ? 52 : 28) + titleExtra(spec)
   const cx = W / 2
   const half = 118
   const rowH = Math.min(30, Math.max(19, 230 / list.length))
@@ -526,57 +591,145 @@ function linePair(v) {
 
 // Supply & demand: { title, xlabel, ylabel, demand: [[q,p],[q,p]],
 //   supply: [[q,p],[q,p]], shade: 'consumer'|'producer'|'both',
-//   ceiling: price, floor: price }
-// Equilibrium and surplus triangles are computed in code.
+//   ceiling: price, floor: price, shift: 'supply-left'|'supply-right'|
+//   'demand-left'|'demand-right', schematic: true }
+// Equilibrium(s) and surplus triangles are computed in code. A shift draws
+// the original and shifted curves (S and S', or D and D') with both
+// equilibria E and E' and dashed lines to the axes. Demand must slope down
+// and supply up; anything else is rejected so the fallback preset is used
+// instead of a wrong picture.
+export function parseShift(spec) {
+  const raw = spec.shift ?? spec.shifted ?? (spec.supplyShift ? `supply-${spec.supplyShift}` : null)
+    ?? (spec.demandShift ? `demand-${spec.demandShift}` : null)
+  if (!raw) return null
+  const text = typeof raw === 'object' ? `${raw.curve || ''}-${raw.direction || raw.to || ''}` : String(raw)
+  const m = /(supply|demand)\s*[-_ ]?\s*(left|right|up|down|increase|decrease|increases|decreases|rise|fall)/i.exec(text)
+  if (!m) return null
+  const curve = m[1].toLowerCase()
+  let dir = m[2].toLowerCase()
+  // Supply up = left (less supplied at each price); demand up = right.
+  if (dir === 'up' || dir === 'rise') dir = curve === 'supply' ? 'left' : 'right'
+  if (dir === 'down' || dir === 'fall') dir = curve === 'supply' ? 'right' : 'left'
+  if (dir.startsWith('increase')) dir = 'right'
+  if (dir.startsWith('decrease')) dir = 'left'
+  return { curve, direction: dir }
+}
 export function supplyDemand(spec, p) {
-  const demand = linePair(spec.demand)
-  const supply = linePair(spec.supply)
-  if (!demand || !supply) throw new Error('supply_demand needs demand and supply line endpoints')
+  const sortPair = (v) => { const pair = linePair(v); return pair ? [...pair].sort((a, b) => a[0] - b[0]) : null }
+  if ((!spec.demand || !spec.supply) && !(parseShift(spec) && !spec.demand && !spec.supply) && !spec.schematic) {
+    throw new Error('supply_demand needs demand and supply line endpoints')
+  }
+  const demand = sortPair(spec.demand) || [[0, 20], [40, 0]]
+  const supply = sortPair(spec.supply) || [[0, 4], [40, 24]]
   const [d1, d2] = demand
   const [s1, s2] = supply
   const dSlope = (d2[1] - d1[1]) / (d2[0] - d1[0])
   const sSlope = (s2[1] - s1[1]) / (s2[0] - s1[0])
-  if (!Number.isFinite(dSlope) || !Number.isFinite(sSlope) || Math.abs(dSlope - sSlope) < 1e-9) throw new Error('supply and demand lines do not cross')
-  const qe = (s1[1] - sSlope * s1[0] - (d1[1] - dSlope * d1[0])) / (dSlope - sSlope)
-  const pe = d1[1] + dSlope * (qe - d1[0])
+  if (!Number.isFinite(dSlope) || !Number.isFinite(sSlope)) throw new Error('supply_demand needs demand and supply line endpoints')
+  if (!(dSlope < 0)) throw new Error('demand must slope downwards')
+  if (!(sSlope > 0)) throw new Error('supply must slope upwards')
+  const dIntercept = d1[1] - dSlope * d1[0]
+  const sIntercept = s1[1] - sSlope * s1[0]
+  const equilibrium = (di, si) => {
+    const q = (si - di) / (dSlope - sSlope)
+    return [q, di + dSlope * q]
+  }
+  const [qe, pe] = equilibrium(dIntercept, sIntercept)
   if (!(qe > 0) || !(pe > 0)) throw new Error('equilibrium must be in the positive quadrant')
-  const maxQ = niceCeil(Math.max(d2[0], s2[0], qe * 1.25))
-  const maxP = niceCeil(Math.max(d1[1], s2[1], pe * 1.3))
-  const top = spec.title ? 46 : 22
+  const shift = parseShift(spec)
+  // Explicit shifted endpoints from the model win; otherwise shift the
+  // intercept by a clearly visible amount that keeps E' in the quadrant.
+  let shifted = null
+  if (shift) {
+    const explicit = sortPair(shift.curve === 'supply' ? (spec.supply2 || spec.shiftedSupply) : (spec.demand2 || spec.shiftedDemand))
+    let di = dIntercept
+    let si = sIntercept
+    if (explicit) {
+      const slope = (explicit[1][1] - explicit[0][1]) / (explicit[1][0] - explicit[0][0])
+      const intercept = explicit[0][1] - slope * explicit[0][0]
+      if (shift.curve === 'supply') si = intercept; else di = intercept
+    } else {
+      const sign = shift.direction === 'left' ? (shift.curve === 'supply' ? 1 : -1) : (shift.curve === 'supply' ? -1 : 1)
+      let delta = Math.max(pe * 0.38, Math.abs(dIntercept - sIntercept) * 0.16)
+      // Keep the new equilibrium comfortably positive.
+      for (let i = 0; i < 8; i++) {
+        const trial = shift.curve === 'supply' ? equilibrium(di, si + sign * delta) : equilibrium(di + sign * delta, si)
+        if (trial[0] > qe * 0.22 && trial[1] > pe * 0.3) break
+        delta *= 0.6
+      }
+      if (shift.curve === 'supply') si += sign * delta; else di += sign * delta
+    }
+    const [qe2, pe2] = equilibrium(di, si)
+    if (!(qe2 > 0) || !(pe2 > 0)) throw new Error('shifted equilibrium must be in the positive quadrant')
+    shifted = { di, si, qe: qe2, pe: pe2 }
+  }
+  const qMaxIn = Math.max(d2[0], s2[0], qe * 1.3, shifted ? shifted.qe * 1.3 : 0)
+  const pMaxIn = Math.max(dIntercept, sIntercept + sSlope * qMaxIn * 0.72, pe * 1.35, shifted ? shifted.pe * 1.3 : 0,
+    shifted ? Math.max(shifted.di, shifted.si + sSlope * qMaxIn * 0.72) : 0)
+  const maxQ = niceCeil(qMaxIn)
+  const maxP = niceCeil(pMaxIn)
+  const top = (spec.title ? 46 : 22) + titleExtra(spec)
   const x0 = 56
-  const x1 = W - 34
+  const x1 = W - 36
   const y0 = top + 208
-  const y1 = top + 10
+  const y1 = top + 12
   const H = y0 + 54
   const X = (q) => x0 + ((x1 - x0) * q) / maxQ
   const Y = (price) => y0 - ((y0 - y1) * price) / maxP
-  const clampPt = ([q, price]) => [clamp(q, 0, maxQ), clamp(price, 0, maxP)]
   let body = titleSvg(spec, p)
   const shade = String(spec.shade || '')
-  const dIntercept = d1[1] - dSlope * d1[0]
-  const sIntercept = s1[1] - sSlope * s1[0]
-  if (shade === 'consumer' || shade === 'both') {
+  if (!shift && (shade === 'consumer' || shade === 'both')) {
     body += `<polygon points="${r1(X(0))},${r1(Y(Math.min(dIntercept, maxP)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${p.accent}" fill-opacity="0.22"/>`
     body += T(X(qe * 0.32), Y(pe + (Math.min(dIntercept, maxP) - pe) * 0.3), 'CS', { size: 11, weight: 700, fill: p.accent })
   }
-  if (shade === 'producer' || shade === 'both') {
+  if (!shift && (shade === 'producer' || shade === 'both')) {
     body += `<polygon points="${r1(X(0))},${r1(Y(Math.max(sIntercept, 0)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${p.sub}" fill-opacity="0.22"/>`
     body += T(X(qe * 0.32), Y(pe - (pe - Math.max(sIntercept, 0)) * 0.3), 'PS', { size: 11, weight: 700, fill: p.sub })
   }
-  const dA = clampPt(d1)
-  const dB = clampPt(d2)
-  const sA = clampPt(s1)
-  const sB = clampPt(s2)
-  body += line(X(dA[0]), Y(dA[1]), X(dB[0]), Y(dB[1]), p.accent, 2.4)
-  body += line(X(sA[0]), Y(sA[1]), X(sB[0]), Y(sB[1]), p.sub, 2.4)
-  body += T(X(dB[0]) - 4, Y(dB[1]) - 8, 'D', { size: 13, weight: 700, fill: p.accent })
-  body += T(X(sB[0]) - 4, Y(sB[1]) - 8, 'S', { size: 13, weight: 700, fill: p.sub })
-  body += line(X(qe), Y(pe), X(qe), y0, p.text, 1.1, '4 4')
-  body += line(x0, Y(pe), X(qe), Y(pe), p.text, 1.1, '4 4')
-  body += `<circle cx="${r1(X(qe))}" cy="${r1(Y(pe))}" r="4" fill="${p.text}"/>`
-  body += T(X(qe) + 12, Y(pe) - 9, trunc(spec.equilibriumLabel || 'E', 14), { size: 12, weight: 700, fill: p.text })
-  body += T(X(qe), y0 + 17, fmt(qe), { size: 11, fill: p.text })
-  body += T(x0 - 7, Y(pe) + 4, fmt(pe), { size: 11, fill: p.text, anchor: 'end' })
+  // Clip a line (intercept, slope) to the plot box, returning pixel ends.
+  const clipLine = (intercept, slope) => {
+    let qa = 0
+    let qb = maxQ
+    const qAt = (price) => (price - intercept) / slope
+    if (slope > 0) { qa = Math.max(qa, qAt(0)); qb = Math.min(qb, qAt(maxP)) } else { qa = Math.max(qa, qAt(maxP)); qb = Math.min(qb, qAt(0)) }
+    if (!(qb > qa)) return null
+    return [[X(qa), Y(intercept + slope * qa)], [X(qb), Y(intercept + slope * qb)], qa, qb]
+  }
+  const drawCurve = (intercept, slope, color, label, dashed) => {
+    const seg = clipLine(intercept, slope)
+    if (!seg) return
+    body += line(seg[0][0], seg[0][1], seg[1][0], seg[1][1], color, 2.4, dashed ? '7 4' : undefined)
+    // Label near the far end, nudged inside the plot.
+    const lx = clamp(seg[1][0] - 2, x0 + 14, x1 - 4)
+    const ly = clamp(seg[1][1] - 9, y1 + 4, y0 - 8)
+    body += T(lx, ly, label, { size: 13, weight: 700, fill: color })
+  }
+  drawCurve(dIntercept, dSlope, p.accent, shift?.curve === 'demand' ? 'D' : 'D', false)
+  drawCurve(sIntercept, sSlope, p.sub, 'S', false)
+  if (shifted) {
+    if (shift.curve === 'supply') drawCurve(shifted.si, sSlope, p.sub, "S′", true)
+    else drawCurve(shifted.di, dSlope, p.accent, "D′", true)
+    // Shift arrow between the two curves at mid-quantity.
+    const qMid = Math.min(qe, shifted.qe) * 0.55
+    const pOld = shift.curve === 'supply' ? sIntercept + sSlope * qMid : dIntercept + dSlope * qMid
+    const pNew = shift.curve === 'supply' ? shifted.si + sSlope * qMid : shifted.di + dSlope * qMid
+    if (Math.abs(Y(pNew) - Y(pOld)) > 14) body += arrow(X(qMid), Y(pOld), X(qMid), Y(pNew), p.text, 1.6, 7)
+  }
+  const schematic = !!spec.schematic
+  const markEquilibrium = (q, price, label, qLabel, pLabel) => {
+    body += line(X(q), Y(price), X(q), y0, p.text, 1.1, '4 4')
+    body += line(x0, Y(price), X(q), Y(price), p.text, 1.1, '4 4')
+    body += `<circle cx="${r1(X(q))}" cy="${r1(Y(price))}" r="4" fill="${p.text}"/>`
+    body += T(X(q) + 13, Y(price) - 9, label, { size: 12, weight: 700, fill: p.text })
+    body += T(X(q), y0 + 17, qLabel, { size: 11, fill: p.text })
+    body += T(x0 - 7, Y(price) + 4, pLabel, { size: 11, fill: p.text, anchor: 'end' })
+  }
+  markEquilibrium(qe, pe, trunc(spec.equilibriumLabel || 'E', 14),
+    schematic ? 'Q' : fmt(qe), schematic ? 'P' : fmt(pe))
+  if (shifted) {
+    markEquilibrium(shifted.qe, shifted.pe, trunc(spec.equilibriumLabel2 || "E′", 14),
+      schematic ? "Q′" : fmt(shifted.qe), schematic ? "P′" : fmt(shifted.pe))
+  }
   for (const [value, label] of [[spec.ceiling, 'Price ceiling'], [spec.floor, 'Price floor']]) {
     const v = num(value)
     if (Number.isFinite(v) && v > 0 && v < maxP) {
@@ -606,7 +759,7 @@ export function ppc(spec, p) {
   frontier = [...frontier].sort((a, b) => a[0] - b[0]).slice(0, 16)
   const maxX = niceCeil(Math.max(...frontier.map(([x]) => x)) * 1.08)
   const maxY = niceCeil(Math.max(...frontier.map(([, y]) => y)) * 1.08)
-  const top = spec.title ? 46 : 22
+  const top = (spec.title ? 46 : 22) + titleExtra(spec)
   const x0 = 56
   const x1 = W - 34
   const y0 = top + 208

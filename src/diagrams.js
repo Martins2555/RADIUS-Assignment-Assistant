@@ -5,7 +5,7 @@
 // match the light and dark themes and export cleanly as images.
 import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
-import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc } from './diagramPrimitives.js'
+import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2615,7 +2615,7 @@ export function inferType(o) {
   return inferDiagramType(o)
 }
 
-export function renderDiagram(spec, p, context = {}) {
+function renderDiagramInner(spec, p, context = {}) {
   if (!spec || typeof spec !== 'object') throw new Error('Empty diagram.')
   switch (inferType(spec)) {
     case 'miller_plane':
@@ -2696,6 +2696,155 @@ export function renderDiagram(spec, p, context = {}) {
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Caption under every diagram (Martins' request): one short note explaining
+// what the drawing shows. The model may supply "caption" in the spec; when
+// it does not, a deterministic caption is built from the spec itself, so no
+// diagram is ever left unexplained. It is drawn inside the SVG so it also
+// appears in downloaded images.
+// ---------------------------------------------------------------------------
+export function captionFor(spec) {
+  const given = String(spec?.caption || spec?.note || '').trim()
+  if (given) return given.slice(0, 220)
+  const type = inferType(spec || {})
+  const title = String(spec?.title || '').trim()
+  const list = (v) => (Array.isArray(v) ? v : [])
+  switch (type) {
+    case 'supply_demand': {
+      const shift = parseShift(spec)
+      if (shift?.curve === 'supply' && shift.direction === 'left') return "Supply shifts left from S to S′ (for example when production costs rise), so equilibrium moves from E to E′: price rises and quantity falls."
+      if (shift?.curve === 'supply') return "Supply shifts right from S to S′, so equilibrium moves from E to E′: price falls and quantity rises."
+      if (shift?.curve === 'demand' && shift.direction === 'right') return "Demand shifts right from D to D′, so equilibrium moves from E to E′: both price and quantity rise."
+      if (shift?.curve === 'demand') return "Demand shifts left from D to D′, so equilibrium moves from E to E′: both price and quantity fall."
+      return 'Demand (D) slopes down and supply (S) slopes up; they cross at equilibrium E, where quantity demanded equals quantity supplied.'
+    }
+    case 'geometry': {
+      const names = Object.keys(spec.points || {})
+      const sides = list(spec.segments).map((seg) => seg?.[2]).filter(Boolean)
+      const angles = list(spec.angles).map((a) => a?.label).filter(Boolean)
+      const bits = [sides.length ? `labelled sides ${sides.join(', ')}` : '', angles.length ? `angle ${angles.join(', ')} at its vertex` : ''].filter(Boolean)
+      return `Figure ${names.join('')} drawn to scale with every vertex labelled${bits.length ? `, showing ${bits.join(' and ')}` : ''}.`
+    }
+    case 'punnett': {
+      const parents = list(spec.parents).length === 2 ? spec.parents : [spec.parent1, spec.parent2].filter(Boolean)
+      return `Punnett square for ${parents.join(' × ') || 'the cross'}: each cell combines one gamete from each parent, and the genotype ratio is counted below the grid.`
+    }
+    case 'venn': {
+      const labels = list(spec.sets).map((set) => set?.label).filter(Boolean)
+      const neither = spec.neither ?? spec.outside
+      return `Venn diagram inside the universal set ξ${labels.length ? ` for ${labels.join(' and ')}` : ''}: the overlap holds what is in both sets${neither != null ? `, and ${neither} are in neither` : ', and anything outside the circles is in neither'}.`
+    }
+    case 'cycle': {
+      const steps = list(spec.steps || spec.stages).map((step) => (typeof step === 'string' ? step : step?.label)).filter(Boolean)
+      return `The stages follow the arrows in order${steps.length ? `: ${steps.join(', ')}, then back to ${steps[0]}` : ''}.`
+    }
+    case 'hierarchy': {
+      const chain = []
+      let node = spec.root || spec.tree
+      while (node && chain.length < 10) { chain.push(node.label || node.text || node.name); node = list(node.children)[0] }
+      const labels = chain.filter(Boolean)
+      return labels.length > 1
+        ? `Each level sits under the one above it, from ${labels[0]} down to ${labels[labels.length - 1]}.`
+        : 'Each box sits under the broader group above it.'
+    }
+    case 'timeline': {
+      const events = list(spec.events)
+      const first = events[0]?.date || events[0]?.[0]
+      const last = events[events.length - 1]?.date || events[events.length - 1]?.[0]
+      return `Events in date order along the line${first && last ? `, from ${first} to ${last}` : ''}.`
+    }
+    case 'histogram':
+      return `Each touching bar shows the frequency of its class${spec.xlabel ? ` (${spec.xlabel})` : ''}; taller bars mean more values in that class.`
+    case 'population_pyramid':
+      return 'Males are on the left and females on the right, with the youngest age group at the bottom; longer bars mean more people.'
+    case 'ppc':
+      return `The curve is the production possibility frontier${spec.xlabel && spec.ylabel ? ` for ${spec.xlabel} and ${spec.ylabel}` : ''}; points inside it are attainable and points outside it are not.`
+    case 'miller_plane':
+    case 'miller':
+      return `The shaded plane is the (${spec.h} ${spec.k} ${spec.l}) Miller plane cutting the unit cell.`
+    case 'incline':
+    case 'inclined_plane':
+      return `A block on a ${spec.angle}° incline${spec.mu != null ? ` with friction coefficient μ = ${spec.mu}` : ''}; the slope angle is marked at the base.`
+    case 'fbd':
+    case 'free_body':
+      return 'Free-body diagram: every arrow is a force on the object, drawn in its true direction with length showing relative size.'
+    case 'beam':
+      return 'The beam with its supports and loads; positions are measured from the left end.'
+    case 'sfd':
+      return 'Loaded beam on top, then the shear force diagram and bending moment diagram worked out from the reactions.'
+    case 'circuit':
+      return 'Circuit diagram: follow the loop from the source through each component in order.'
+    case 'lens':
+      return 'Ray diagram for the lens: the rays through the centre and focal points locate the image.'
+    case 'mirror':
+      return 'Ray diagram for the mirror: the reflected rays locate the image.'
+    case 'wave':
+    case 'waves':
+      return 'The labelled wave: crests and troughs are the peaks, amplitude is the height from the centre line and wavelength is one full cycle.'
+    case 'projectile':
+      return `Projectile path launched at ${spec.angle}°${spec.v0 != null ? ` with speed ${spec.v0}` : ''}, showing maximum height, range and time of flight.`
+    case 'stress_strain':
+    case 'stressstrain':
+      return 'Stress–strain curve with the elastic limit, yield point, ultimate strength and fracture point marked in order.'
+    case 'mohr':
+    case 'mohr_circle':
+      return "Mohr's circle: where it crosses the horizontal axis gives the principal stresses, and its radius is the maximum shear stress."
+    case 'pv':
+    case 'pv_cycle':
+    case 'cycle':
+      return 'Pressure–volume diagram of the cycle; the enclosed area is the net work done per cycle.'
+    case 'sn':
+    case 's_n':
+      return 'S–N curve: the stress a material can withstand falls as the number of cycles grows.'
+    case 'pulley':
+      return 'Pulley system with the masses, tension and acceleration worked out from the given values.'
+    case 'structure':
+      return 'Structure layout drawn from the joint coordinates, with supports and loads marked.'
+    case 'flow':
+      return 'Flowchart: follow the arrows from the start box; decision diamonds split into Yes and No paths.'
+    case 'network':
+    case 'concept_map':
+      return 'Each box is a part of the system and each line shows how the parts connect.'
+    case 'country_map':
+    case 'map':
+      return `Schematic map${title ? ` of ${title.replace(/ — schematic map$/, '')}` : ''} from Natural Earth boundaries; marked places are approximate.`
+    case 'sketch':
+      return title ? `Labelled diagram of ${title.charAt(0).toLowerCase()}${title.slice(1)}.` : 'Labelled diagram of the figure described in the answer.'
+    default:
+      return title ? `This diagram shows ${title.charAt(0).toLowerCase()}${title.slice(1)}.` : 'Diagram for the answer above, with every part labelled.'
+  }
+}
+
+function wrapCaptionLines(text, max = 54) {
+  const words = String(text).split(/\s+/).filter(Boolean)
+  const lines = []
+  let cur = ''
+  for (const word of words) {
+    if (cur && (cur + ' ' + word).length > max) { lines.push(cur); cur = word } else cur = cur ? cur + ' ' + word : word
+    if (lines.length === 4) break
+  }
+  if (lines.length < 4 && cur) lines.push(cur)
+  return lines.slice(0, 4)
+}
+
+export function renderDiagram(spec, p, context = {}) {
+  const out = renderDiagramInner(spec, p, context)
+  const caption = captionFor(spec)
+  if (!caption || !out || typeof out.svg !== 'string') return out
+  const vb = /viewBox="([\d.-]+) ([\d.-]+) ([\d.]+) ([\d.]+)"/.exec(out.svg)
+  const width = vb ? Number(vb[3]) : out.width || 380
+  const height = vb ? Number(vb[4]) : out.height
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return out
+  const lines = wrapCaptionLines(caption, Math.max(34, Math.floor(width / 7)))
+  const band = lines.length * 15 + 16
+  const texts = lines.map((l, i) => T(width / 2, height + 20 + i * 15, l, { size: 11.5, fill: p.sub, italic: true })).join('')
+  const svg = out.svg
+    .replace(/viewBox="[^"]*"/, `viewBox="0 0 ${width} ${Math.round(height + band)}"`)
+    .replace(/<\/svg>\s*$/, `${texts}</svg>`)
+  return { ...out, svg, width, height: height + band, caption }
 }
 
 // ---------------------------------------------------------------------------
