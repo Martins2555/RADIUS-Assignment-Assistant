@@ -48,7 +48,7 @@ CI lives in `.github/workflows/ci.yml` (`npm ci` → `npm run check` → `npm te
 
 ## Project Structure
 
-- `api/generate.js` — Main Vercel serverless function (Gemini primary + Groq/Mistral/Cerebras/OpenRouter fallback chain, Tavily web search, NDJSON streaming)
+- `api/generate.js` — Main Vercel serverless function (Gemini primary + Groq/Mistral/OpenRouter fallback chain, Tavily web search, NDJSON streaming)
 - `api/` — Other Vercel functions (`title.js`, `memory.js`, `project-extract.js`, `project-generate.js`, `delete-account.js`, `cron-reminders.js`) and shared `_*.js` helpers
 - `src/App.jsx` — Main application shell (`App` auth/session state and `Dashboard` hooks, handlers and view routing)
 - `src/chatScreen.jsx` — Presentational chat screen pieces (`ChatScreen`, `ChatComposer`, `ProjectOverlays`) rendered by `Dashboard` with the exact original DOM, classes and refs
@@ -70,9 +70,8 @@ Set these in **Vercel → Settings → Environment Variables** (or in a local `.
 | `VITE_SUPABASE_ANON_KEY` | **Required** | Browser + server | Supabase anon/publishable key. Verifies each caller's login JWT and scopes database queries by RLS. |
 | `GEMINI_API_KEY` | **Strongly recommended** (primary AI) | Server | Google Gemini primary model. Powers text replies, photo/PDF reading, chat titles and project note extraction. Backup providers can still serve plain-text replies if configured, but photo/PDF features rely on Gemini. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Required for account deletion & push reminders | Server (secret!) | Admin client for `/api/delete-account` and daily streak reminders in `/api/cron-reminders`. Never expose to the browser. |
-| `GROQ_API_KEY` | Optional (fallback) | Server | Groq text & vision fallback when Gemini is overloaded/rate-limited; also powers the Groq fast lane, title fallback and memory fallback. Without it, Groq steps are simply skipped. |
+| `GROQ_API_KEY` | Optional (fallback) | Server | Groq text & vision fallback when Gemini is overloaded/rate-limited; also powers the Groq fast lane, chat titles and memory notes (small model first, Gemini only as fallback). Without it, Groq steps are simply skipped. |
 | `MISTRAL_API_KEY` | Optional (fallback) | Server | Mistral text & vision fallback in the provider chain. |
-| `CEREBRAS_API_KEY` | Optional (fallback) | Server | Cerebras fast text fallback in the provider chain. |
 | `OPENROUTER_API_KEY` | Optional (fallback) | Server | OpenRouter text & vision fallback in the provider chain. |
 | `TAVILY_API_KEY` | Optional (search) | Server | Live web search via Tavily for Research Mode and factual/current non-calculative questions, with source chips. Without it `webSearch` quietly returns `[]` (no search, answers come from model knowledge only). |
 | `VITE_VAPID_PUBLIC_KEY` | Needed for push notifications | Browser | Public VAPID key used by the browser's `PushManager.subscribe(...)`. Without it Settings explains push is not configured. |
@@ -89,10 +88,9 @@ Set these in **Vercel → Settings → Environment Variables** (or in a local `.
 | `GEMINI_MODELS_ORDER` | Optional | Server | Comma-separated Gemini model order (default `gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash-lite` in `generate.js`). |
 | `GROQ_MODEL` / `GROQ_VISION_MODEL` | Optional | Server | Override Groq text (`openai/gpt-oss-120b`) and vision (`qwen/qwen3.8-27b`) model names. |
 | `MISTRAL_MODEL` / `MISTRAL_VISION_MODEL` | Optional | Server | Override Mistral text / vision model names (both default `mistral-small-latest`). |
-| `CEREBRAS_MODEL` | Optional | Server | Override Cerebras model (default `llama-3.3-70b`). |
-| `OPENROUTER_MODEL` / `OPENROUTER_VISION_MODEL` | Optional | Server | Override OpenRouter text / vision models (default `openrouter/free`). |
-| `TITLE_MODEL` / `TITLE_GROQ_MODEL` | Optional | Server | Models used by `/api/title` for AI chat titles (defaults `gemini-3.5-flash-lite` and `openai/gpt-oss-120b`). |
-| `MEMORY_MODEL` / `MEMORY_GROQ_MODEL` | Optional | Server | Models used by `/api/memory` to update student memory notes (defaults derive from `TITLE_MODEL` or `gemini-3.5-flash-lite`, and `llama-3.1-8b-instant` on Groq). |
+| `OPENROUTER_MODEL` / `OPENROUTER_VISION_MODEL` | Optional | Server | Override OpenRouter text / vision models (pinned free defaults `z-ai/glm-5.3:free` / `google/gemma-4-31b-it:free`; free rosters rotate, so override if one retires). |
+| `TITLE_MODEL` / `TITLE_GROQ_MODEL` | Optional | Server | Models used by `/api/title` for AI chat titles (Groq `openai/gpt-oss-20b` first, Gemini `gemini-3.5-flash-lite` fallback). |
+| `MEMORY_MODEL` / `MEMORY_GROQ_MODEL` | Optional | Server | Models used by `/api/memory` to update student memory notes (Groq `openai/gpt-oss-20b` first, Gemini lite fallback). |
 | `THINK_HARD` | Optional | Server | Gemini thinking level for hard problems (default `medium`; set to `'low'` to turn off hard-problem thinking boost). |
 | `FIRST_TOKEN_MS` | Optional | Server | Milliseconds before giving up waiting on first token for speed fallback (default `5500`). |
 | `FIRST_TOKEN_PRIMARY_MS` | Optional | Server | Milliseconds for primary-model first-token timeout (default adapts: `4000` short plain, `9000` normal, `13000` big job). |

@@ -11,10 +11,14 @@ const supabaseAuth = createClient(
   process.env.VITE_SUPABASE_ANON_KEY
 )
 
-// Each Gemini model has its own separate quota, so gemini-3.8 is an extra
-// safety net when both Flash models are rate limited or busy. (The 2.5
-// models are closed to new users, so they are not used.)
-const GEMINI_MODELS = ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.8']
+// Each Gemini model has its own separate quota. Extraction is reading, not
+// reasoning, so the Flash-Lite model (by far the largest free daily quota)
+// goes first and the scarce Flash models are only safety nets. (The old list
+// ended in plain 'gemini-3.8', which is not a real model ID and 404'd.)
+const GEMINI_MODELS = (process.env.PROJECT_EXTRACT_MODELS || 'gemini-3.5-flash-lite,gemini-3.7-flash,gemini-3.6-flash')
+  .split(',')
+  .map((m) => m.trim())
+  .filter(Boolean)
 const MAX_FILE_BYTES = 12 * 1024 * 1024
 const MAX_TEXT_CHARS = 400000
 
