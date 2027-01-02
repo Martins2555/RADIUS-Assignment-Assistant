@@ -374,12 +374,36 @@ function curvesFrom(question) {
   return out
 }
 
+// A block on an incline can be drawn exactly from the question's own numbers
+// (angle, mass, friction coefficient), so it is a safe deterministic fallback
+// when the model omits the diagram or writes one that cannot be drawn
+// (Martins, 2027-01-02: a Regenerate dropped the incline diagram entirely).
+// Pulley/hanging-mass and explicit free-body questions are different
+// drawings and are left to the model.
+export function inclineFrom(question) {
+  const q = String(question || '')
+  if (!/\b(incline|inclined plane|slope|ramp)\b/i.test(q)) return null
+  if (/\b(pulley|hanging|atwood|free.?body|fbd|forces on)\b/i.test(q)) return null
+  const ang = /(\d+(?:\.\d+)?)\s*(?:°|degrees?\b)/i.exec(q)
+  if (!ang) return null
+  const angle = Number(ang[1])
+  if (!(angle > 0 && angle < 90)) return null
+  const spec = { type: 'incline', angle }
+  const mass = /(\d+(?:\.\d+)?)\s*kg\b/i.exec(q)
+  if (mass) spec.mass = Number(mass[1])
+  const mu = /(?:coefficient[^0-9]{0,40}?|μ\s*[a-z]?\s*=\s*|mu\s*=\s*)(\d+(?:\.\d+)?|\.\d+)/i.exec(q)
+  if (mu) spec.mu = Number(mu[1])
+  return spec
+}
+
 // Returns a drawing spec that is certain to match the question, or null.
 // needIntent: only answer when the student asked for (or the reply promised) a drawing.
 export function autoDraw(question, reply, tool, needIntent = true) {
   try {
     const q = String(question || '')
     if (needIntent && !wantsDrawing(q, reply, tool)) return null
+    const incline = inclineFrom(q)
+    if (incline) return incline
     if (/miller|\(\s*h\s*k\s*l\s*\)|unit cell|crystal/i.test(q + ' ' + (reply || '').slice(0, 4000))) {
       const hkl = millerFrom(q, reply)
       if (hkl && hkl.every((n) => Math.abs(n) <= 6)) return { type: 'miller_plane', h: hkl[0], k: hkl[1], l: hkl[2] }
@@ -395,7 +419,7 @@ export function autoDraw(question, reply, tool, needIntent = true) {
 // The server's last step. Returns { text, drawn, wanted }.
 //  drawn  - how many drawings the final text holds
 //  wanted - the student wanted a drawing but there is none (the server may try once more)
-export function finalizeDrawings(text, { question = '', tool = '' } = {}) {
+export function finalizeDrawings(text, { question = '', tool = '', diagramExpected = false } = {}) {
   const stats = {}
   const loose = autoDraw(question, text, tool, false) // used in place of a broken drawing
   let out = canonicalizeDrawings(text, { final: true, fallback: loose, stats })
@@ -403,6 +427,13 @@ export function finalizeDrawings(text, { question = '', tool = '' } = {}) {
   if (!drawn) {
     const sure = autoDraw(question, out, tool, true)
     if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1 }
+  }
+  // The diagram rules were sent for this question but the model drew nothing.
+  // An incline can be worked out exactly from the question, so add it rather
+  // than leaving the student with no diagram (other topics stay model-only).
+  if (!drawn && diagramExpected) {
+    const incline = inclineFrom(question)
+    if (incline) { out = out.trimEnd() + drawingBlock(incline); drawn = 1 }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
   return { text: out.replace(/\n{3,}/g, '\n\n'), drawn, wanted }

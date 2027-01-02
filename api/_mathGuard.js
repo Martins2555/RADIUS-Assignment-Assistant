@@ -587,8 +587,39 @@ export function auditArithmetic(reply) {
     }
     for (const block of blocks) {
       const parts = block.replace(/\\\\/g, ' ')
-      const segs = topLevelSplit(parts).map((p) => ({ ...p, c: cleanSegment(p.text) }))
+      const rawSegs = topLevelSplit(parts).map((p) => ({ ...p, c: cleanSegment(p.text) }))
+      // Two equations written side by side in one block, e.g.
+      // "sin 25° = 0.4226 cos 25° = 0.9063" (Martins, 2027-01-02), split on
+      // "=" into [sin 25°, "0.4226 cos 25°", 0.9063], and the middle segment
+      // reads as a product, so a correct line was flagged. When a segment is
+      // "plain number + function" and BOTH readings check out (previous =
+      // number, function = next), it is two equations, not a product: split
+      // it and do not compare across the boundary. A genuine product like
+      // "y = 2 sin 30° = 1" fails that check and is audited as before.
+      const closeEnough = (a, b) => {
+        let tol = Math.max(Math.abs(a.value), Math.abs(b.value)) * 0.003 + 1e-9
+        for (const s of [a, b]) if (s.plain) tol = Math.max(tol, 0.5 * 10 ** -s.dp * 1.0001)
+        return Math.abs(a.value - b.value) <= tol
+      }
+      const segs = []
+      for (let i = 0; i < rawSegs.length; i++) {
+        const seg = rawSegs[i]
+        const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:\s*(?:,|;|\\quad|\\qquad|\\;|\\,)\s*|\s+)(\\?(?:sin|cos|tan|sec|csc|cot|ln|log|exp)(?![a-z])[\s\S]*)$/.exec(seg.text)
+        const prev = segs[segs.length - 1]
+        const next = rawSegs[i + 1]
+        if (m && prev && next && prev.c.numeric && next.c.numeric) {
+          const numC = cleanSegment(m[1])
+          const fnC = cleanSegment(m[2])
+          if (numC.numeric && fnC.numeric && closeEnough(prev.c, numC) && closeEnough(fnC, next.c)) {
+            segs.push({ text: m[1], op: seg.op, c: numC })
+            segs.push({ text: m[2], op: 'boundary', c: fnC })
+            continue
+          }
+        }
+        segs.push(seg)
+      }
       for (let i = 1; i < segs.length; i++) {
+        if (segs[i].op === 'boundary') continue
         const a = segs[i - 1].c
         const b = segs[i].c
         if (!a.numeric || !b.numeric) continue
