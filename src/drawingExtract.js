@@ -150,14 +150,36 @@ function transformSpec(spec, ctx) {
   const forced = ctx.forcedSpec()
   if (type === 'sketch' && forced) {
     ctx.replaced = true
-    // A sketch of a labelled template (cell, leaf, apparatus) keeps the
-    // model's own label words: they are matched to the template's anchors
-    // and the fixed outline replaces the free-form coordinates.
-    if (['plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis'].includes(forced.type) && Array.isArray(o.items)) {
+    // Apparatus sketches keep NOTHING of the model's: its label words were
+    // the wrong/overlapping part, and a labels array would override the
+    // burette/flask/indicator fields parsed from the question. The fixed
+    // template with its label bank replaces the whole sketch.
+    if (['titration', 'distillation', 'electrolysis'].includes(forced.type)) return forced
+    // A sketch of a labelled cell/leaf template keeps the model's own label
+    // words: they are matched to the template's anchors and the fixed
+    // outline replaces the free-form coordinates.
+    if (['plant_cell', 'animal_cell', 'leaf_section'].includes(forced.type) && Array.isArray(o.items)) {
       const texts = o.items.filter((i) => i && i.k === 'text' && i.text).map((i) => String(i.text))
       if (texts.length) return { ...forced, labels: texts, caption: o.caption || forced.caption }
     }
     return forced
+  }
+  // Right template, wrong details: fields worked out from the student's own
+  // words (burette/flask contents, indicator, element, prism numbers) win
+  // over the model's, so a swapped acid/alkali or a Bohr spec with only
+  // "electrons: 20" for calcium still draws correctly.
+  if (forced && type === forced.type) {
+    const keys = {
+      titration: ['buretteLabel', 'flaskLabel', 'indicator'],
+      distillation: ['mixtureLabel', 'distillateLabel'],
+      electrolysis: ['electrolyte'],
+      bohr: ['element', 'atomicNumber'],
+      prism: ['angle', 'incidence', 'n', 'kind'],
+    }[type] || []
+    const merged = { ...o }
+    let changed = false
+    for (const k of keys) if (forced[k] !== undefined && merged[k] !== forced[k]) { merged[k] = forced[k]; changed = true }
+    if (changed) { ctx.replaced = true; return merged }
   }
   if (type === 'supply_demand' && forced?.type === 'supply_demand' && forced.shift && !o.shift) {
     return { ...o, shift: forced.shift, caption: o.caption || forced.caption }
@@ -203,7 +225,18 @@ function processFence(seg, ctx) {
   const lang = seg.lang
   // The AI sometimes labels the block with the drawing's own name (```beam, ```circuit...). Any block that
   // really holds a drawing is drawn; real programming code is left alone.
-  if (lang === 'svg' || CODE_LANGS.has(lang)) return keep
+  if (lang === 'svg') {
+    // Free-form SVG is withheld where a preset fits the question, exactly
+    // like a sketch: the deterministic template replaces it.
+    const forced = ctx.forcedSpec()
+    if (forced) {
+      ctx.drawn++
+      ctx.events.push({ type: inferType(forced) || 'unknown', source: 'fallback' })
+      return drawingBlock(forced)
+    }
+    return keep
+  }
+  if (CODE_LANGS.has(lang)) return keep
   const raw = seg.bodyLines.join('\n').trim()
   if (!raw.startsWith('{')) return keep
   const r = readRegion(raw, ctx, ctx.final || seg.closed)
@@ -338,7 +371,7 @@ function segments(text) {
 //  stats    - object that receives { drawn, dropped }
 export function canonicalizeDrawings(text, opts = {}) {
   const src = String(text || '')
-  if (!src.includes('{')) { if (opts.stats) { opts.stats.drawn = 0; opts.stats.dropped = 0; opts.stats.events = [] } return src }
+  if (!src.includes('{') && !/```svg\b/i.test(src)) { if (opts.stats) { opts.stats.drawn = 0; opts.stats.dropped = 0; opts.stats.events = [] } return src }
   const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [], question: opts.question || '', reply: text, replaced: false }
   let forcedCache
   ctx.forcedSpec = () => {
@@ -490,8 +523,8 @@ export function supplyDemandFrom(question, reply = '') {
   const aboutCurves = shift || /\b(supply\s*(and|&)\s*demand|demand\s*curve|supply\s*curve|equilibrium|surplus|price\s*(ceiling|floor))\b/i.test(q)
   if (!aboutCurves) return null
   const captions = {
-    'supply-left': "Higher production costs shift supply left from S to S′, so equilibrium moves from E to E′: price rises from P to P′ and quantity falls from Q to Q′.",
-    'supply-right': "Lower costs shift supply right from S to S′, so equilibrium moves from E to E′: price falls from P to P′ and quantity rises from Q to Q′.",
+    'supply-left': "Higher production costs shift supply left (upward) from S to S′, so equilibrium moves from E to E′: price rises from P to P′ and quantity falls from Q to Q′.",
+    'supply-right': "Lower costs shift supply right (downward) from S to S′, so equilibrium moves from E to E′: price falls from P to P′ and quantity rises from Q to Q′.",
     'demand-right': "Demand shifts right from D to D′, so equilibrium moves from E to E′: both price and quantity rise.",
     'demand-left': "Demand shifts left from D to D′, so equilibrium moves from E to E′: both price and quantity fall.",
   }
@@ -644,6 +677,65 @@ export function vennAugment(spec, question, reply = '') {
 // Labelled templates named outright in the question ("draw a plant cell",
 // "label the leaf cross-section") are unambiguous: the fixed outline with
 // its standard labels is exactly the school diagram asked for.
+// Chemicals a titration question names outright, with the school-lab role:
+// acid goes in the burette, alkali (+ indicator) in the conical flask,
+// unless the question places them explicitly. Nothing is invented: a
+// chemical not named in the question never appears as a label.
+const TITRATION_CHEMICALS = [
+  [/\bhydrochloric\s+acid\b|\bHCl\b/, 'Hydrochloric acid', 'acid'],
+  [/\b(?:sulfuric|sulphuric)\s+acid\b|\bH2SO4\b/, 'Sulfuric acid', 'acid'],
+  [/\bnitric\s+acid\b|\bHNO3\b/, 'Nitric acid', 'acid'],
+  [/\b(?:ethanoic|acetic)\s+acid\b/, 'Ethanoic acid', 'acid'],
+  [/\bsodium\s+hydroxide\b|\bNaOH\b/, 'Sodium hydroxide', 'alkali'],
+  [/\bpotassium\s+hydroxide\b|\bKOH\b/, 'Potassium hydroxide', 'alkali'],
+  [/\bcalcium\s+hydroxide\b/, 'Calcium hydroxide', 'alkali'],
+  [/\bsodium\s+carbonate\b|\bNa2CO3\b/, 'Sodium carbonate', 'alkali'],
+  [/\bammonia(?:\s+solution)?\b/, 'Ammonia solution', 'alkali'],
+]
+const INDICATORS = ['methyl orange', 'phenolphthalein', 'methyl red', 'bromothymol blue', 'universal indicator', 'litmus']
+
+function titrationFrom(q) {
+  const found = []
+  for (const [re, label, kind] of TITRATION_CHEMICALS) {
+    const m = new RegExp(re.source, 'i').exec(q)
+    if (m) found.push({ label, kind, at: m.index, end: m.index + m[0].length })
+  }
+  found.sort((a, b) => a.at - b.at)
+  let burette = null
+  let flask = null
+  const rest = []
+  for (const chem of found) {
+    const before = q.slice(Math.max(0, chem.at - 70), chem.at)
+    const after = q.slice(chem.end, chem.end + 60)
+    const inBurette = /\bburette\b[^.?!]*$/i.test(before)
+      || /^\s*(?:solution\s+)?(?:in|into|from)\s+(?:the\s+)?burette\b/i.test(after)
+    const inFlask = /\b(?:conical\s+)?flask\b[^.?!]*$/i.test(before)
+      || /\bpipett\w*\b[^.?!]*$/i.test(before)
+      || /^\s*(?:solution\s+)?(?:in|into)\s+(?:the\s+)?(?:conical\s+)?flask\b/i.test(after)
+    if (inBurette && !burette) burette = chem
+    else if (inFlask && !flask) flask = chem
+    else rest.push(chem)
+  }
+  // Standard school setup for the rest: acid in the burette, alkali in the
+  // flask. Two unclassified chemicals keep question order ("titrating X
+  // against Y": X is run in from the burette).
+  for (const chem of rest) {
+    if (chem.kind === 'acid' && !burette) burette = chem
+    else if (chem.kind === 'alkali' && !flask) flask = chem
+  }
+  for (const chem of rest) {
+    if (chem === burette || chem === flask) continue
+    if (!burette) burette = chem
+    else if (!flask) flask = chem
+  }
+  const spec = { type: 'titration', title: 'Titration apparatus' }
+  if (burette) spec.buretteLabel = burette.label
+  if (flask) spec.flaskLabel = flask.label
+  const indicator = INDICATORS.find((name) => new RegExp(`\\b${name}\\b`, 'i').test(q))
+  if (indicator) spec.indicator = indicator
+  return spec
+}
+
 export function templateFrom(question) {
   const q = String(question || '')
   if (/\bplant\s*cells?\b/i.test(q)) return { type: 'plant_cell', title: 'Plant cell' }
@@ -651,11 +743,30 @@ export function templateFrom(question) {
   if (/\bleaf\b[^.?!]{0,50}\b(cross[-\s]?section|structure|label\w*|diagram|draw\w*|sketch\w*)\b|\b(draw\w*|sketch\w*|label\w*|diagram|cross[-\s]?section|internal\s+structure)\b[^.?!]{0,50}\bleaf\b/i.test(q)) {
     return { type: 'leaf_section', title: 'Leaf cross-section' }
   }
-  if (/\b(titration|burette)\b/i.test(q)) return { type: 'titration', title: 'Titration apparatus' }
+  // Verb forms count: "apparatus setup for titrating HCl against NaOH" is
+  // the same request as "titration apparatus" (the noun-only trigger let
+  // that exact question fall through to a free-form sketch).
+  if (/\b(titrat\w*|burette)\b/i.test(q)) return titrationFrom(q)
   // Fractional distillation needs a fractionating column this template does
   // not draw, so it is left to the model rather than mislabelled.
-  if (/\bdistillation\b/i.test(q) && !/\bfractional\b/i.test(q)) return { type: 'distillation', title: 'Simple distillation apparatus' }
-  if (/\b(electrolysis|electrolytic\s*cell)\b/i.test(q)) return { type: 'electrolysis', title: 'Electrolysis apparatus' }
+  if (/\bdistill\w*\b/i.test(q) && !/\bfractional\b/i.test(q)) {
+    const spec = { type: 'distillation', title: 'Simple distillation apparatus' }
+    const mixture = /\b(salt\s+solution|sea\s*water|seawater|copper\s+(?:sulfate|sulphate)\s+solution|ink)\b/i.exec(q)
+    if (mixture) spec.mixtureLabel = mixture[1].replace(/\s+/g, ' ').replace(/^./, (c) => c.toUpperCase())
+    const distillate = /\b(pure\s+water|distilled\s+water)\b/i.exec(q)
+    if (distillate) spec.distillateLabel = distillate[1].replace(/\s+/g, ' ').replace(/^./, (c) => c.toUpperCase())
+    return spec
+  }
+  if (/\b(electroly(s\w*|z\w*|tic\s*cell))\b/i.test(q)) {
+    const spec = { type: 'electrolysis', title: 'Electrolysis apparatus' }
+    const electrolyte = /\b(copper\s+(?:sulfate|sulphate)\s+solution|sodium\s+chloride\s+solution|dilute\s+(?:sulfuric|sulphuric)\s+acid|molten\s+lead\s+bromide|brine)\b/i.exec(q)
+      || /\belectroly\w*\s+(?:of\s+)?([a-z][a-z ]{2,34}?\s+solution)\b/i.exec(q)
+    if (electrolyte) {
+      spec.electrolyte = electrolyte[1].replace(/\s+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase())
+      spec.title = `Electrolysis of ${spec.electrolyte.replace(/\s+solution$/i, '').toLowerCase()}`
+    }
+    return spec
+  }
   return null
 }
 
