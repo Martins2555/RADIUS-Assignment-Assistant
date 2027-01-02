@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { readFileSync, existsSync } from 'node:fs'
+import { loadRegionCollection } from 'react-svg-worldmap-regions'
 import { selectDiagramRecipes } from '../src/diagramRegistry.js'
 import { renderDiagram, captionFor } from '../src/diagrams.js'
 import { choroplethBins, choroplethBinIndex, choroplethValues, mapFromQuestion, needsAdmin1, NIGERIA_STATES, findNigeriaState } from '../src/diagramMaps.js'
@@ -8,15 +8,12 @@ import outlines from '../src/countryOutlines.js'
 
 const palette = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }
 
-// Nigeria admin-1 fixture from the generated lazy chunk (build output).
-function nigeriaRegions() {
-  const path = new URL('../public/admin1/NG.json', import.meta.url)
-  if (!existsSync(path)) return []
-  const collection = JSON.parse(readFileSync(path, 'utf8'))
-  return collection.features.map((f) => ({
-    id: f.properties.i, name: f.properties.n, countryCode: 'NG',
-    countryName: 'Nigeria', countryNumeric: '566', geometry: f.geometry,
-  }))
+// Nigeria admin-1 fixture from the same Natural Earth package the build
+// script turns into the lazy public/admin1/NG.json chunk (the generated
+// chunk itself is gitignored and does not exist yet when CI runs tests).
+async function nigeriaRegions() {
+  const collection = await loadRegionCollection('NG', { tier: 'all', level: 1 })
+  return collection.regions.map((r) => ({ ...r, countryCode: 'NG', countryName: 'Nigeria', countryNumeric: '566' }))
 }
 
 test('Nigeria state list is 36 states + FCT and spellings resolve', () => {
@@ -108,8 +105,8 @@ test('needsAdmin1 only when states are actually requested', () => {
   expect(needsAdmin1({ type: 'country_map', country: 'Nigeria', locations: [{ name: 'Ikeja', state: 'Lagos' }] })).toBe(true)
 })
 
-test('Nigeria states render: highlight, labels/abbreviations, pin by state, attribution, caption', () => {
-  const regions = nigeriaRegions()
+test('Nigeria states render: highlight, labels/abbreviations, pin by state, attribution, caption', async () => {
+  const regions = await nigeriaRegions()
   expect(regions.length).toBe(37)
   const spec = {
     type: 'country_map', country: 'Nigeria', states: true, labels: true,
@@ -126,8 +123,8 @@ test('Nigeria states render: highlight, labels/abbreviations, pin by state, attr
   expect(out.svg).not.toMatch(/NaN|Infinity/)
 })
 
-test('choropleth render: legend bins, no-data note, missing regions neutral', () => {
-  const regions = nigeriaRegions()
+test('choropleth render: legend bins, no-data note, missing regions neutral', async () => {
+  const regions = await nigeriaRegions()
   const spec = {
     type: 'country_map', country: 'Nigeria', states: true,
     values: { Lagos: 100, Kano: 50, Borno: 10 }, valueLabel: 'Rainfall', unit: 'mm',
