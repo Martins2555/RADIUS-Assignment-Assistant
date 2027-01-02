@@ -22,8 +22,8 @@ export function cleanMessageText(content) {
   text = text.replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]\s*/i, '')
   // Attachment images -> drop URL, keep alt text if any.
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, (m, alt) => (alt ? ' ' + alt + ' ' : ' '))
-  // Links like [📄 notes.pdf](https://...storage...) -> "notes.pdf"
-  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, (m, label) => ' ' + label.replace(/^📄\s*/, '') + ' ')
+  // Links like [📄 notes.pdf](radius-file:...) or a legacy signed URL -> "notes.pdf"
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, (m, label) => ' ' + label.replace(/^[📄📊]\s*/u, '') + ' ')
   text = text.replace(/[*_`~]+/g, ' ')
   text = text.replace(/\s+/g, ' ')
   return text.trim()

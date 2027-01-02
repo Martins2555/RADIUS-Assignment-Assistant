@@ -9,6 +9,7 @@ import { diagramComponents, stripDiagrams } from './DiagramBlock.jsx'
 import { getPalette } from './theme.js'
 import { STOP_MARKER, buildHistory, cleanStreamText, compressImage, extractFilesFromContent, fileIsStale, fileToBase64, splitStudy, stripAttachmentMarkdown, visibleRows, smartTitle, userFacingError } from './helpers.js'
 import { closeOpenSyntax } from './closeSyntax.js'
+import { STORAGE_BUCKET, isOwnStoragePath, makeStorageRef, normalizeStorageRefs, resolveStorageRefs, stripStorageRefs } from './storageRefs.js'
 import { LibraryScreen } from './study.jsx'
 import { styles } from './styles.js'
 import { DialogHost, askConfirm } from './dialogs.jsx'
@@ -182,6 +183,7 @@ export function Dashboard({ session, splashDone = true }) {
     onExportPptx: (...a) => handlersRef.current.pptx(...a),
     onFeedback: (...a) => handlersRef.current.feedback(...a),
     onReply: (...a) => handlersRef.current.reply(...a),
+    onResolveStorageRefs: (...a) => handlersRef.current.resolveStorage(...a),
   }), [])
   handlersRef.current = {
     save: handleSaveMessage,
@@ -194,6 +196,8 @@ export function Dashboard({ session, splashDone = true }) {
     pptx: handleExportPptx,
     feedback: handleSetFeedback,
     reply: startReply,
+    // Display-time signing (<= 1h) for the student's own attachment paths.
+    resolveStorage: (text) => resolveStorageRefs(text, { supabase, userId: session.user.id, supabaseUrl: supabase.supabaseUrl }),
   }
   // The glass top bar and input area float over the chat, so the chat needs to know how tall they are.
   useEffect(() => {
@@ -346,13 +350,14 @@ export function Dashboard({ session, splashDone = true }) {
   }, [loading])
 
   function handleCopyText(text) {
-    navigator.clipboard?.writeText(stripDiagrams(text || ''))
+    // Attachment references copy as their label, never as a path or signed URL.
+    navigator.clipboard?.writeText(stripStorageRefs(stripDiagrams(text || ''), { supabaseUrl: supabase.supabaseUrl }))
   }
 
   // Share sends the reply as a PDF file. Phones that cannot share files get the text instead.
   const sharingRef = useRef(false)
   function shareAsText(text) {
-    const clean = stripDiagrams(text || '')
+    const clean = stripStorageRefs(stripDiagrams(text || ''), { supabaseUrl: supabase.supabaseUrl })
     if (navigator.share) {
       navigator.share({ title: 'RADIUS', text: clean }).catch(() => {})
     } else {
@@ -370,7 +375,7 @@ export function Dashboard({ session, splashDone = true }) {
     try {
       showToast('Preparing PDF...')
       const { buildReplyPdf } = await import('./pdfShare.js')
-      const file = await buildReplyPdf(text)
+      const file = await buildReplyPdf(stripStorageRefs(text || '', { supabaseUrl: supabase.supabaseUrl }))
       try {
         await navigator.share({ files: [file] })
       } catch (e) {
@@ -404,8 +409,11 @@ export function Dashboard({ session, splashDone = true }) {
     try {
       const { renderToStaticMarkup } = await import('react-dom/server')
       const { cleanExportText } = await import('./exportDocs.js')
+      // Own attachments print via a fresh short-lived signed URL; anything
+      // else becomes its label (audit H3).
+      const resolved = await resolveStorageRefs(text || '', { supabase, userId: session.user.id, supabaseUrl: supabase.supabaseUrl })
       let html = renderToStaticMarkup(
-        <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]} rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]} components={{ ...diagramComponents(getPalette('light', accentColor), true), img: ({ node, ...props }) => (props.src ? <img {...props} /> : <span>{props.alt || ''}</span>) }}>{cleanExportText(text || '')}</ReactMarkdown>
+        <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]} rehypePlugins={[[rehypeKatex, { errorColor: '#b45309' }]]} components={{ ...diagramComponents(getPalette('light', accentColor), true), img: ({ node, ...props }) => (props.src ? <img {...props} /> : <span>{props.alt || ''}</span>) }}>{cleanExportText(resolved, { keepStorageRefs: true })}</ReactMarkdown>
       )
       // Slides reply: every slide starts on its own page.
       let slideSeen = 0
@@ -459,7 +467,11 @@ export function Dashboard({ session, splashDone = true }) {
     try {
       showToast('Preparing PDF for this chat...')
       const { exportChatPdf } = await import('./exportDocs.js')
-      const ok = await exportChatPdf(messages, { title: currentChatExportTitle(), accentColor })
+      const ok = await exportChatPdf(messages, {
+        title: currentChatExportTitle(),
+        accentColor,
+        resolveRefs: (text) => resolveStorageRefs(text, { supabase, userId: session.user.id, supabaseUrl: supabase.supabaseUrl }),
+      })
       showToast(ok ? 'Choose "Save as PDF" in the print dialog.' : 'This chat has no messages to export yet.')
     } catch (e) {
       setError('Could not create the PDF for this chat. Try Share instead.')
@@ -572,7 +584,9 @@ export function Dashboard({ session, splashDone = true }) {
   }
 
   function handleEditMessage(text) {
-    setAssignmentText(text || '')
+    // An old message edited and resent must not save its long-lived signed
+    // URL again: own files become path references, others become labels.
+    setAssignmentText(normalizeStorageRefs(text || '', { userId: session.user.id, supabaseUrl: supabase.supabaseUrl }))
     requestAnimationFrame(() => textAreaRef.current?.focus())
   }
 
@@ -1507,7 +1521,7 @@ export function Dashboard({ session, splashDone = true }) {
           path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
           const blob = await (await fetch(`data:${file.mimeType};base64,${file.base64}`)).blob()
           const { error: uploadError } = await supabase.storage
-            .from('assignment-images')
+            .from(STORAGE_BUCKET)
             .upload(path, blob, { contentType: file.mimeType })
           if (uploadError) {
             console.error('Attachment upload failed:', file.name, uploadError)
@@ -1515,32 +1529,27 @@ export function Dashboard({ session, splashDone = true }) {
             continue
           }
         }
-        // Signed URL instead of a public one — the bucket is private, so this is
-        // required for the link to work at all. Expiry is set very long (10 years)
-        // because the URL gets baked into the stored message content in Supabase;
-        // once a message is saved, there's no later point to re-sign it.
-        const { data: urlData, error: signError } = await supabase.storage
-          .from('assignment-images')
-          .createSignedUrl(path, 60 * 60 * 24 * 365 * 10)
-        if (signError || !urlData) {
-          console.error('Signed URL failed:', file.name, signError)
-          attachmentFailures.push(`"${file.name || 'file'}" uploaded but couldn't be linked: ${signError?.message || 'unknown error'}`)
+        // Audit H3: the stored message keeps only the storage path, as a
+        // radius-file: reference. No signed URL is baked into the database;
+        // a short-lived one (<= 1h) is minted when the message is shown.
+        if (!isOwnStoragePath(path, session.user.id) || !makeStorageRef(path)) {
+          console.error('Attachment path outside own folder:', file.name)
+          attachmentFailures.push(`"${file.name || 'file'}" couldn't be attached. Please try again.`)
           continue
         }
         const isImageAttachment = file.mimeType.startsWith('image/')
         const isPptxAttachment = file.mimeType === PPTX_MIME_TYPE
         attachmentMarkdownParts.push(
           isImageAttachment
-            ? `![assignment image](${urlData.signedUrl})`
-            : `[${isPptxAttachment ? '📊' : '📄'} ${file.name || 'attached file'}](${urlData.signedUrl})`
+            ? `![assignment image](${makeStorageRef(path)})`
+            : `[${isPptxAttachment ? '📊' : '📄'} ${file.name || 'attached file'}](${makeStorageRef(path)})`
         )
         if (isPptxAttachment) {
           try {
             let text = file.pptxText
             if (!text) {
-              const response = await fetch(urlData.signedUrl)
-              if (!response.ok) throw new Error('Could not read the saved PowerPoint.')
-              const blob = await response.blob()
+              const { data: blob, error: downloadError } = await supabase.storage.from(STORAGE_BUCKET).download(path)
+              if (downloadError || !blob) throw new Error('Could not read the saved PowerPoint.')
               text = await extractPptxText(new File([blob], file.name || 'presentation.pptx', { type: PPTX_MIME_TYPE }))
             }
             const boundedText = text.slice(0, pptxBudget)
@@ -1553,9 +1562,10 @@ export function Dashboard({ session, splashDone = true }) {
             attachmentFailures.push(`"${file.name || 'PowerPoint'}" was attached, but its slide text could not be extracted: ${error.message}`)
           }
         } else {
-          // Non-PPTX files are sent to /api/generate as URLs; the backend fetches
-          // them server-side to avoid Vercel's request-body size limit.
-          filesForApi.push({ url: urlData.signedUrl, mimeType: file.mimeType })
+          // Non-PPTX files are sent to /api/generate as storage paths; the
+          // backend reads them server-side (own folder only) to avoid
+          // Vercel's request-body size limit.
+          filesForApi.push({ path, mimeType: file.mimeType })
         }
       }
 
@@ -1573,7 +1583,12 @@ export function Dashboard({ session, splashDone = true }) {
       const quoteMd = replySnapshot
         ? `> **${replySnapshot.role === 'user' ? 'You' : 'RADIUS'}** ${replySnapshot.preview}\n\n`
         : ''
-      const userContent = `${quoteMd + baseContent}${pptxMarkers.length ? `\n\n${pptxMarkers.join('\n')}` : ''}`
+      // A legacy signed URL pasted/edited into the text is stored as a path
+      // reference (own file) or a label, never re-baked into the database.
+      const userContent = normalizeStorageRefs(
+        `${quoteMd + baseContent}${pptxMarkers.length ? `\n\n${pptxMarkers.join('\n')}` : ''}`,
+        { userId: session.user.id, supabaseUrl: supabase.supabaseUrl }
+      )
       const pptxContext = renderPptxContext(pptxTexts)
       const textForModel = replySnapshot
         ? `[The student is replying to this earlier ${replySnapshot.role === 'user' ? 'message of their own' : 'reply from RADIUS'}: "${replySnapshot.full}"]\n\n${userText}${pptxContext}`
@@ -1612,7 +1627,7 @@ export function Dashboard({ session, splashDone = true }) {
   // ---- Study Library ----
   async function saveToLibrary({ kind, title, content, data }) {
     const clean = (title || 'Saved item').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Saved item'
-    const row = { user_id: session.user.id, kind, title: clean, content: content || '', data: data || null, project_id: tool === 'project' && activeProject ? activeProject.id : null }
+    const row = { user_id: session.user.id, kind, title: clean, content: stripStorageRefs(content || '', { supabaseUrl: supabase.supabaseUrl }), data: data || null, project_id: tool === 'project' && activeProject ? activeProject.id : null }
     let { error: saveError } = await supabase.from('study_library').insert(row)
     if (saveError && /project_id/i.test(saveError.message || '')) {
       delete row.project_id

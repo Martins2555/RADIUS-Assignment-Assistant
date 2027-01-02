@@ -4,6 +4,7 @@ import { tidyStreaming } from './streamClean.js'
 import { stripReplyTag } from './replyTag.js'
 import { stripCitationMarkers } from './citationMarkers.js'
 import { readPptxTextMarkers, renderPptxContext, stripPptxTextMarkers } from './pptxText.js'
+import { looksLikeStorageTarget, parseStorageTarget } from './storageRefs.js'
 
 // While a reply is streaming in, hide the hidden type tag at the start and the
 // Study Pack JSON block at the end so the student never sees them flash by.
@@ -105,22 +106,26 @@ export function buildHistory(msgs) {
 }
 
 // Pulls the attached images/PDFs back out of a saved user message so a
-// regenerated answer can read them again.
+// regenerated answer can read them again. Returns storage paths (audit H3):
+// both the stored radius-file: reference and a legacy signed URL parse to
+// the same path, and the server checks the path is in the caller's folder.
 export function extractFilesFromContent(content) {
   const files = []
-  const re = /(!?)\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g
+  const re = /(!?)\[[^\]]*\]\(([^)\s]+)\)/g
   let m
   while ((m = re.exec(content || '')) !== null) {
-    const url = m[2]
-    if (!url.includes('/storage/v1/')) continue
-    const path = url.split('?')[0].toLowerCase()
+    const target = m[2]
+    if (!looksLikeStorageTarget(target)) continue
+    const path = parseStorageTarget(target)
+    if (!path) continue
+    const lower = path.toLowerCase()
     let mimeType = null
-    if (path.endsWith('.pdf')) mimeType = 'application/pdf'
-    else if (/\.jpe?g$/.test(path)) mimeType = 'image/jpeg'
-    else if (path.endsWith('.png')) mimeType = 'image/png'
-    else if (path.endsWith('.webp')) mimeType = 'image/webp'
+    if (lower.endsWith('.pdf')) mimeType = 'application/pdf'
+    else if (/\.jpe?g$/.test(lower)) mimeType = 'image/jpeg'
+    else if (lower.endsWith('.png')) mimeType = 'image/png'
+    else if (lower.endsWith('.webp')) mimeType = 'image/webp'
     else if (m[1] === '!') mimeType = 'image/jpeg'
-    if (mimeType) files.push({ url, mimeType })
+    if (mimeType) files.push({ path, mimeType })
   }
   return files.slice(0, 15)
 }

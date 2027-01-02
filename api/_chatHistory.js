@@ -23,20 +23,88 @@ export function needsEarlierFiles(message, hasNewFiles = false) {
   const text = String(message || '')
   return POINTS_AT_FILE.test(text) || (!hasNewFiles && POINTS_AT_NUMBER.test(text))
 }
-const LINK = /!?\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g
+const LINK = /(!?)\[([^\]]*)\]\(([^)\s]+)\)/g
 const TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 
-// Only files from this app's own storage are ever downloaded by the server.
-export function isOwnFile(url, base = process.env.VITE_SUPABASE_URL) {
-  try {
-    const prefix = String(base || '').replace(/\/+$/, '') + '/storage/v1/object/sign/assignment-images/'
-    return !!base && new URL(url).href.startsWith(prefix)
-  } catch (e) {
-    return false
+// Attachment references (audit H3). New messages store only the storage path
+// as a `radius-file:<user-id>/<file>` markdown target; messages saved before
+// that carry a long-lived signed URL for the same bucket. Either way the
+// server only ever reads a file from the caller's own folder — being in the
+// bucket is not enough. Keep this in step with src/storageRefs.js.
+export const STORAGE_BUCKET = 'assignment-images'
+const REF_PREFIX = 'radius-file:'
+const LEGACY_PATH_PREFIX = `/storage/v1/object/sign/${STORAGE_BUCKET}/`
+
+// A storage path is safe when every segment is a plain name: no empty
+// segments, no "." / "..", and no slash or backslash hiding inside a segment
+// (percent-encoded forms are decoded before checking).
+export function cleanStoragePath(raw) {
+  const value = String(raw || '').trim()
+  if (!value || value.startsWith('/') || value.includes('\\') || /[?#\s]/.test(value)) return null
+  const segments = []
+  for (const part of value.split('/')) {
+    let segment
+    try { segment = decodeURIComponent(part) } catch (e) { return null }
+    if (!segment || segment === '.' || segment === '..' || /[/\\\u0000-\u001f]/.test(segment)) return null
+    segments.push(segment)
   }
+  return segments.length >= 2 ? segments.join('/') : null
 }
 
-export function fitHistory(history, budget = HISTORY_CHARS) {
+export function isOwnStoragePath(path, userId) {
+  const clean = cleanStoragePath(path)
+  return !!clean && !!userId && clean.split('/')[0] === String(userId)
+}
+
+// Parses an attachment reference (radius-file: target, legacy signed URL, or
+// a bare storage path) into a storage path, or null. A legacy URL must belong
+// to this app's own Supabase project, exactly.
+export function parseStoragePath(target, base = process.env.VITE_SUPABASE_URL) {
+  const value = String(target || '').trim()
+  if (!value) return null
+  if (value.startsWith(REF_PREFIX)) return cleanStoragePath(value.slice(REF_PREFIX.length))
+  if (/^https?:\/\//i.test(value)) {
+    let url
+    let origin
+    try {
+      url = new URL(value)
+      origin = new URL(String(base || '')).origin
+    } catch (e) {
+      return null
+    }
+    if (url.protocol !== 'https:' || url.username || url.password || url.origin !== origin) return null
+    if (!url.pathname.startsWith(LEGACY_PATH_PREFIX)) return null
+    return cleanStoragePath(url.pathname.slice(LEGACY_PATH_PREFIX.length))
+  }
+  return cleanStoragePath(value)
+}
+
+// True when a target looks like an assignment-images reference at all (even a
+// foreign or malformed one), so it is kept out of the model's history instead
+// of being treated as an ordinary web link.
+export function looksLikeStorageTarget(target) {
+  const value = String(target || '')
+  return value.startsWith(REF_PREFIX) || value.includes(LEGACY_PATH_PREFIX)
+}
+
+// Only the caller's own files are ever downloaded by the server. Accepts a
+// radius-file: reference or a legacy signed URL; anything in another
+// student's folder, another project, or with no caller id is rejected.
+export function isOwnFile(target, userId, base = process.env.VITE_SUPABASE_URL) {
+  const path = parseStoragePath(target, base)
+  return !!path && isOwnStoragePath(path, userId)
+}
+
+// The storage path for a file entry sent by the client ({ path } for new
+// clients, { url } for a legacy signed URL / radius-file: reference), or null
+// when it is not the caller's own file.
+export function ownFilePath(file, userId, base = process.env.VITE_SUPABASE_URL) {
+  if (!file || typeof file !== 'object') return null
+  const path = parseStoragePath(file.path || file.url || '', base)
+  return path && isOwnStoragePath(path, userId) ? path : null
+}
+
+export function fitHistory(history, budget = HISTORY_CHARS, userId = null, base = process.env.VITE_SUPABASE_URL) {
   if (!Array.isArray(history)) return []
   let turns = history
     .filter((t) => t && typeof t.content === 'string' && t.content.trim() && (t.role === 'user' || t.role === 'assistant'))
@@ -45,10 +113,13 @@ export function fitHistory(history, budget = HISTORY_CHARS) {
       const content = t.content
         .replace(/<!--[\s\S]*?-->/g, '')
         .replace(/```(?:diagram|graph|svg)[\s\S]*?```/g, '[Diagram shown to the student]')
-        .replace(LINK, (whole, url) => {
-          if (!url.includes('/storage/v1/')) return whole
-          const mimeType = TYPES[url.split('?')[0].split('.').pop().toLowerCase()]
-          if (mimeType && isOwnFile(url)) files.push({ url, mimeType })
+        .replace(LINK, (whole, bang, label, target) => {
+          if (!looksLikeStorageTarget(target)) return whole
+          // An attachment reference never reaches the model as text. The file
+          // itself is only re-attached when it is in the caller's own folder.
+          const path = parseStoragePath(target, base)
+          const mimeType = path ? TYPES[path.split('.').pop().toLowerCase()] : null
+          if (path && mimeType && isOwnStoragePath(path, userId)) files.push({ path, mimeType })
           return '[Attached file]'
         })
         .trim()
@@ -119,7 +190,9 @@ export function trimForBackup(messages, budget = 16000) {
 
 // Downloads the files attached earlier in the chat and puts each back beside its own message.
 // The first ones in the chat and the newest ones win when there are too many.
-export async function attachEarlierFiles(turns, contents, slots = MAX_OLD_FILES) {
+// downloadFile(path) reads a storage path as the signed-in student (storage
+// RLS applies), so no signed URL is needed server-side at all.
+export async function attachEarlierFiles(turns, contents, slots = MAX_OLD_FILES, downloadFile = null) {
   const all = turns.flatMap((t, i) => t.files.map((f) => ({ ...f, i })))
   const room = Math.max(0, Math.min(MAX_OLD_FILES, slots))
   if (!all.length || !room) return 0
@@ -129,9 +202,13 @@ export async function attachEarlierFiles(turns, contents, slots = MAX_OLD_FILES)
   const loaded = await Promise.all(
     picked.map(async (f) => {
       try {
-        const res = await fetch(f.url, { signal: AbortSignal.timeout(FILE_WAIT_MS) })
-        if (!res.ok) return null
-        return { ...f, data: Buffer.from(await res.arrayBuffer()) }
+        if (!f.path || typeof downloadFile !== 'function') return null
+        const data = await Promise.race([
+          Promise.resolve(downloadFile(f.path)),
+          new Promise((resolve) => setTimeout(() => resolve(null), FILE_WAIT_MS)),
+        ])
+        if (!data) return null
+        return { ...f, data: Buffer.isBuffer(data) ? data : Buffer.from(data) }
       } catch (e) {
         return null
       }
