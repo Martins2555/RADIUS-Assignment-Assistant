@@ -427,6 +427,7 @@ export function ChatScreen(props) {
               theme={theme}
               accentColor={accentColor}
               feedback={m.feedback}
+              checking={m.checking === true}
               defaultOpen={!!m.fresh}
               {...bubbleHandlers}
             />

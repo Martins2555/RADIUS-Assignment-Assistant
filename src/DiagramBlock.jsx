@@ -542,7 +542,9 @@ function unwrapDrawing(raw) {
 }
 
 // react-markdown component overrides. Merge into the existing `components`.
-export function diagramComponents(c, print = false) {
+// `copyLocked` (Phase C H2) disables each code block's Copy button while the
+// reply it belongs to is still being checked.
+export function diagramComponents(c, print = false, copyLocked = false) {
   const langOf = (cls) => {
     const m = /language-([\w-]+)/.exec(cls || '')
     return m ? m[1].toLowerCase() : ''
@@ -563,7 +565,7 @@ export function diagramComponents(c, print = false) {
       if (drawingKind(langOf(props.className), rawText) || unwrapDrawing(rawText)) return <>{children}</>
       // On screen every code block gets its own header and one-tap Copy button.
       // The PDF / print version keeps the plain block (a button makes no sense on paper).
-      if (!print) return <CodeBlock lang={langOf(props.className)} code={rawText.replace(/\n$/, '')} c={c} />
+      if (!print) return <CodeBlock lang={langOf(props.className)} code={rawText.replace(/\n$/, '')} c={c} copyLocked={copyLocked} />
       return <pre {...rest} style={{ overflowX: 'auto', maxWidth: '100%' }}>{children}</pre>
     },
     code: ({ node, className, children, ...rest }) => {

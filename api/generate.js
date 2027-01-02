@@ -1342,10 +1342,19 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
     if (typeof res.flushHeaders === 'function') res.flushHeaders()
   }
 
+  // Phase C H2: true while the independent second check (started below,
+  // before the answer streams) is still pending. Deltas carry it as an
+  // extra `checking: true` field so the app can show a subtle checking
+  // state and lock copy/share/export for that message until 'done' delivers
+  // the verified (possibly corrected) text. The answer itself streams
+  // exactly as before — no hold, no added reply time — and older clients
+  // ignore the unknown field.
+  let checkingPending = false
+
   function emit(obj) {
     if (obj && obj.t === 'delta' && !firstTokenAt) firstTokenAt = Date.now()
     startStream()
-    res.write(JSON.stringify(obj) + '\n')
+    res.write(JSON.stringify(checkingPending && obj && obj.t === 'delta' ? { ...obj, checking: true } : obj) + '\n')
   }
 
   // Sends an error in the right shape: as a normal HTTP error if nothing has
@@ -1723,6 +1732,10 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   const blind = needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, deterministicVerified: deterministicLikely, env: process.env })
     ? startBlindSolve({ env: process.env, mainFamily: tier === 3 ? 'gemini' : 'groq', question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
+  // Only the server can tell whether verification will run (SECOND_CHECK
+  // flag, academic routing, deterministic solvers, ...), so it signals the
+  // pending check on the streamed deltas; see checkingPending above.
+  checkingPending = !!blind && wantStream
 
   try {
     let text = null
