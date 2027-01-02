@@ -6,6 +6,7 @@
 import { createServerClient as createClient } from './_supabase.js'
 import { sideLimitOk } from './_sideLimit.js'
 import { getUserFromToken } from './_auth.js'
+import { sanitiseSubject, sanitisePromptLabel } from './_inputGuards.js'
 
 const supabaseAuth = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY)
 const GEMINI_MODEL = process.env.TITLE_MODEL || 'gemini-3.5-flash-lite'
@@ -119,7 +120,7 @@ export default async function handler(req, res) {
       global: { headers: { Authorization: `Bearer ${token}` } },
     })
     if (!(await sideLimitOk(db, 'title'))) return res.status(200).json({ title: '' })
-    const prompt = userPart(text, { tool: String(body.tool || ''), mode: String(body.mode || ''), subject: String(body.subject || '').slice(0, 60) })
+    const prompt = userPart(text, { tool: sanitisePromptLabel(body.tool, 20), mode: String(body.mode || ''), subject: sanitiseSubject(body.subject) })
     // Bound each attempt independently so a timeout from Groq does not also
     // abort the Gemini fallback. Keep the combined worst case within the function's
     // normal response budget.

@@ -5,7 +5,8 @@
 //    perfectly good login would be turned away. In that case we accept the
 //    token only if the database itself already accepted it (the rate-limit
 //    call, which runs with the student's own token, answered successfully)
-//    AND the token says "authenticated" and has not expired. Result: via 'token'.
+//    AND the token's claims say role/aud "authenticated" with a future exp
+//    (M4: exp and aud are required, not optional). Result: via 'token'.
 //
 import { createHmac, timingSafeEqual } from 'crypto'
 
@@ -45,6 +46,20 @@ function decodePayload(token) {
   }
 }
 
+// M4: claims a token must carry before the fallback path trusts it. The
+// signature itself is proven by the database accepting the token (PostgREST
+// verifies it); these checks stop an anon/expired/audience-less token from
+// riding that acceptance. Supabase access tokens carry aud "authenticated"
+// (as a string, or occasionally a list containing it).
+export function fallbackTokenClaimsOk(p, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (!p || !p.sub) return false
+  if (p.role !== 'authenticated') return false
+  const audOk = p.aud === 'authenticated' || (Array.isArray(p.aud) && p.aud.includes('authenticated'))
+  if (!audOk) return false
+  if (typeof p.exp !== 'number' || !Number.isFinite(p.exp) || p.exp <= nowSeconds) return false
+  return true
+}
+
 export async function getUserFromToken(supabaseAuth, token, dbCheckPromise) {
   let authError = null
   try {
@@ -63,8 +78,7 @@ export async function getUserFromToken(supabaseAuth, token, dbCheckPromise) {
     const rl = dbCheckPromise ? await dbCheckPromise : null
     const dbAccepted = !!rl && rl.status >= 200 && rl.status < 300 && !rl.error
     const p = decodePayload(token)
-    const now = Math.floor(Date.now() / 1000)
-    if (dbAccepted && p && p.sub && p.role === 'authenticated' && (!p.exp || p.exp > now)) {
+    if (dbAccepted && fallbackTokenClaimsOk(p)) {
       return {
         user: { id: p.sub, email: p.email || null, role: p.role, app_metadata: p.app_metadata || {}, user_metadata: p.user_metadata || {} },
         error: authError,

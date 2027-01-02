@@ -7,6 +7,7 @@ import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/g
 import { isAcademic, isHardAcademic, isStrongAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
 import { SOLVE_RULES, secondCheckDetailed, regenerateOnDisagreement, needsSecondCheck, startBlindSolve } from './_secondCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
+import { sanitiseMode, sanitiseSubject, sanitiseNickname, assignmentTextTooLong, MAX_ASSIGNMENT_TEXT_CHARS } from './_inputGuards.js'
 import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
 import { transcribeQuestion } from './_transcribe.js'
@@ -774,7 +775,7 @@ export default async function handler(req, res) {
       const row = {
         user_id: authedUser.id,
         tool: typeof body.tool === 'string' ? body.tool.slice(0, 20) : null,
-        mode: typeof body.mode === 'string' ? body.mode.slice(0, 20) : null,
+        mode: typeof body.mode === 'string' ? sanitiseMode(body.mode) : null,
         latency_ms: Date.now() - t0,
         ...logCtx,
         ...fields,
@@ -789,7 +790,16 @@ export default async function handler(req, res) {
     }
   }
 
-  const { subject, mode, assignmentText: rawAssignmentText, history, images, nickname, responseStyle, tool: rawTool, projectId, conversationId, kind: saveKind, replaceLast, alwaysDiagrams } = req.body
+  const { subject: rawSubject, mode: rawMode, assignmentText: rawAssignmentText, history, images, nickname, responseStyle, tool: rawTool, projectId, conversationId, kind: saveKind, replaceLast, alwaysDiagrams } = req.body
+  // M1: mode is allow-listed and subject sanitised before either reaches a
+  // prompt (see api/_inputGuards.js); raw client values are never used below.
+  const mode = sanitiseMode(rawMode)
+  const subject = sanitiseSubject(rawSubject)
+  // M2: reject an oversized question before plan/quota checks, so it never
+  // consumes one of the student's hourly requests.
+  if (assignmentTextTooLong(rawAssignmentText)) {
+    return res.status(400).json({ error: `That message is too long (over ${MAX_ASSIGNMENT_TEXT_CHARS.toLocaleString('en-GB')} characters). Please shorten it, split it into parts, or upload it as a file instead.`, code: 'MESSAGE_TOO_LONG' })
+  }
   const alwaysDraw = alwaysDiagrams !== false
   const tool = VALID_TOOLS.includes(rawTool) ? rawTool : 'chat'
   const rawAction = req.body && req.body.action
@@ -866,7 +876,7 @@ export default async function handler(req, res) {
   // Sanitized to a short, plain string before it ever reaches the prompt -
   // it's free-form user input, so no instruction-like or oddly long values
   // get treated as part of the system prompt.
-  const safeNickname = typeof nickname === 'string' ? nickname.trim().slice(0, 40) : ''
+  const safeNickname = sanitiseNickname(nickname)
   const isFirstTurn = !Array.isArray(history) || history.length === 0
   const nicknameLine = safeNickname
     ? `The student's preferred name is "${safeNickname}". ${isFirstTurn ? 'You may greet them by name once, in one short line, in this first reply.' : 'This is not the first message of the chat: do not greet them or open with their name.'} Elsewhere use the name only rarely and naturally, never in a forced or repetitive way.`
@@ -1127,7 +1137,7 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   currentParts.push(...fetchedParts.filter(Boolean))
   contents.push({ role: 'user', parts: currentParts })
   logCtx = {
-    subject: typeof subject === 'string' ? subject.slice(0, 40) : null,
+    subject: subject ? subject.slice(0, 40) : null,
     action_kind: action ? String(action.kind).slice(0, 20) : null,
     has_files: imageList.length > 0,
     file_count: imageList.length,
