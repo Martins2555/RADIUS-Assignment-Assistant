@@ -12,7 +12,7 @@ import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
 import { transcribeQuestion } from './_transcribe.js'
 import { buildVisionMessages } from './_vision.js'
-import { attachEarlierFiles, fitHistory, isOwnFile, needsEarlierFiles, trimForBackup } from './_chatHistory.js'
+import { attachEarlierFiles, fitHistory, needsEarlierFiles, ownFilePath, STORAGE_BUCKET, trimForBackup } from './_chatHistory.js'
 import { detectWordRule, fixWordCount, wordRuleLine } from './_wordCount.js'
 import { cleanSearchQuery, looksFactual } from './_factCheck.js'
 import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
@@ -1057,7 +1057,7 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
 
   const contents = []
 
-  const sentHistory = fitHistory(history)
+  const sentHistory = fitHistory(history, undefined, authedUser.id)
   for (const turn of sentHistory) {
     contents.push({
       role: turn.role === 'assistant' ? 'model' : 'user',
@@ -1082,21 +1082,30 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   }
   const currentParts = []
 
-  // Files are fetched server-side from their (already-uploaded) Supabase signed
-  // URL rather than shipped as base64 in the request body. Vercel serverless
-  // functions hard-cap the incoming request body at 4.5MB — a base64-encoded
-  // PDF blows past that in one message and the whole request used to fail.
-  // Fetching server-to-server here has no such limit, and doing it in
-  // parallel keeps this from adding noticeable latency.
+  // Files are read server-side from storage by path rather than shipped as
+  // base64 in the request body. Vercel serverless functions hard-cap the
+  // incoming request body at 4.5MB — a base64-encoded PDF blows past that in
+  // one message and the whole request used to fail. Reading server-to-server
+  // here has no such limit, and doing it in parallel keeps this from adding
+  // noticeable latency.
+  // Audit H3: the client sends a storage path (older clients/messages may
+  // send a legacy signed URL, from which the path is parsed). A file is only
+  // read when its path is in the caller's own folder, and the download runs
+  // as the signed-in student, so storage RLS enforces the same rule. No
+  // signed URL is minted or fetched server-side.
+  const downloadOwnFile = async (path) => {
+    const { data, error } = await supabaseAsUser.storage.from(STORAGE_BUCKET).download(path)
+    if (error || !data) return null
+    return Buffer.from(await data.arrayBuffer())
+  }
   const filesPromise = Promise.all(
     imageList.map(async (img) => {
-      if (!img || !img.url || !img.mimeType || !isOwnFile(img.url)) return null
+      const path = img && img.mimeType ? ownFilePath(img, authedUser.id) : null
+      if (!path) return null
       try {
-        const fileRes = await fetch(img.url)
-        if (!fileRes.ok) return null
-        const arrayBuffer = await fileRes.arrayBuffer()
-        const base64 = Buffer.from(arrayBuffer).toString('base64')
-        return { inline_data: { mime_type: img.mimeType, data: base64 } }
+        const bytes = await downloadOwnFile(path)
+        if (!bytes) return null
+        return { inline_data: { mime_type: img.mimeType, data: bytes.toString('base64') } }
       } catch (e) {
         return null
       }
@@ -1104,7 +1113,7 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   )
   // Web search and file downloads run side by side; neither waits for the other.
   // Files from earlier in the chat go back beside the message they came with.
-  const [searchDone, fetchedParts] = await Promise.all([searchPromise || Promise.resolve([]), filesPromise, needsEarlierFiles(assignmentText, imageList.length > 0) ? attachEarlierFiles(sentHistory, contents) : 0])
+  const [searchDone, fetchedParts] = await Promise.all([searchPromise || Promise.resolve([]), filesPromise, needsEarlierFiles(assignmentText, imageList.length > 0) ? attachEarlierFiles(sentHistory, contents, undefined, downloadOwnFile) : 0])
   searchResults = searchDone
   {
     const rawBytes = fetchedParts.reduce((n, p) => n + (p && p.inline_data ? Math.floor(p.inline_data.data.length * 0.75) : 0), 0)

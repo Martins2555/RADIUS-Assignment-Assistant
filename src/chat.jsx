@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getPalette } from './theme.js'
 import { BookmarkIcon, CopyIcon, DownloadIcon, PencilIcon, ReplyIcon, ShareIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons.jsx'
 import ReactMarkdown from 'react-markdown'
@@ -12,6 +12,7 @@ import { styles } from './styles.js'
 import { StudyDeck } from './study.jsx'
 import { SlideDeck, parseSlides } from './slides.jsx'
 import { isSafeHttpsUrl, markdownUrlTransform } from './urlSafety.js'
+import { findStorageRefs, stripStorageRefs } from './storageRefs.js'
 
 // Small site-logo chips shown under a reply that used web search results.
 function SourceChips({ sources, c }) {
@@ -52,10 +53,34 @@ function SourceChips({ sources, c }) {
 // does not fill the whole screen.
 const COLLAPSED_USER_H = 180
 
-function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary }) {
+function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary, onResolveStorageRefs }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
+  // Attachment references are stored as paths (older messages: a long-lived
+  // signed URL). Neither is rendered as-is: labels show first, then the
+  // student's own files are swapped for a fresh signed URL (<= 1h, audit H3),
+  // refreshed before it expires while the chat stays open.
+  const [resolvedText, setResolvedText] = useState(() => stripStorageRefs(displayText))
+  const [resolveTick, setResolveTick] = useState(0)
+  const resolvedForRef = useRef(displayText)
+  useEffect(() => {
+    if (resolvedForRef.current !== displayText) {
+      resolvedForRef.current = displayText
+      setResolvedText(stripStorageRefs(displayText))
+    }
+    if (!findStorageRefs(displayText).length || typeof onResolveStorageRefs !== 'function') return undefined
+    let cancelled = false
+    let timer = null
+    Promise.resolve(onResolveStorageRefs(displayText))
+      .then((text) => {
+        if (cancelled || typeof text !== 'string') return
+        setResolvedText(text)
+        timer = setTimeout(() => setResolveTick((t) => t + 1), 50 * 60 * 1000)
+      })
+      .catch(() => {})
+    return () => { cancelled = true; if (timer) clearTimeout(timer) }
+  }, [displayText, onResolveStorageRefs, resolveTick])
   const [solutionOpen, setSolutionOpen] = useState(!!defaultOpen)
   const [expanded, setExpanded] = useState(false)
   const [canCollapse, setCanCollapse] = useState(false)
@@ -67,7 +92,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [isUser, displayText])
+  }, [isUser, resolvedText])
   const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState('') // '' | 'word' | 'pptx' | 'failed'
   const collapsed = !isUser && kind === 'solution' && !solutionOpen
@@ -82,7 +107,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
   const swipe = useSwipeReply(() => onReply(role, displayText))
 
   // A reply written as "### Slide N: ..." sections is shown as a swipeable slide deck.
-  const slidesParsed = useMemo(() => (isUser ? null : parseSlides(displayText)), [isUser, displayText])
+  const slidesParsed = useMemo(() => (isUser ? null : parseSlides(resolvedText)), [isUser, resolvedText])
 
   const renderMd = (txt) => (
     <ReactMarkdown
@@ -228,7 +253,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
               <SlideDeck slides={slidesParsed.slides} c={c} />
               {slidesParsed.outro && renderMd(slidesParsed.outro)}
             </>
-          ) : renderMd(displayText)}
+          ) : renderMd(resolvedText)}
         </div>
       </div>
       )}

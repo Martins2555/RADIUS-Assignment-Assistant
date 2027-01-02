@@ -9,9 +9,12 @@
 --       - attachments & PDFs: `${user_id}/${Date.now()}-xxxx.<ext>`
 --       - My Uploads files:   `${user_id}/saved-<ts>-xxxx.<ext>`
 --       - Project uploads:    `${user_id}/proj-${projectId}-<ts>-xxxx.<ext>`
---       Signed URLs are used (10-year expiry baked into messages.content, 1h for
---       My Uploads lists, 5 min in /api/project-extract), so SELECT on the object
---       via RLS is required in order to create signed URLs.
+--       messages.content stores only the storage path (radius-file:<path>);
+--       signed URLs are minted at display time for at most 1h (1h for My
+--       Uploads lists, 5 min in /api/project-extract), so SELECT on the object
+--       via RLS is required in order to create signed URLs. Messages saved
+--       before that change still carry a long-lived signed URL, which the app
+--       parses back to a path and re-signs short-lived.
 --
 --   * avatars (public, read via getPublicUrl()):
 --       - path: `${user_id}/avatar.<ext>` uploaded with `{ upsert: true }`

@@ -19,6 +19,7 @@ import { askConfirm } from './dialogs.jsx'
 import { MathText } from './mathText.jsx'
 import { fixText } from './textFix.js'
 import { markdownUrlTransform } from './urlSafety.js'
+import { stripStorageRefs } from './storageRefs.js'
 
 export function StudyDeck({ deck, c }) {
   const cards = Array.isArray(deck?.flashcards) ? deck.flashcards : []
@@ -218,7 +219,7 @@ function MarkdownBlock({ text, c }) {
           p: (props) => <p {...props} style={{ margin: '0 0 0.5rem 0' }} />,
         }}
       >
-        {fixText(text || '')}
+        {fixText(stripStorageRefs(text || ''))}
       </ReactMarkdown>
     </div>
   )
@@ -630,7 +631,7 @@ export function LibraryScreen({ theme, accentColor, projects, onBack, onToast })
           )}
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.9rem' }}>
             {open.content && (
-              <button type="button" onClick={() => { navigator.clipboard?.writeText(open.content); onToast('Copied') }} style={{ ...styles.chipBtn, borderColor: c.border, color: c.text }}>Copy</button>
+              <button type="button" onClick={() => { navigator.clipboard?.writeText(stripStorageRefs(open.content)); onToast('Copied') }} style={{ ...styles.chipBtn, borderColor: c.border, color: c.text }}>Copy</button>
             )}
             <button type="button" onClick={() => removeItem(open)} style={{ ...styles.chipBtn, borderColor: '#ef4444', color: '#ef4444' }}>Remove</button>
           </div>

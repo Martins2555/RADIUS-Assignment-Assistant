@@ -4,6 +4,7 @@
 // diagrams and graphs are embedded as pictures.
 
 import { markdownUrlTransform } from './urlSafety.js'
+import { stripStorageRefs } from './storageRefs.js'
 
 const DRAWING_RE = /```(diagram|graph|svg)[^\n]*\n([\s\S]*?)(?:```|$)/g
 
@@ -154,7 +155,7 @@ export async function exportWord(rawText, title = 'RADIUS') {
   const docx = await import('docx')
   const { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType, ShadingType, BorderStyle, Footer, PageNumber, LevelFormat, Tab, TabStopType } = docx
 
-  const cleaned = String(rawText || '').replace(/<!--STUDY:[\s\S]*?-->/g, '').replace(/\u2014/g, ',')
+  const cleaned = stripStorageRefs(String(rawText || '').replace(/<!--STUDY:[\s\S]*?-->/g, '').replace(/\u2014/g, ','))
   const { body, pictures } = await pullDrawings(cleaned)
   const tree = await parseMarkdown(body)
 
@@ -400,8 +401,12 @@ export function titleFrom(text) {
 
 const DIAGRAM_BLOCK_RE = /```(?:diagram|graph)[^\n]*\n[\s\S]*?(?:```|$)/g
 
-export function cleanExportText(content) {
-  let text = String(content || '')
+// Attachment references export as their label only (audit H3): a markdown or
+// Word file must not carry a storage path or a signed URL. The PDF print
+// path passes keepStorageRefs after resolving own files to a fresh
+// short-lived signed URL, so pictures still print.
+export function cleanExportText(content, { keepStorageRefs = false } = {}) {
+  let text = (keepStorageRefs ? String(content || '') : stripStorageRefs(String(content || '')))
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<study_data>[\s\S]*$/, '')
     .replace(/^\s*\[TYPE:\s*[A-Za-z_]+\s*\]\s*/i, '')
@@ -441,14 +446,14 @@ export function cleanChatTitle(title, fallback = 'RADIUS chat') {
 // Turns raw message rows ({ role, content }) or pre-cleaned ({ role, text }) into
 // clean export turns, skipping <!--STOPPED--> markers and blank messages.
 // keepDiagrams = true keeps ```diagram / ```graph blocks for PDF drawing.
-export function selectExportMessages(messages, { keepDiagrams = false } = {}) {
+export function selectExportMessages(messages, { keepDiagrams = false, keepStorageRefs = false } = {}) {
   const list = Array.isArray(messages) ? messages : []
   const out = []
   for (const m of list) {
     if (!m || typeof m !== 'object') continue
     const raw = String(typeof m.text === 'string' ? m.text : m.content ?? '')
     if (raw.trim() === '<!--STOPPED-->') continue
-    let text = cleanExportText(raw)
+    let text = cleanExportText(raw, { keepStorageRefs })
     if (!keepDiagrams) text = text.replace(DIAGRAM_BLOCK_RE, '[Diagram]').replace(/\n{3,}/g, '\n\n').trim()
     if (!text) continue
     out.push({ role: m.role === 'user' ? 'user' : 'assistant', text })
@@ -481,8 +486,19 @@ export function exportChatMarkdown(messages, { title = 'RADIUS chat' } = {}) {
   return { filename, markdown: md }
 }
 
-export async function exportChatPdf(messages, { title = 'RADIUS chat', accentColor = 'green' } = {}) {
-  const turns = selectExportMessages(messages, { keepDiagrams: true })
+export async function exportChatPdf(messages, { title = 'RADIUS chat', accentColor = 'green', resolveRefs = null } = {}) {
+  // Own attachments print via a fresh short-lived signed URL minted by the
+  // caller; without a resolver they export as labels, never as stored paths
+  // or old long-lived URLs.
+  let prepared = messages
+  if (typeof resolveRefs === 'function' && Array.isArray(messages)) {
+    prepared = await Promise.all(messages.map(async (m) => {
+      if (!m || typeof m !== 'object') return m
+      const raw = String(typeof m.text === 'string' ? m.text : m.content ?? '')
+      try { return { ...m, content: await resolveRefs(raw), text: undefined } } catch (e) { return { ...m, content: stripStorageRefs(raw), text: undefined } }
+    }))
+  }
+  const turns = selectExportMessages(prepared, { keepDiagrams: true, keepStorageRefs: typeof resolveRefs === 'function' })
   if (!turns.length) return false
 
   const [{ createElement }, { renderToStaticMarkup }, rmMod, gfmMod, mathMod, katexMod, diagramMod, themeMod] = await Promise.all([

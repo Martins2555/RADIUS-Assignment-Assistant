@@ -59,18 +59,20 @@ test('extractFilesFromContent pulls only storage-backed attachments and caps at 
   const base = 'https://abc.supabase.co/storage/v1/object/sign/assignment-images/u'
   const content = [
     `![assignment image](${base}/photo.jpeg?token=abc)`,
-    `[📄 notes.pdf](${base}/notes.pdf?token=def)`,
+    '[📄 notes.pdf](radius-file:u/notes.pdf)',
     '[external](https://example.com/file.pdf)',
     `![noext](${base}/blob-no-extension?token=ghi)`,
     '![other](https://cdn.example.com/image.png)',
+    '[📊 lesson.pptx](radius-file:u/lesson.pptx)',
   ].join('\n')
+  // Legacy signed URLs and stored path references both yield the storage path.
   assert.deepEqual(extractFilesFromContent(content), [
-    { url: `${base}/photo.jpeg?token=abc`, mimeType: 'image/jpeg' },
-    { url: `${base}/notes.pdf?token=def`, mimeType: 'application/pdf' },
-    { url: `${base}/blob-no-extension?token=ghi`, mimeType: 'image/jpeg' },
+    { path: 'u/photo.jpeg', mimeType: 'image/jpeg' },
+    { path: 'u/notes.pdf', mimeType: 'application/pdf' },
+    { path: 'u/blob-no-extension', mimeType: 'image/jpeg' },
   ])
 
-  const many = Array.from({ length: 20 }, (_, i) => `![img](${base}/img${i}.png?token=x)`).join(' ')
+  const many = Array.from({ length: 20 }, (_, i) => `![img](radius-file:u/img${i}.png)`).join(' ')
   assert.equal(extractFilesFromContent(many).length, 15)
   assert.deepEqual(extractFilesFromContent(''), [])
 })
