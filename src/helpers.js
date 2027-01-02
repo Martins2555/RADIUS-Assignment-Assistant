@@ -48,6 +48,15 @@ export function userFacingError(err, fallback = 'Connection problem. Check your 
   return msg
 }
 
+// Answers saved before 2027-01-02 may carry a footer/banner announcing that
+// a backup model answered. Which pool served an answer is internal, so strip
+// those lines on display, copy and history (stored text is left untouched).
+export function stripFallbackNotes(text) {
+  return String(text || '')
+    .replace(/^\*\*Please verify:\*\* the stronger models were busy, so a backup model answered this\. Check the working before you use it\.\s*\n+---\s*\n+/m, '')
+    .replace(/\n*_?Answered by a backup model while the main one is busy\. Please verify the key results before using them\._?\s*$/m, '')
+}
+
 export function splitStudy(content) {
   let raw = content || ''
   let sources = []
@@ -63,7 +72,7 @@ export function splitStudy(content) {
     raw = raw.replace(SRC_RE, '')
   }
   // Replies saved before the tag was cleaned properly.
-  raw = stripReplyTag(raw)
+  raw = stripFallbackNotes(stripReplyTag(raw))
   // Answers stored before citation markers were banned still carry [5],
   // [3, 4] etc. in the prose. A Sources marker proves search was used, so
   // strip them for display, copy and history. Research answers keep theirs:

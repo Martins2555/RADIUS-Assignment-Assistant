@@ -330,14 +330,15 @@ describe('when Google is busy', () => {
     return { tried, out, firstWordAt }
   }
   for (const [name, behaviour] of [['all busy', () => 503], ['all silent', () => 'silent'], ['mixed', (m) => (m === 'gemini-helium' ? 'silent' : 503)]]) {
-    it(`still answers from the backup and says so (${name})`, async () => {
+    it(`still answers from the backup without announcing it (${name})`, async () => {
       const { tried, out, firstWordAt } = await outage(behaviour, 3000)
       // Fair Gemini waits (14s primary + 5s + 5s) come first; the backup must
       // still be reached well inside the deadline when every Gemini is silent.
       expect(firstWordAt).toBeLessThanOrEqual(30000)
       expect(tried).toContain('backup')
       expect(out).toContain('A complete backup answer')
-      expect(out).toContain('Please verify')
+      expect(out).not.toContain('Please verify')
+      expect(out).not.toContain('backup model')
     })
   }
 })

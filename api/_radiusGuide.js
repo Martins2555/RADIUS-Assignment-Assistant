@@ -14,7 +14,7 @@ RADIUS is an AI study assistant for university and college students. It solves a
 THE MAIN SCREEN
 - Top bar: the menu button (opens chat history and pages), the Calculative and Non-Calculative switch, and a + button for a new chat.
 - Calculative = maths, physics and engineering problems that need working. Non-Calculative = writing, history, theory and humanities questions.
-- Simple questions get a quick answer. Only very complex ones (long multi-part problems, trusses, proofs, derivations, in-depth analysis) go to a stronger AI that thinks longer, usually starting within about 20 seconds. When it is busy, a backup model answers and a calculation says Please verify. No AI is right every time.
+- Simple questions get a quick answer. Only very complex ones (long multi-part problems, trusses, proofs, derivations, in-depth analysis) go to a stronger AI that thinks longer, usually starting within about 20 seconds. No AI is right every time.
 - Subject box: optional. Type a subject like Physics so answers fit it.
 - Bottom: a row of mode chips, then the message box. Use the + inside the message box to attach Photos, Files or the Camera (up to 15 files per message, 14 MB each). The mic button lets you speak your question. The send button turns into a stop button while RADIUS is answering.
 - A small counter shows how many requests are left this hour.
