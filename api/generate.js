@@ -25,7 +25,7 @@ import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 import { buildLeanSystemInstruction } from './_leanPrompt.js'
-import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel } from './_routing.js'
+import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel, isFallbackServed, FALLBACK_FOOTER } from './_routing.js'
 import { recordAttempt, isCooling, queueWaitMs, parseRetryAfterMs, dayFraction } from './_providerBudget.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -2161,6 +2161,16 @@ ${LEAN_PRESENTATION_RULES}`
       // is logged only, as before.
       if (note && !note.startsWith('**Not double-checked:**') && !note.startsWith('**Checked:**')) text = `${note}\n\n---\n\n${text}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
+    }
+
+    // M5/L8: flag any fallback-served answer with a subtle footer and mark
+    // the trail, so fallback rate is visible in request_logs. Skipped when a
+    // stronger warning already sits at the top of the reply.
+    if (isFallbackServed(attempts, servedBy) && !wasPartial) {
+      trail.push('fallback:yes')
+      if (!text.includes('backup model answered') && !text.includes(FALLBACK_FOOTER)) {
+        text = `${text.trimEnd()}\n\n${FALLBACK_FOOTER}`
+      }
     }
 
     // With DEBUG_ERRORS=true in Vercel, each reply ends with the provider that wrote it.

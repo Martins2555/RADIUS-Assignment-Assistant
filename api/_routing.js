@@ -67,3 +67,13 @@ export function slotForProvider(provider, { vision = false } = {}) {
 export function slotForGeminiModel(model) {
   return /lite/i.test(String(model || '')) ? 'gemini-lite' : 'gemini-flash'
 }
+
+// M5: an answer is "fallback-served" when a later attempt answered after the
+// first-choice pool could not. Instant replies are not fallbacks.
+export function isFallbackServed(attempts, servedBy) {
+  if (!servedBy || servedBy === 'instant') return false
+  const first = (attempts || []).find((a) => a.label !== 'instant')
+  return !!first && first.label !== servedBy.replace(/:last-resort$/, '')
+}
+
+export const FALLBACK_FOOTER = '_Answered by a backup model while the main one is busy. Please verify the key results before using them._'
