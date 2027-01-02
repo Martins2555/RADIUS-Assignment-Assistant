@@ -263,6 +263,55 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, electrolyte, anodeGas, cathodeGas, labels:{anode, cathode, electrolyte, beaker, power_supply, gas_bubbles}, show, hide}',
   },
   {
+    id: 'prism', recipe: 38, priority: 68, render: 'prism', fallback: true, forcePreset: true,
+    aliases: ['prism_refraction', 'refraction_prism', { name: 'total_internal_reflection', kind: 'tir' }, { name: 'tir', kind: 'tir' }],
+    trigger: /\b(prism|total\s+internal\s+reflection|critical\s+angle)\b/i,
+    infer: (o) => o.template === 'prism' || o.incidence !== undefined,
+    schema: '{kind: prism|tir, angle (apex), incidence, n} — ray angles computed by Snell in code',
+  },
+  {
+    id: 'pendulum', recipe: 41, priority: 85, render: 'pendulum', fallback: true, forcePreset: true,
+    aliases: ['simple_pendulum', 'pendulum_diagram'],
+    trigger: /\bpendulum\b/i,
+    infer: (o) => o.template === 'pendulum',
+    schema: '{length, unit, angle, mass, g} — period computed in code',
+  },
+  {
+    id: 'lever', recipe: 42, priority: 87, render: 'lever', fallback: true, forcePreset: true,
+    aliases: ['lever_diagram', 'moments', 'seesaw'],
+    trigger: /\b(lever|seesaw|see-saw|principle\s+of\s+moments|moments?\s+about)\b/i,
+    infer: (o) => o.template === 'lever' || (o.load !== undefined && o.effort !== undefined),
+    schema: '{load, effort, loadDistance, effortDistance, unit, forceUnit} — moments and balance computed in code',
+  },
+  {
+    id: 'buoyancy', recipe: 43, priority: 88, render: 'buoyancy', fallback: true, forcePreset: true,
+    aliases: ['upthrust', 'floating_block', 'archimedes'],
+    trigger: /\b(buoyan\w*|upthrust|archimedes)\b|\b(floating|floats)\b[^.?!]{0,40}\b(water|liquid|density|submerged)\b/i,
+    infer: (o) => o.template === 'buoyancy' || o.submerged !== undefined || o.submergedFraction !== undefined,
+    schema: '{submergedFraction|submerged, objectDensity, fluidDensity, fluid} — submerged fraction computed in code',
+  },
+  {
+    id: 'bohr', recipe: 39, priority: 168, render: 'bohr', fallback: true, forcePreset: true,
+    aliases: ['bohr_model', 'electron_shells', 'shell_diagram', 'atomic_structure'],
+    trigger: /\bbohr\b|\belectron\s+shells?\b|\bshell\s+diagram\b|\batom\b[^.?!]{0,40}\b(shells?|electrons?)\b/i,
+    infer: (o) => o.template === 'bohr' || Array.isArray(o.shells) || (o.element !== undefined && o.electrons !== undefined),
+    schema: '{element|atomicNumber|electrons|shells:[2,8,1]} — shell filling computed in code (H to Ca)',
+  },
+  {
+    id: 'molecule', recipe: 40, priority: 169, render: 'molecule', fallback: true, forcePreset: true,
+    aliases: ['molecular_structure', 'molecule_diagram', 'structural_formula', 'displayed_formula'],
+    trigger: /^(?![\s\S]*dot[-\s]and[-\s]cross)[\s\S]*\b(molecules?|molecular\s+structure|structural\s+formula|displayed\s+formula)\b/i,
+    infer: (o) => o.template === 'molecule' || o.formula !== undefined || (Array.isArray(o.atoms) && Array.isArray(o.bonds)),
+    schema: '{formula:"H2O"|atoms:[{id,el}], bonds:[[a,b,order]], lonePairs} — layout computed in code',
+  },
+  {
+    id: 'logic_gate', recipe: 44, priority: 171, render: 'logicGate', fallback: true, forcePreset: true,
+    aliases: ['logic_gates', 'truth_table', { name: 'and_gate', kind: 'AND' }, { name: 'or_gate', kind: 'OR' }, { name: 'not_gate', kind: 'NOT' }, { name: 'nand_gate', kind: 'NAND' }, { name: 'nor_gate', kind: 'NOR' }, { name: 'xor_gate', kind: 'XOR' }],
+    trigger: /\b(logic\s*gates?|truth\s*table|nand|xor|xnor|and\s+gate|or\s+gate|not\s+gate|nor\s+gate)\b/i,
+    infer: (o) => o.template === 'logic_gate' || o.gate !== undefined,
+    schema: '{gate: AND|OR|NOT|NAND|NOR|XOR|XNOR, inputs:["A","B"], output:"Q"} — truth table computed in code',
+  },
+  {
     id: 'sketch', recipe: 9, priority: 900, render: 'sketch', lastResort: true,
     aliases: ['drawing', 'illustration', 'scene', 'figure', 'free_drawing'],
     trigger: null,
@@ -308,7 +357,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis', 'prism', 'bohr', 'molecule', 'pendulum', 'lever', 'buoyancy', 'logic_gate', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).

@@ -50,6 +50,13 @@ const examples = {
   titration: { title: 'Titration apparatus' },
   distillation: { title: 'Simple distillation' },
   electrolysis: { title: 'Electrolysis', electrolyte: 'Copper sulfate solution' },
+  prism: { angle: 60, incidence: 45, n: 1.5 },
+  bohr: { element: 'sodium' },
+  molecule: { formula: 'H2O' },
+  pendulum: { length: 1.2, angle: 30 },
+  lever: { load: 40, loadDistance: 0.5, effort: 20, effortDistance: 1 },
+  buoyancy: { objectDensity: 600, fluidDensity: 1000 },
+  logic_gate: { gate: 'NAND', inputs: ['A', 'B'], output: 'Q' },
 }
 
 test('renders every registered diagram type, including pulley and 50m small-country maps', () => {
