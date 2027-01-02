@@ -116,7 +116,7 @@ export function resolveTemplateLabels(spec, anchors) {
     const keep = new Set(spec.show.map((key) => byKey.get(normKey(key))?.id).filter(Boolean))
     if (keep.size) shown = shown.filter((a) => keep.has(a.id))
   }
-  return shown.map((a) => ({ ...a, text: text.get(a.id), lines: wrapLabel(text.get(a.id)) }))
+  return shown.map((a) => ({ ...a, text: text.get(a.id), lines: wrapLabel(text.get(a.id), LABEL_CHARS, 3) }))
 }
 
 // Assign each side's labels a vertical slot: as close to its anchor as
@@ -314,6 +314,169 @@ export function leafSection(spec, p) {
         { id: 'vein', label: 'Vein (xylem and phloem)', side: 'right', x: 208, y: Y(152), aliases: ['vascular_bundle', 'xylem', 'phloem'] },
         { id: 'guard_cells', label: 'Guard cells', side: 'right', x: 204, y: Y(198), aliases: ['guard_cell'] },
         { id: 'stoma', label: 'Stoma', side: 'right', x: 190, y: Y(216), aliases: ['stomata'] },
+      ]
+      return { body, anchors }
+    },
+  })
+}
+
+// Convenience fields (e.g. "electrolyte":"Copper sulfate solution") become
+// label overrides, unless the model also set that anchor in "labels".
+function withLabelDefaults(spec, defaults) {
+  const labels = { ...(spec.labels && !Array.isArray(spec.labels) ? spec.labels : {}) }
+  for (const [anchor, value] of Object.entries(defaults)) {
+    if (value != null && String(value).trim() && labels[anchor] === undefined) labels[anchor] = String(value)
+  }
+  return { ...spec, labels: Array.isArray(spec.labels) ? spec.labels : labels }
+}
+const liquid = (p, path) => `<path d="${path}" fill="${p.accent}" fill-opacity="0.18" stroke="none"/>`
+
+// ---------------------------------------------------------------------------
+// Titration apparatus: burette in a clamp over a conical flask
+// ---------------------------------------------------------------------------
+export function titration(spec, p) {
+  const s = withLabelDefaults(spec, {
+    burette: (spec.buretteLabel || spec.acid) && `Burette — ${spec.buretteLabel || spec.acid}`,
+    conical_flask: (spec.flaskLabel || spec.alkali) && `Conical flask — ${spec.flaskLabel || spec.alkali}`,
+    solution: spec.indicator ? `Solution + ${spec.indicator}` : spec.solutionLabel,
+  })
+  return renderLabelledTemplate(s, p, {
+    defaultTitle: 'Titration apparatus',
+    contentHeight: 284,
+    draw: (dy) => {
+      const Y = (y) => y + dy
+      let body = ''
+      // Retort stand: base and rod behind everything.
+      body += `<rect x="146" y="${Y(266)}" width="108" height="8" rx="2" fill="${p.sub}"/>`
+      body += line(242, Y(266), 242, Y(34), p.text, 3.4)
+      // Burette tube with graduations and liquid down to the tap.
+      body += `<rect x="186" y="${Y(18)}" width="16" height="134" fill="${p.bg}" stroke="${p.text}" stroke-width="1.8"/>`
+      body += `<rect x="188" y="${Y(46)}" width="12" height="106" fill="${p.accent}" fill-opacity="0.22"/>`
+      body += line(188, Y(46), 200, Y(46), p.accent, 2)
+      for (let y = 30; y <= 142; y += 14) body += line(196, Y(y), 202, Y(y), p.sub, 1)
+      // Clamp from the rod gripping the burette.
+      body += `<rect x="202" y="${Y(60)}" width="40" height="8" fill="${p.sub}"/>`
+      body += `<rect x="183" y="${Y(57)}" width="22" height="14" rx="3" fill="none" stroke="${p.text}" stroke-width="2"/>`
+      // Tap and jet, with a falling drop.
+      body += `<rect x="182" y="${Y(152)}" width="24" height="10" rx="2" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/>`
+      body += line(206, Y(157), 218, Y(157), p.text, 3)
+      body += `<path d="M 188 ${Y(162)} L 200 ${Y(162)} L 195 ${Y(180)} L 193 ${Y(180)} Z" fill="${p.bg}" stroke="${p.text}" stroke-width="1.6"/>`
+      body += `<path d="M 194 ${Y(186)} q 4 6 0 9 q -4 -3 0 -9" fill="${p.accent}"/>`
+      // Conical flask on a white tile.
+      body += liquid(p, `M 164 ${Y(234)} L 224 ${Y(234)} L 230 ${Y(252)} L 158 ${Y(252)} Z`)
+      body += `<path d="M 183 ${Y(196)} L 183 ${Y(210)} L 156 ${Y(252)} L 232 ${Y(252)} L 205 ${Y(210)} L 205 ${Y(196)}" fill="none" stroke="${p.text}" stroke-width="1.9" stroke-linejoin="round"/>`
+      body += line(180, Y(196), 208, Y(196), p.text, 2.4)
+      body += line(166, Y(234), 222, Y(234), p.accent, 1.8)
+      body += `<rect x="148" y="${Y(254)}" width="92" height="9" fill="${p.bg}" stroke="${p.sub}" stroke-width="1.4"/>`
+      const anchors = [
+        { id: 'burette', label: 'Burette', side: 'left', x: 188, y: Y(96) },
+        { id: 'tap', label: 'Tap', side: 'left', x: 184, y: Y(157), aliases: ['stopcock'] },
+        { id: 'conical_flask', label: 'Conical flask', side: 'left', x: 164, y: Y(228), aliases: ['flask'] },
+        { id: 'solution', label: 'Solution + indicator', side: 'left', x: 178, y: Y(244), aliases: ['indicator', 'alkali'] },
+        { id: 'clamp', label: 'Clamp', side: 'right', x: 222, y: Y(64) },
+        { id: 'stand', label: 'Retort stand', side: 'right', x: 243, y: Y(128), aliases: ['retort_stand'] },
+        { id: 'white_tile', label: 'White tile', side: 'right', x: 234, y: Y(258), aliases: ['tile'] },
+      ]
+      return { body, anchors }
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Simple distillation apparatus
+// ---------------------------------------------------------------------------
+export function distillation(spec, p) {
+  const s = withLabelDefaults(spec, {
+    distillation_flask: (spec.mixtureLabel || spec.mixture) && `Distillation flask — ${spec.mixtureLabel || spec.mixture}`,
+    receiving_flask: (spec.distillateLabel || spec.distillate) && `Receiving flask — ${spec.distillateLabel || spec.distillate}`,
+  })
+  return renderLabelledTemplate(s, p, {
+    defaultTitle: 'Simple distillation apparatus',
+    contentHeight: 284,
+    draw: (dy) => {
+      const Y = (y) => y + dy
+      let body = ''
+      // Round-bottom flask with mixture, heated from below.
+      body += liquid(p, `M 128 ${Y(206)} A 34 34 0 0 0 188 ${Y(206)} Z`)
+      body += `<circle cx="158" cy="${Y(198)}" r="34" fill="none" stroke="${p.text}" stroke-width="1.9"/>`
+      body += line(128, Y(206), 188, Y(206), p.accent, 1.8)
+      body += ribosomes(p, [[146, Y(222)], [158, Y(226)], [170, Y(222)]])
+      body += `<path d="M 148 ${Y(168)} L 148 ${Y(122)} L 168 ${Y(122)} L 168 ${Y(168)}" fill="none" stroke="${p.text}" stroke-width="1.9"/>`
+      // Thermometer, bulb level with the side arm.
+      body += line(158, Y(66), 158, Y(128), p.text, 2.6)
+      body += `<circle cx="158" cy="${Y(128)}" r="4" fill="${p.accent}"/>`
+      for (let y = 74; y <= 118; y += 11) body += line(158, Y(y), 164, Y(y), p.sub, 1)
+      // Heat source under the flask.
+      body += `<path d="M 158 ${Y(238)} q 12 14 4 26 q -4 6 -8 0 q -8 -12 4 -26" fill="${p.accent}" fill-opacity="0.45" stroke="${p.accent}" stroke-width="1.4"/>`
+      body += line(132, Y(270), 184, Y(270), p.text, 3)
+      // Condenser: jacketed diagonal tube, water in at the low end, out at
+      // the high end (so the jacket stays full).
+      const a = [168, Y(130)]
+      const b = [246, Y(200)]
+      const dx = b[0] - a[0]
+      const dyy = b[1] - a[1]
+      const len = Math.hypot(dx, dyy)
+      const nx = (-dyy / len) * 11
+      const ny = (dx / len) * 11
+      body += `<polygon points="${r1(a[0] + nx)},${r1(a[1] + ny)} ${r1(b[0] + nx)},${r1(b[1] + ny)} ${r1(b[0] - nx)},${r1(b[1] - ny)} ${r1(a[0] - nx)},${r1(a[1] - ny)}" fill="${p.accent}" fill-opacity="0.1" stroke="${p.text}" stroke-width="1.7"/>`
+      body += line(a[0], a[1], b[0] + 4, b[1] + 4, p.text, 2.2)
+      body += arrow(191, Y(136), 205, Y(121), p.accent, 2, 7)
+      body += arrow(213, Y(213), 227, Y(198), p.accent, 2, 7)
+      // Receiving flask catching the distillate.
+      body += liquid(p, `M 232 ${Y(252)} L 258 ${Y(252)} L 262 ${Y(264)} L 228 ${Y(264)} Z`)
+      body += `<path d="M 238 ${Y(222)} L 238 ${Y(234)} L 224 ${Y(264)} L 266 ${Y(264)} L 252 ${Y(234)} L 252 ${Y(222)}" fill="none" stroke="${p.text}" stroke-width="1.8" stroke-linejoin="round"/>`
+      body += `<path d="M 245 ${Y(210)} q 4 6 0 9 q -4 -3 0 -9" fill="${p.accent}"/>`
+      const anchors = [
+        { id: 'thermometer', label: 'Thermometer', side: 'left', x: 154, y: Y(92) },
+        { id: 'distillation_flask', label: 'Distillation flask', side: 'left', x: 130, y: Y(192), aliases: ['flask', 'mixture'] },
+        { id: 'heat_source', label: 'Heat source', side: 'left', x: 148, y: Y(254), aliases: ['bunsen', 'bunsen_burner', 'heat'] },
+        { id: 'water_out', label: 'Water out', side: 'right', x: 205, y: Y(121) },
+        { id: 'condenser', label: 'Condenser', side: 'right', x: 222, y: Y(168), aliases: ['liebig_condenser'] },
+        { id: 'water_in', label: 'Water in', side: 'right', x: 213, y: Y(213) },
+        { id: 'receiving_flask', label: 'Receiving flask', side: 'right', x: 260, y: Y(248), aliases: ['distillate', 'conical_flask'] },
+      ]
+      return { body, anchors }
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Electrolysis apparatus: two electrodes in an electrolyte, DC supply
+// ---------------------------------------------------------------------------
+export function electrolysis(spec, p) {
+  const s = withLabelDefaults(spec, {
+    electrolyte: spec.electrolyteLabel || spec.electrolyte,
+    anode: spec.anodeGas ? `Anode (+) — ${spec.anodeGas}` : spec.anodeLabel,
+    cathode: spec.cathodeGas ? `Cathode (-) — ${spec.cathodeGas}` : spec.cathodeLabel,
+  })
+  return renderLabelledTemplate(s, p, {
+    defaultTitle: 'Electrolysis apparatus',
+    contentHeight: 276,
+    draw: (dy) => {
+      const Y = (y) => y + dy
+      let body = ''
+      // DC power supply with + on the anode side, − on the cathode side.
+      body += `<rect x="158" y="${Y(18)}" width="64" height="32" rx="5" fill="${p.bg}" stroke="${p.text}" stroke-width="1.9"/>`
+      body += T(176, Y(40), '+', { size: 17, weight: 700, fill: p.accent })
+      body += T(204, Y(40), '-', { size: 17, weight: 700, fill: p.text })
+      body += `<path d="M 172 ${Y(50)} L 172 ${Y(66)} L 150 ${Y(66)} L 150 ${Y(92)}" fill="none" stroke="${p.text}" stroke-width="1.8"/>`
+      body += `<path d="M 208 ${Y(50)} L 208 ${Y(66)} L 230 ${Y(66)} L 230 ${Y(92)}" fill="none" stroke="${p.text}" stroke-width="1.8"/>`
+      // Beaker of electrolyte.
+      body += `<rect x="128" y="${Y(146)}" width="124" height="98" fill="${p.accent}" fill-opacity="0.12"/>`
+      body += `<path d="M 124 ${Y(112)} L 132 ${Y(244)} L 248 ${Y(244)} L 256 ${Y(112)}" fill="none" stroke="${p.text}" stroke-width="1.9" stroke-linejoin="round"/>`
+      body += line(128, Y(146), 252, Y(146), p.accent, 1.8)
+      // Graphite electrodes dipping into the electrolyte, bubbles rising.
+      body += `<rect x="145" y="${Y(92)}" width="10" height="118" fill="${p.sub}"/>`
+      body += `<rect x="225" y="${Y(92)}" width="10" height="118" fill="${p.sub}"/>`
+      const bubbles = [[136, 182], [162, 182], [140, 166], [160, 156], [218, 190], [242, 176], [220, 162], [240, 154]]
+      for (const [cx, cy] of bubbles) body += `<circle cx="${cx}" cy="${Y(cy)}" r="3.4" fill="none" stroke="${p.accent}" stroke-width="1.3"/>`
+      const anchors = [
+        { id: 'anode', label: 'Anode (+)', side: 'left', x: 147, y: Y(122), aliases: ['positive_electrode'] },
+        { id: 'electrolyte', label: 'Electrolyte', side: 'left', x: 142, y: Y(212), aliases: ['solution'] },
+        { id: 'beaker', label: 'Beaker', side: 'left', x: 132, y: Y(238) },
+        { id: 'power_supply', label: 'DC power supply', side: 'right', x: 218, y: Y(34), aliases: ['battery', 'power_pack', 'cell'] },
+        { id: 'cathode', label: 'Cathode (-)', side: 'right', x: 233, y: Y(122), aliases: ['negative_electrode'] },
+        { id: 'gas_bubbles', label: 'Gas bubbles', side: 'right', x: 240, y: Y(172), aliases: ['bubbles', 'gas'] },
       ]
       return { body, anchors }
     },

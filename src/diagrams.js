@@ -6,7 +6,7 @@
 import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
-import { plantCell, animalCell, leafSection } from './diagramTemplates.js'
+import { plantCell, animalCell, leafSection, titration, distillation, electrolysis } from './diagramTemplates.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2700,6 +2700,12 @@ function renderDiagramInner(spec, p, context = {}) {
       return animalCell(spec, p)
     case 'leaf_section':
       return leafSection(spec, p)
+    case 'titration':
+      return titration(spec, p)
+    case 'distillation':
+      return distillation(spec, p)
+    case 'electrolysis':
+      return electrolysis(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
@@ -2715,7 +2721,7 @@ function renderDiagramInner(spec, p, context = {}) {
 // ---------------------------------------------------------------------------
 // Simplified-anatomy / apparatus templates always carry a schematic note,
 // even when the model wrote its own caption.
-const SCHEMATIC_TYPES = new Set(['plant_cell', 'animal_cell', 'leaf_section'])
+const SCHEMATIC_TYPES = new Set(['plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis'])
 
 export function captionFor(spec) {
   const given = String(spec?.caption || spec?.note || '').trim()
@@ -2834,6 +2840,12 @@ export function captionFor(spec) {
       return 'Schematic animal cell (simplified, not to scale): only a flexible cell membrane, with no cell wall or chloroplasts, and mitochondria releasing energy.'
     case 'leaf_section':
       return 'Schematic leaf cross-section (simplified, not to scale): palisade cells packed with chloroplasts catch the light, and gases enter through the stoma in the lower epidermis.'
+    case 'titration':
+      return 'Schematic titration apparatus (not to scale): liquid is added drop by drop from the burette into the conical flask until the indicator just changes colour.'
+    case 'distillation':
+      return 'Schematic simple distillation (not to scale): vapour condenses in the condenser (water in at the bottom, out at the top) and collects in the receiving flask.'
+    case 'electrolysis':
+      return 'Schematic electrolysis apparatus (not to scale): positive ions go to the cathode (-) and negative ions to the anode (+), where they are discharged.'
     case 'sketch':
       return title ? `Labelled diagram of ${title.charAt(0).toLowerCase()}${title.slice(1)}.` : 'Labelled diagram of the figure described in the answer.'
     default:

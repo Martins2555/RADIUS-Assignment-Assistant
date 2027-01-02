@@ -153,7 +153,7 @@ function transformSpec(spec, ctx) {
     // A sketch of a labelled template (cell, leaf, apparatus) keeps the
     // model's own label words: they are matched to the template's anchors
     // and the fixed outline replaces the free-form coordinates.
-    if (['plant_cell', 'animal_cell', 'leaf_section'].includes(forced.type) && Array.isArray(o.items)) {
+    if (['plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis'].includes(forced.type) && Array.isArray(o.items)) {
       const texts = o.items.filter((i) => i && i.k === 'text' && i.text).map((i) => String(i.text))
       if (texts.length) return { ...forced, labels: texts, caption: o.caption || forced.caption }
     }
@@ -651,6 +651,11 @@ export function templateFrom(question) {
   if (/\bleaf\b[^.?!]{0,50}\b(cross[-\s]?section|structure|label\w*|diagram|draw\w*|sketch\w*)\b|\b(draw\w*|sketch\w*|label\w*|diagram|cross[-\s]?section|internal\s+structure)\b[^.?!]{0,50}\bleaf\b/i.test(q)) {
     return { type: 'leaf_section', title: 'Leaf cross-section' }
   }
+  if (/\b(titration|burette)\b/i.test(q)) return { type: 'titration', title: 'Titration apparatus' }
+  // Fractional distillation needs a fractionating column this template does
+  // not draw, so it is left to the model rather than mislabelled.
+  if (/\bdistillation\b/i.test(q) && !/\bfractional\b/i.test(q)) return { type: 'distillation', title: 'Simple distillation apparatus' }
+  if (/\b(electrolysis|electrolytic\s*cell)\b/i.test(q)) return { type: 'electrolysis', title: 'Electrolysis apparatus' }
   return null
 }
 
@@ -669,6 +674,9 @@ export function autoDraw(question, reply, tool, needIntent = true) {
       plant_cell: () => { const s = templateFrom(q); return s?.type === 'plant_cell' ? s : null },
       animal_cell: () => { const s = templateFrom(q); return s?.type === 'animal_cell' ? s : null },
       leaf_section: () => { const s = templateFrom(q); return s?.type === 'leaf_section' ? s : null },
+      titration: () => { const s = templateFrom(q); return s?.type === 'titration' ? s : null },
+      distillation: () => { const s = templateFrom(q); return s?.type === 'distillation' ? s : null },
+      electrolysis: () => { const s = templateFrom(q); return s?.type === 'electrolysis' ? s : null },
       punnett: () => punnettFrom(q),
       timeline: () => timelineFrom(q, reply),
       miller_plane: () => {

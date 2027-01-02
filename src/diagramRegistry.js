@@ -242,6 +242,27 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, labels:{cuticle, upper_epidermis, palisade, spongy, lower_epidermis, chloroplast, air_space, vein, guard_cells, stoma}, show:[...], hide:[...]}',
   },
   {
+    id: 'titration', recipe: 35, priority: 165, render: 'titration', fallback: true, forcePreset: true,
+    aliases: ['titration_apparatus', 'titration_setup', 'burette'],
+    trigger: /\b(titration|burette)\b/i,
+    infer: (o) => o.template === 'titration',
+    schema: '{title, buretteLabel, flaskLabel, indicator, labels:{burette, tap, conical_flask, solution, clamp, stand, white_tile}, show, hide}',
+  },
+  {
+    id: 'distillation', recipe: 36, priority: 166, render: 'distillation', fallback: true, forcePreset: true,
+    aliases: ['distillation_apparatus', 'simple_distillation', 'distillation_setup'],
+    trigger: /\bdistillation\b/i,
+    infer: (o) => o.template === 'distillation',
+    schema: '{title, mixtureLabel, distillateLabel, labels:{thermometer, distillation_flask, heat_source, condenser, water_in, water_out, receiving_flask}, show, hide}',
+  },
+  {
+    id: 'electrolysis', recipe: 37, priority: 167, render: 'electrolysis', fallback: true, forcePreset: true,
+    aliases: ['electrolysis_apparatus', 'electrolytic_cell', 'electrolysis_setup'],
+    trigger: /\b(electrolysis|electrolytic\s*cell)\b/i,
+    infer: (o) => o.template === 'electrolysis',
+    schema: '{title, electrolyte, anodeGas, cathodeGas, labels:{anode, cathode, electrolyte, beaker, power_supply, gas_bubbles}, show, hide}',
+  },
+  {
     id: 'sketch', recipe: 9, priority: 900, render: 'sketch', lastResort: true,
     aliases: ['drawing', 'illustration', 'scene', 'figure', 'free_drawing'],
     trigger: null,
@@ -287,7 +308,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).
