@@ -8,6 +8,9 @@
 //     same correct numbers. It returns '' unless it is sure of what it read.
 //  2. auditArithmetic(reply): re-calculates the plain number lines in a worked
 //     solution (like "13.75 x 6 = 82.4") and reports the ones that do not add up.
+//     M6: degree-marked trig (sin 30°), ln/log/log_b and exp/e^x display-math
+//     segments are audited too. Trig without a degree mark stays unaudited
+//     (radians would be a guess), as do inverse trig and symbolic segments.
 
 const num = (s) => Number(String(s).replace(/,/g, ''))
 const fmt = (n, dp = 2) => {
@@ -316,10 +319,11 @@ function evalNumeric(src) {
     while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const r = term(); v = op === '+' ? v + r : v - r }
     return v
   }
+  const FUNCS = ['sinD', 'cosD', 'tanD', 'secD', 'cscD', 'cotD', 'log10', 'logb', 'ln', 'exp', 'sqrt']
   function term() {
     let v = unary()
     for (;;) {
-      if (s[i] === '*') { i++; v *= unary() } else if (s[i] === '/') { i++; v /= unary() } else if (s[i] === '(' || s.startsWith('pi', i) || s.startsWith('sqrt', i)) v *= power()
+      if (s[i] === '*') { i++; v *= unary() } else if (s[i] === '/') { i++; v /= unary() } else if (s[i] === '(' || s.startsWith('pi', i) || FUNCS.some((f) => s.startsWith(f, i))) v *= power()
       else return v
     }
   }
@@ -336,7 +340,33 @@ function evalNumeric(src) {
   }
   function atom() {
     if (s[i] === '(') { i++; const v = expr(); if (s[i] !== ')') fail(); i++; return v }
-    if (s.startsWith('sqrt', i)) { i += 4; if (s[i] !== '(') fail(); i++; const v = expr(); if (s[i] !== ')') fail(); i++; return Math.sqrt(v) }
+    const fn = FUNCS.find((f) => s.startsWith(f, i))
+    if (fn) {
+      i += fn.length
+      if (s[i] !== '(') fail()
+      i++
+      const a = expr()
+      let b
+      if (fn === 'logb') { if (s[i] !== ';') fail(); i++; b = expr() }
+      if (s[i] !== ')') fail()
+      i++
+      const rad = (a * Math.PI) / 180
+      const pole = ((a % 180) + 180) % 180 // degrees, folded to [0, 180)
+      switch (fn) {
+        case 'sinD': return Math.sin(rad)
+        case 'cosD': return Math.cos(rad)
+        case 'tanD': if (Math.abs(pole - 90) < 1e-9) fail(); return Math.tan(rad)
+        case 'secD': if (Math.abs(pole - 90) < 1e-9) fail(); return 1 / Math.cos(rad)
+        case 'cscD': if (pole < 1e-9) fail(); return 1 / Math.sin(rad)
+        case 'cotD': if (pole < 1e-9) fail(); return 1 / Math.tan(rad)
+        case 'ln': if (!(a > 0)) fail(); return Math.log(a)
+        case 'log10': if (!(a > 0)) fail(); return Math.log10(a)
+        case 'logb': if (!(a > 0) || a === 1 || !(b > 0)) fail(); return Math.log(b) / Math.log(a)
+        case 'exp': return Math.exp(a)
+        case 'sqrt': return Math.sqrt(a)
+        default: return fail()
+      }
+    }
     if (s.startsWith('pi', i)) { i += 2; return Math.PI }
     const m = /^(?:\d+\.?\d*|\.\d+)/.exec(s.slice(i))
     if (!m) fail()
@@ -367,13 +397,164 @@ function topLevelSplit(block) {
   return parts
 }
 
+// M6: rewrite unambiguous function segments into the internal forms
+// evalNumeric understands: sinD(30) for degree-marked trig only, ln(x),
+// log10(x) for plain log, logb(base;arg), exp(x) for exp and e^x. Anything
+// ambiguous (trig with no degree mark, sin^-1, e^x with a letter exponent,
+// a function of a variable) is left as letters, so cleanSegment rejects the
+// segment and it stays unaudited rather than guessed at.
+function extractBalanced(s, start, open, close) {
+  if (s[start] !== open) return null
+  let depth = 0
+  for (let i = start; i < s.length; i++) {
+    if (s[i] === open) depth++
+    else if (s[i] === close) { depth--; if (depth === 0) return [s.slice(start + 1, i), i + 1] }
+  }
+  return null
+}
+
+// One function argument at position pos: a parenthesised expression, a
+// \frac/\sqrt form, or a bare number / e / pi. Returns [text, end, paren].
+function functionArgument(s, pos) {
+  let i = pos
+  while (s[i] === ' ') i++
+  if (s[i] === '(') {
+    const r = extractBalanced(s, i, '(', ')')
+    return r ? [r[0], r[1], true] : null
+  }
+  const frac = /^\\[dt]?frac\s*/.exec(s.slice(i))
+  if (frac) {
+    let j = i + frac[0].length
+    const a = extractBalanced(s, j, '{', '}')
+    if (!a) return null
+    j = a[1]
+    while (s[j] === ' ') j++
+    const b = extractBalanced(s, j, '{', '}')
+    return b ? [s.slice(i, b[1]), b[1], false] : null
+  }
+  const sqrt = /^\\sqrt\s*/.exec(s.slice(i))
+  if (sqrt) {
+    const a = extractBalanced(s, i + sqrt[0].length, '{', '}')
+    return a ? [s.slice(i, a[1]), a[1], false] : null
+  }
+  const bare = /^[+-]?(?:\d+\.?\d*|\.\d+)|^\\pi\b|^pi\b|^e\b/.exec(s.slice(i))
+  return bare ? [bare[0], i + bare[0].length, false] : null
+}
+
+function transformFunctions(s) {
+  let out = s
+  let from = 0
+  for (;;) {
+    const m = /\b(sin|cos|tan|sec|csc|cot|ln|log|exp)(?![a-z])/.exec(out.slice(from))
+    if (!m) break
+    const start = from + m.index
+    const name = m[1]
+    let pos = start + name.length
+    const isTrig = ['sin', 'cos', 'tan', 'sec', 'csc', 'cot'].includes(name)
+    let replacement = null
+    let end = pos
+    if (isTrig) {
+      let power = ''
+      const pw = /^\s*\^\s*(?:\{\s*(-?\d+)\s*\}|(-?\d+))/.exec(out.slice(pos))
+      if (pw) { power = pw[1] || pw[2]; pos += pw[0].length }
+      if (power !== '-1') {
+        const arg = functionArgument(out, pos)
+        if (arg) {
+          const [text, argEnd, paren] = arg
+          if (paren && text.includes('°')) {
+            replacement = `${name}D(${transformFunctions(text.replace(/°/g, ' '))})`
+            end = argEnd
+          } else if (!paren && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim())) {
+            const deg = /^\s*°/.exec(out.slice(argEnd))
+            if (deg) { replacement = `${name}D(${text.trim()})`; end = argEnd + deg[0].length }
+          }
+          if (replacement && power) replacement = `(${replacement})^${power}`
+        }
+      }
+    } else {
+      let base = null
+      if (name === 'log') {
+        const attached = /^(\d+(?:\.\d+)?)(?=\s*\()/.exec(out.slice(pos)) // plain log2(8)
+        if (attached) { base = attached[1]; pos += attached[0].length }
+        const bs = base == null ? /^\s*_\s*/.exec(out.slice(pos)) : null
+        if (bs) {
+          const at = pos + bs[0].length
+          const braced = extractBalanced(out, at, '{', '}')
+          const bareBase = braced ? null : /^(?:\d+\.?\d*|\.\d+)/.exec(out.slice(at))
+          if (braced) { base = braced[0]; pos = braced[1] } else if (bareBase) { base = bareBase[0]; pos = at + bareBase[0].length }
+        }
+      }
+      const arg = functionArgument(out, pos)
+      if (arg) {
+        let argText = arg[0]
+        end = arg[1]
+        // A bare argument keeps its exponent: \ln e^2 is ln(e^2), \log 10^3
+        // is log(1000), not (ln e)^2 or (log 10)^3.
+        if (!arg[2]) {
+          const pw = /^\s*\^\s*/.exec(out.slice(end))
+          if (pw) {
+            const at = end + pw[0].length
+            const braced = extractBalanced(out, at, '{', '}')
+            const paren = braced ? null : extractBalanced(out, at, '(', ')')
+            const bare = braced || paren ? null : /^[+-]?(?:\d+\.?\d*|\.\d+)/.exec(out.slice(at))
+            if (braced) { argText += `^{${braced[0]}}`; end = braced[1] } else if (paren) { argText += `^(${paren[0]})`; end = paren[1] } else if (bare) { argText += `^${bare[0]}`; end = at + bare[0].length }
+          }
+        }
+        // Inside a log/exp argument a standalone e is Euler's number.
+        const inner = transformFunctions(argText).replace(/\be\b/g, 'exp(1)')
+        const baseText = base != null ? transformFunctions(base).replace(/\be\b/g, 'exp(1)') : null
+        replacement = name === 'log' ? (baseText != null ? `logb(${baseText};${inner})` : `log10(${inner})`) : `${name}(${inner})`
+      }
+    }
+    if (replacement == null) { from = pos; continue } // leave the letters; segment stays unaudited
+    out = out.slice(0, start) + replacement + out.slice(end)
+    from = start + replacement.length
+  }
+  // e^x with a numeric/function exponent becomes exp(x). A letter exponent
+  // (e^x, e^t) is symbolic and stays unaudited.
+  let eFrom = 0
+  for (;;) {
+    const m = /\be\s*\^\s*/.exec(out.slice(eFrom))
+    if (!m) break
+    const start = eFrom + m.index
+    const pos = start + m[0].length
+    let replacement = null
+    let end = pos
+    const braced = extractBalanced(out, pos, '{', '}')
+    const paren = braced ? null : extractBalanced(out, pos, '(', ')')
+    const bare = braced || paren ? null : /^[+-]?(?:\d+\.?\d*|\.\d+)/.exec(out.slice(pos))
+    if (braced) { replacement = `exp(${braced[0]})`; end = braced[1] } else if (paren) { replacement = `exp(${paren[0]})`; end = paren[1] } else if (bare) { replacement = `exp(${bare[0]})`; end = pos + bare[0].length }
+    if (replacement == null) { eFrom = pos; continue }
+    out = out.slice(0, start) + replacement + out.slice(end)
+    eFrom = start + replacement.length
+  }
+  return out
+}
+
+// Student-readable form of an audited segment for the check note.
+function showSegment(text) {
+  return text
+    .replace(/\b(sin|cos|tan|sec|csc|cot)D\(([^()]*)\)/g, '$1($2°)')
+    .replace(/\b(sin|cos|tan|sec|csc|cot)D\(/g, '$1(')
+    .replace(/\blogb\(([^;()]*);([^()]*)\)/g, 'log_$1($2)')
+    .replace(/\blog10\(/g, 'log(')
+    .replace(/\bexp\(([^()]*)\)/g, 'e^($1)')
+}
+
 function cleanSegment(raw) {
   let s = raw
+  // A written-out degree mark counts the same as ° (sin 30 degrees).
+  s = s.replace(/\\(?:text|mathrm)\{\s*degrees?\s*\}/gi, '°').replace(/\bdegrees?\b/gi, '°')
   const units = []
   s = s.replace(/\\(?:text|mathrm|textbf)\{([^}]*)\}(\s*\^\{?-?\d+\}?)?/g, (m, u, p) => { units.push(u + (p || '')); return ' ' })
   const unit = units.join('').replace(/\s+/g, '')
-  if (/%|\\%|\\circ|\\degree|\\infty|\\pm|\\mp|\\le(?![a-z])|\\ge(?![a-z])|\\neq|<|>/.test(s)) return { numeric: false }
+  if (/%|\\%|\\infty|\\pm|\\mp|\\le(?![a-z])|\\ge(?![a-z])|\\neq|<|>/.test(s)) return { numeric: false }
   s = s.replace(/\\(?:left|right|quad|qquad|displaystyle|boxed)|\\[,;:!]|~/g, ' ').replace(/\\boxed/g, ' ')
+  // Degree marks become °; transformFunctions consumes them only as a trig
+  // argument, and any ° left over (an angle result, say) rejects the segment.
+  s = s.replace(/\^\s*\{\s*\\(?:circ|degree)\s*\}/g, '°').replace(/\^\s*\\(?:circ|degree)\b/g, '°').replace(/\\(?:circ|degree)\b/g, '°')
+  s = s.replace(/\\(sin|cos|tan|sec|csc|cot|ln|log|exp)(?![a-z])/g, '$1')
+  s = transformFunctions(s)
   for (let k = 0; k < 8 && /\\frac\{/.test(s); k++) s = s.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))')
   s = s.replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)')
     .replace(/\\times|\\cdot|\u00D7|\u00B7/g, '*').replace(/\\div|\u00F7/g, '/')
@@ -382,13 +563,14 @@ function cleanSegment(raw) {
     .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
   s = s.replace(/\\\s/g, ' ').trim()
   if (!s) return { numeric: false }
-  const letters = s.replace(/sqrt|pi/g, '')
-  if (/[A-Za-z\\_&]/.test(letters)) return { numeric: false }
+  const letters = s.replace(/sinD|cosD|tanD|secD|cscD|cotD|log10|logb|ln|exp|sqrt|pi/g, '')
+  if (/[A-Za-z\\_&°]/.test(letters)) return { numeric: false }
   let value
   try { value = evalNumeric(s) } catch (e) { return { numeric: false } }
   const plain = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s.replace(/\s+/g, ''))
   const dp = plain ? (s.split('.')[1] || '').replace(/\D/g, '').length : null
-  return { numeric: true, value, unit, plain, dp, hasDec: /\d\.\d/.test(s), text: s.replace(/\s+/g, ' ') }
+  const text = s.replace(/\s+/g, ' ')
+  return { numeric: true, value, unit, plain, dp, hasDec: /\d\.\d/.test(s), text, show: showSegment(text) }
 }
 
 export function auditArithmetic(reply) {
@@ -424,7 +606,7 @@ export function auditArithmetic(reply) {
         }
         if (approx) tol = Math.max(tol, Math.max(Math.abs(a.value), Math.abs(b.value)) * 0.011)
         if (Math.abs(a.value - b.value) > tol) {
-          out.push({ line: `${a.text} = ${b.text}`, stated: b.text, computed: sig(a.value, 6), statedValue: sig(b.value, 6) })
+          out.push({ line: `${a.show} = ${b.show}`, stated: b.show, computed: sig(a.value, 6), statedValue: sig(b.value, 6) })
         }
       }
     }
