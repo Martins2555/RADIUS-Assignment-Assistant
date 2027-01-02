@@ -18,6 +18,7 @@
 import { inferType, renderDiagram } from './diagrams.js'
 import { aliasFor, KNOWN_TYPES, FALLBACK_ORDER } from './diagramRegistry.js'
 import { renderGraph, compileExpr } from './graphs.js'
+import { mapFromQuestion } from './diagramMaps.js'
 import { parseLoose } from './jsonLoose.js'
 
 const KNOWN = KNOWN_TYPES
@@ -175,10 +176,16 @@ function transformSpec(spec, ctx) {
       electrolysis: ['electrolyte'],
       bohr: ['element', 'atomicNumber'],
       prism: ['angle', 'incidence', 'n', 'kind'],
+      country_map: ['highlightStates', 'states', 'labels'],
     }[type] || []
     const merged = { ...o }
     let changed = false
-    for (const k of keys) if (forced[k] !== undefined && merged[k] !== forced[k]) { merged[k] = forced[k]; changed = true }
+    for (const k of keys) {
+      // Map fields only fill gaps: a model map may legitimately highlight
+      // more states than the question named outright.
+      if (type === 'country_map' && merged[k] !== undefined) continue
+      if (forced[k] !== undefined && merged[k] !== forced[k]) { merged[k] = forced[k]; changed = true }
+    }
     if (changed) { ctx.replaced = true; return merged }
   }
   if (type === 'supply_demand' && forced?.type === 'supply_demand' && forced.shift && !o.shift) {
@@ -375,7 +382,7 @@ export function canonicalizeDrawings(text, opts = {}) {
   const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [], question: opts.question || '', reply: text, replaced: false }
   let forcedCache
   ctx.forcedSpec = () => {
-    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question) || scienceFrom(ctx.question)) : null
+    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question) || scienceFrom(ctx.question) || mapFromQuestion(ctx.question)) : null
     return forcedCache
   }
   const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
@@ -386,7 +393,7 @@ export function canonicalizeDrawings(text, opts = {}) {
 // ---------------------------------------------------------------------------
 // Safety net: drawings that can be worked out exactly from the words
 // ---------------------------------------------------------------------------
-const ASK = /\b(draw|sketch|diagram|plot|graph|illustrate|visuali[sz]e|depict|represent)\b|\bshow(?:\s+(?:me|us))?\s+(?:a\s+)?(?:map|diagram|graph|plot|sketch|figure|drawing|picture)\b|\b(?:map|outline) of\b|unit cell/i
+const ASK = /\b(draw|sketch|diagram|plot|graph|illustrate|visuali[sz]e|depict|represent)\b|\bshow(?:\s+(?:me|us))?\s+(?:a\s+)?(?:map|diagram|graph|plot|sketch|figure|drawing|picture)\b|\b(?:map|outline) of\b|\bchoropleth\b|\b(?:highlight\w*|shade\w*|shading|locate\w*|locating|label\w*|mapping)\b[^.?!]{0,60}\b(?:on\s+(?:a\s+|the\s+)?map|\w+\s+states?|states?\s+of\s+nigeria)\b|unit cell/i
 const REPLY_SAYS = /^\W*diagram\b|\bdiagram\b\s*[-:\u2013\u2014]|(?:here(?:'s| is)|see|below is|shown (?:in|below))\s+(?:the|a)\s+(?:\w+\s+){0,4}(?:diagram|graph|plot|sketch|figure|drawing)/im
 
 export function wantsDrawing(question, reply, tool) {
@@ -887,6 +894,7 @@ export function autoDraw(question, reply, tool, needIntent = true) {
       lever: () => { const s = scienceFrom(q); return s?.type === 'lever' ? s : null },
       buoyancy: () => { const s = scienceFrom(q); return s?.type === 'buoyancy' ? s : null },
       logic_gate: () => { const s = scienceFrom(q); return s?.type === 'logic_gate' ? s : null },
+      country_map: () => mapFromQuestion(q),
       punnett: () => punnettFrom(q),
       timeline: () => timelineFrom(q, reply),
       miller_plane: () => {
@@ -926,7 +934,7 @@ export function finalizeDrawings(text, { question = '', tool = '', diagramExpect
   // An incline can be worked out exactly from the question, so add it rather
   // than leaving the student with no diagram (other topics stay model-only).
   if (!drawn && diagramExpected) {
-    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question) || scienceFrom(question)
+    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question) || scienceFrom(question) || mapFromQuestion(question)
     if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1; events.push({ type: inferType(sure) || 'unknown', source: 'fallback' }) }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
