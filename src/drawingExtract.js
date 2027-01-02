@@ -27,7 +27,7 @@ const CODE_LANGS = new Set(['python', 'py', 'java', 'c', 'cpp', 'c++', 'csharp',
 // specs often start with "title", which used to slip past detection entirely
 // and reach the student as raw JSON text. Widening this is safe: readRegion
 // still checks isDrawingSpec and leaves non-drawings untouched.
-const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel|events|steps|stages|sets|parents|parent1|root|segments|angles|circles|bearings'
+const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel|events|steps|stages|sets|parents|parent1|root|segments|angles|circles|bearings|bins|groups|demand|supply|frontier'
 const DRAWING_START = new RegExp('["\']?(?:' + KEYS + ')["\']?\\s*:')
 // Same colours the exported image uses; only used to test that a drawing works.
 const CHECK_PAL = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }

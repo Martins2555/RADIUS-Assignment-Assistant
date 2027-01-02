@@ -193,6 +193,34 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, points:{A:[x,y]}, segments:[[A,B,label]], angles:[{at,from,to,label}], circles:[{center,r,label}], bearings:[{from,to,label}]}',
   },
   {
+    id: 'histogram', recipe: 28, priority: 240, render: 'histogram', chart: true,
+    aliases: ['frequency_histogram', 'frequency_distribution'],
+    trigger: /\b(histogram|frequency\s*(distribution|table|polygon))\b/i,
+    infer: (o) => Array.isArray(o.bins),
+    schema: '{title, xlabel, ylabel, bins:[{label|from,to, value}]}',
+  },
+  {
+    id: 'population_pyramid', recipe: 29, priority: 250, render: 'populationPyramid', chart: true,
+    aliases: ['age_sex_pyramid', 'population_structure'],
+    trigger: /\b(population\s*pyramid|age[-\s]sex\s*(pyramid|structure))\b/i,
+    infer: (o) => Array.isArray(o.groups) && o.groups[0] && ('male' in o.groups[0] || 'female' in o.groups[0]),
+    schema: '{title, unit, groups:[{label, male, female}]} youngest first',
+  },
+  {
+    id: 'supply_demand', recipe: 30, priority: 260, render: 'supplyDemand', chart: true,
+    aliases: ['demand_supply', 'supply_and_demand', 'market_equilibrium'],
+    trigger: /\b(supply\s*(and|&)\s*demand|demand\s*curve|supply\s*curve|equilibrium\s*price|consumer\s*surplus|producer\s*surplus|price\s*(ceiling|floor))\b/i,
+    infer: (o) => has(o, 'demand') && has(o, 'supply'),
+    schema: '{title, xlabel, ylabel, demand:[[q,p],[q,p]], supply:[[q,p],[q,p]], shade, ceiling, floor}',
+  },
+  {
+    id: 'ppc', recipe: 31, priority: 270, render: 'ppc', chart: true,
+    aliases: ['ppf', 'production_possibility_curve', 'production_possibilities_curve', 'production_possibility_frontier'],
+    trigger: /\b(production\s*possibilit\w*|ppc|ppf)\b/i,
+    infer: (o) => Array.isArray(o.frontier),
+    schema: '{title, xlabel, ylabel, frontier:[[x,y]] or maxX/maxY, shade, point:{at,label}}',
+  },
+  {
     id: 'sketch', recipe: 9, priority: 900, render: 'sketch', lastResort: true,
     aliases: ['drawing', 'illustration', 'scene', 'figure', 'free_drawing'],
     trigger: null,
@@ -271,7 +299,8 @@ export function selectDiagramRecipes(question) {
   const matched = DIAGRAM_REGISTRY
     .filter((e) => e.trigger && e.trigger.test(q))
     .sort((a, b) => a.priority - b.priority)
-  const graph = matched.some((e) => e.id === 'graph')
+  const chartPreset = matched.some((e) => e.chart)
+  const graph = matched.some((e) => e.id === 'graph') && !(chartPreset && !/\b(graph|plot)\b/i.test(q))
   const recipeIds = []
   for (const entry of matched) {
     for (const id of [entry.recipe, ...(entry.alsoRecipes || [])]) {

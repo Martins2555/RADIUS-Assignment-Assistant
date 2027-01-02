@@ -40,6 +40,10 @@ const examples = {
   geometry: { points: { A: [0, 0], B: [6, 0], C: [2, 4] }, segments: [['A', 'B', '6 cm'], ['B', 'C'], ['C', 'A']], angles: [{ at: 'A', from: 'B', to: 'C' }] },
   venn: { sets: [{ label: 'Football', only: ['Ada'] }, { label: 'Tennis', only: ['Chidi'] }], overlap: ['Dara'] },
   punnett: { parents: ['Aa', 'aa'] },
+  histogram: { xlabel: 'Marks', bins: [{ label: '0-9', value: 3 }, { label: '10-19', value: 7 }, { label: '20-29', value: 5 }] },
+  population_pyramid: { unit: '%', groups: [{ label: '0-4', male: 8.1, female: 7.9 }, { label: '5-9', male: 7.4, female: 7.2 }, { label: '10-14', male: 6.5, female: 6.4 }] },
+  supply_demand: { demand: [[0, 20], [40, 0]], supply: [[0, 4], [40, 24]], shade: 'both' },
+  ppc: { xlabel: 'Cars', ylabel: 'Bicycles', maxX: 100, maxY: 80, point: { at: [40, 40], label: 'A' } },
 }
 
 test('renders every registered diagram type, including pulley and 50m small-country maps', () => {

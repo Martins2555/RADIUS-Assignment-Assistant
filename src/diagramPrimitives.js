@@ -425,3 +425,208 @@ export function punnett(spec, p) {
   }
   return wrap(H, body)
 }
+
+// ---------------------------------------------------------------------------
+// Chart presets: histogram, population pyramid, supply/demand and PPC.
+// Standalone renderers (not the graph engine): these have fixed shapes with
+// computed intersections/shading, which a free curve spec cannot guarantee.
+// ---------------------------------------------------------------------------
+function niceCeil(v) {
+  if (!(v > 0)) return 1
+  const pow = 10 ** Math.floor(Math.log10(v))
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (v <= m * pow) return m * pow
+  return 10 * pow
+}
+function axes(p, { x0, y0, x1, y1, xlabel, ylabel }) {
+  let body = arrow(x0, y0, x1 + 8, y0, p.text, 1.8)
+  body += arrow(x0, y0, x0, y1 - 8, p.text, 1.8)
+  if (xlabel) body += T((x0 + x1) / 2, y0 + 30, trunc(xlabel, 36), { size: 12, fill: p.text })
+  if (ylabel) body += `<text x="16" y="${r1((y0 + y1) / 2)}" text-anchor="middle" font-size="12" fill="${p.text}" font-family="${FONT}" transform="rotate(-90 16 ${r1((y0 + y1) / 2)})">${esc(trunc(ylabel, 30))}</text>`
+  return body
+}
+
+// Histogram: { title, xlabel, ylabel, bins: [{ label | from,to, value }] }
+export function histogram(spec, p) {
+  const bins = asArray(spec.bins || spec.classes).map((b) => {
+    if (Array.isArray(b)) return { label: String(b[0] ?? ''), value: num(b[1]) }
+    const label = b?.label ?? (b?.from != null && b?.to != null ? `${b.from}–${b.to}` : '')
+    return { label: String(label), value: num(b?.value ?? b?.frequency ?? b?.count) }
+  }).filter((b) => Number.isFinite(b.value) && b.value >= 0)
+  if (bins.length < 2) throw new Error('histogram needs at least 2 bins')
+  const list = bins.slice(0, 14)
+  const top = spec.title ? 46 : 22
+  const x0 = 52
+  const x1 = W - 26
+  const y0 = top + 196
+  const y1 = top + 8
+  const H = y0 + 52
+  const maxV = niceCeil(Math.max(...list.map((b) => b.value)))
+  let body = titleSvg(spec, p)
+  for (let i = 0; i <= 4; i++) {
+    const v = (maxV * i) / 4
+    const y = y0 - ((y0 - y1) * i) / 4
+    body += line(x0, y, x1, y, p.grid, 1)
+    body += T(x0 - 7, y + 4, fmt(v), { size: 10.5, fill: p.sub, anchor: 'end' })
+  }
+  const bw = (x1 - x0) / list.length
+  list.forEach((b, i) => {
+    const h = ((y0 - y1) * b.value) / maxV
+    body += `<rect x="${r1(x0 + i * bw + 1)}" y="${r1(y0 - h)}" width="${r1(bw - 2)}" height="${r1(h)}" fill="${p.accent}" fill-opacity="0.75" stroke="${p.accent}" stroke-width="1.2"/>`
+    body += T(x0 + (i + 0.5) * bw, y0 - h - 6, fmt(b.value), { size: 11, weight: 600, fill: p.text })
+    const rotate = list.length > 7 || b.label.length > 7
+    body += rotate
+      ? `<text x="${r1(x0 + (i + 0.5) * bw)}" y="${y0 + 14}" text-anchor="end" font-size="10.5" fill="${p.sub}" font-family="${FONT}" transform="rotate(-32 ${r1(x0 + (i + 0.5) * bw)} ${y0 + 14})">${esc(trunc(b.label, 14))}</text>`
+      : T(x0 + (i + 0.5) * bw, y0 + 16, trunc(b.label, 12), { size: 10.5, fill: p.sub })
+  })
+  body += axes(p, { x0, y0, x1, y1, xlabel: spec.xlabel, ylabel: spec.ylabel || 'Frequency' })
+  return wrap(H, body)
+}
+
+// Population pyramid: { title, unit, groups: [{ label, male, female }] }
+// Groups are youngest first; youngest sits at the bottom, as is conventional.
+export function populationPyramid(spec, p) {
+  const groups = asArray(spec.groups || spec.cohorts).map((g) => ({
+    label: String(g?.label ?? g?.age ?? ''),
+    male: num(g?.male ?? g?.males ?? g?.men),
+    female: num(g?.female ?? g?.females ?? g?.women),
+  })).filter((g) => g.label && Number.isFinite(g.male) && Number.isFinite(g.female) && g.male >= 0 && g.female >= 0)
+  if (groups.length < 2) throw new Error('population pyramid needs at least 2 age groups')
+  const list = groups.slice(0, 12)
+  const top = spec.title ? 52 : 28
+  const cx = W / 2
+  const half = 118
+  const rowH = Math.min(30, Math.max(19, 230 / list.length))
+  const yTop = top + 10
+  const H = yTop + rowH * list.length + 34
+  const maxV = niceCeil(Math.max(...list.flatMap((g) => [g.male, g.female])))
+  let body = titleSvg(spec, p)
+  body += T(cx - half / 2, top, trunc(spec.maleLabel || 'Male', 18), { size: 12, weight: 700, fill: p.accent })
+  body += T(cx + half / 2, top, trunc(spec.femaleLabel || 'Female', 18), { size: 12, weight: 700, fill: p.sub })
+  ;[...list].reverse().forEach((g, i) => {
+    const y = yTop + i * rowH
+    const mw = (half * g.male) / maxV
+    const fw = (half * g.female) / maxV
+    body += `<rect x="${r1(cx - 34 - mw)}" y="${r1(y + 2)}" width="${r1(mw)}" height="${r1(rowH - 5)}" fill="${p.accent}" fill-opacity="0.8"/>`
+    body += `<rect x="${cx + 34}" y="${r1(y + 2)}" width="${r1(fw)}" height="${r1(rowH - 5)}" fill="${p.sub}" fill-opacity="0.65"/>`
+    body += T(cx, y + rowH / 2 + 4, trunc(g.label, 10), { size: 10.5, weight: 600, fill: p.text })
+    body += T(cx - 38 - mw, y + rowH / 2 + 4, fmt(g.male), { size: 10, fill: p.sub, anchor: 'end' })
+    body += T(cx + 38 + fw, y + rowH / 2 + 4, fmt(g.female), { size: 10, fill: p.sub, anchor: 'start' })
+  })
+  body += line(cx - 34, yTop, cx - 34, yTop + rowH * list.length, p.text, 1.4)
+  body += line(cx + 34, yTop, cx + 34, yTop + rowH * list.length, p.text, 1.4)
+  if (spec.unit) body += T(cx, H - 8, trunc(spec.unit, 40), { size: 11, fill: p.sub })
+  return wrap(H, body)
+}
+
+function linePair(v) {
+  if (!Array.isArray(v) || v.length !== 2) return null
+  const pts = v.map((pt) => (Array.isArray(pt) ? [num(pt[0]), num(pt[1])] : [NaN, NaN]))
+  return pts.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)) ? pts : null
+}
+
+// Supply & demand: { title, xlabel, ylabel, demand: [[q,p],[q,p]],
+//   supply: [[q,p],[q,p]], shade: 'consumer'|'producer'|'both',
+//   ceiling: price, floor: price }
+// Equilibrium and surplus triangles are computed in code.
+export function supplyDemand(spec, p) {
+  const demand = linePair(spec.demand)
+  const supply = linePair(spec.supply)
+  if (!demand || !supply) throw new Error('supply_demand needs demand and supply line endpoints')
+  const [d1, d2] = demand
+  const [s1, s2] = supply
+  const dSlope = (d2[1] - d1[1]) / (d2[0] - d1[0])
+  const sSlope = (s2[1] - s1[1]) / (s2[0] - s1[0])
+  if (!Number.isFinite(dSlope) || !Number.isFinite(sSlope) || Math.abs(dSlope - sSlope) < 1e-9) throw new Error('supply and demand lines do not cross')
+  const qe = (s1[1] - sSlope * s1[0] - (d1[1] - dSlope * d1[0])) / (dSlope - sSlope)
+  const pe = d1[1] + dSlope * (qe - d1[0])
+  if (!(qe > 0) || !(pe > 0)) throw new Error('equilibrium must be in the positive quadrant')
+  const maxQ = niceCeil(Math.max(d2[0], s2[0], qe * 1.25))
+  const maxP = niceCeil(Math.max(d1[1], s2[1], pe * 1.3))
+  const top = spec.title ? 46 : 22
+  const x0 = 56
+  const x1 = W - 34
+  const y0 = top + 208
+  const y1 = top + 10
+  const H = y0 + 54
+  const X = (q) => x0 + ((x1 - x0) * q) / maxQ
+  const Y = (price) => y0 - ((y0 - y1) * price) / maxP
+  const clampPt = ([q, price]) => [clamp(q, 0, maxQ), clamp(price, 0, maxP)]
+  let body = titleSvg(spec, p)
+  const shade = String(spec.shade || '')
+  const dIntercept = d1[1] - dSlope * d1[0]
+  const sIntercept = s1[1] - sSlope * s1[0]
+  if (shade === 'consumer' || shade === 'both') {
+    body += `<polygon points="${r1(X(0))},${r1(Y(Math.min(dIntercept, maxP)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${p.accent}" fill-opacity="0.22"/>`
+    body += T(X(qe * 0.32), Y(pe + (Math.min(dIntercept, maxP) - pe) * 0.3), 'CS', { size: 11, weight: 700, fill: p.accent })
+  }
+  if (shade === 'producer' || shade === 'both') {
+    body += `<polygon points="${r1(X(0))},${r1(Y(Math.max(sIntercept, 0)))} ${r1(X(qe))},${r1(Y(pe))} ${r1(X(0))},${r1(Y(pe))}" fill="${p.sub}" fill-opacity="0.22"/>`
+    body += T(X(qe * 0.32), Y(pe - (pe - Math.max(sIntercept, 0)) * 0.3), 'PS', { size: 11, weight: 700, fill: p.sub })
+  }
+  const dA = clampPt(d1)
+  const dB = clampPt(d2)
+  const sA = clampPt(s1)
+  const sB = clampPt(s2)
+  body += line(X(dA[0]), Y(dA[1]), X(dB[0]), Y(dB[1]), p.accent, 2.4)
+  body += line(X(sA[0]), Y(sA[1]), X(sB[0]), Y(sB[1]), p.sub, 2.4)
+  body += T(X(dB[0]) - 4, Y(dB[1]) - 8, 'D', { size: 13, weight: 700, fill: p.accent })
+  body += T(X(sB[0]) - 4, Y(sB[1]) - 8, 'S', { size: 13, weight: 700, fill: p.sub })
+  body += line(X(qe), Y(pe), X(qe), y0, p.text, 1.1, '4 4')
+  body += line(x0, Y(pe), X(qe), Y(pe), p.text, 1.1, '4 4')
+  body += `<circle cx="${r1(X(qe))}" cy="${r1(Y(pe))}" r="4" fill="${p.text}"/>`
+  body += T(X(qe) + 12, Y(pe) - 9, trunc(spec.equilibriumLabel || 'E', 14), { size: 12, weight: 700, fill: p.text })
+  body += T(X(qe), y0 + 17, fmt(qe), { size: 11, fill: p.text })
+  body += T(x0 - 7, Y(pe) + 4, fmt(pe), { size: 11, fill: p.text, anchor: 'end' })
+  for (const [value, label] of [[spec.ceiling, 'Price ceiling'], [spec.floor, 'Price floor']]) {
+    const v = num(value)
+    if (Number.isFinite(v) && v > 0 && v < maxP) {
+      body += line(x0, Y(v), x1, Y(v), p.text, 1.4, '7 4')
+      body += T(x1, Y(v) - 6, `${label} ${fmt(v)}`, { size: 10.5, fill: p.text, anchor: 'end' })
+    }
+  }
+  body += axes(p, { x0, y0, x1, y1, xlabel: spec.xlabel || 'Quantity', ylabel: spec.ylabel || 'Price' })
+  return wrap(H, body)
+}
+
+// PPC / PPF: { title, xlabel, ylabel, frontier: [[x,y],...] | maxX, maxY,
+//              shade: 'inside', point: { at: [x,y], label } }
+export function ppc(spec, p) {
+  let frontier = asArray(spec.frontier || spec.points).map((pt) => (Array.isArray(pt) ? [num(pt[0]), num(pt[1])] : [NaN, NaN]))
+    .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0)
+  const maxXIn = num(spec.maxX)
+  const maxYIn = num(spec.maxY)
+  if (frontier.length < 2 && maxXIn > 0 && maxYIn > 0) {
+    // Default concave frontier through the two intercepts.
+    frontier = Array.from({ length: 9 }, (_, i) => {
+      const t = i / 8
+      return [maxXIn * t, maxYIn * Math.sqrt(Math.max(0, 1 - t * t))]
+    })
+  }
+  if (frontier.length < 2) throw new Error('ppc needs frontier points or maxX/maxY')
+  frontier = [...frontier].sort((a, b) => a[0] - b[0]).slice(0, 16)
+  const maxX = niceCeil(Math.max(...frontier.map(([x]) => x)) * 1.08)
+  const maxY = niceCeil(Math.max(...frontier.map(([, y]) => y)) * 1.08)
+  const top = spec.title ? 46 : 22
+  const x0 = 56
+  const x1 = W - 34
+  const y0 = top + 208
+  const y1 = top + 10
+  const H = y0 + 54
+  const X = (v) => x0 + ((x1 - x0) * v) / maxX
+  const Y = (v) => y0 - ((y0 - y1) * v) / maxY
+  let body = titleSvg(spec, p)
+  const curve = frontier.map(([x, y]) => `${r1(X(x))},${r1(Y(y))}`).join(' ')
+  if (spec.shade !== 'none') {
+    body += `<polygon points="${r1(X(0))},${r1(Y(0))} ${curve} ${r1(X(frontier[frontier.length - 1][0]))},${r1(Y(0))}" fill="${p.accent}" fill-opacity="0.16"/>`
+    body += T(X(maxX * 0.3), Y(maxY * 0.24), 'Attainable', { size: 11, weight: 600, fill: p.accent })
+  }
+  body += `<polyline points="${curve}" fill="none" stroke="${p.accent}" stroke-width="2.6" stroke-linejoin="round"/>`
+  body += T(X(frontier[Math.floor(frontier.length / 2)][0]) + 16, Y(frontier[Math.floor(frontier.length / 2)][1]) - 10, 'PPC', { size: 12, weight: 700, fill: p.accent })
+  const pt = spec.point
+  if (pt && Array.isArray(pt.at) && Number.isFinite(num(pt.at[0])) && Number.isFinite(num(pt.at[1]))) {
+    body += `<circle cx="${r1(X(pt.at[0]))}" cy="${r1(Y(pt.at[1]))}" r="4.5" fill="${p.text}"/>`
+    body += T(X(pt.at[0]) + 12, Y(pt.at[1]) - 8, trunc(pt.label || 'A', 18), { size: 12, weight: 700, fill: p.text })
+  }
+  body += axes(p, { x0, y0, x1, y1, xlabel: spec.xlabel || 'Good X', ylabel: spec.ylabel || 'Good Y' })
+  return wrap(H, body)
+}
