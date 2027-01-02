@@ -75,5 +75,3 @@ export function isFallbackServed(attempts, servedBy) {
   const first = (attempts || []).find((a) => a.label !== 'instant')
   return !!first && first.label !== servedBy.replace(/:last-resort$/, '')
 }
-
-export const FALLBACK_FOOTER = '_Answered by a backup model while the main one is busy. Please verify the key results before using them._'
