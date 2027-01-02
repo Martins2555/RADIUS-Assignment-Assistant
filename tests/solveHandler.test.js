@@ -18,11 +18,14 @@ let verdict = 'agree'
 const gem = (text) => ({ candidates: [{ content: { parts: [{ executableCode: { code: '1+1' } }, { codeExecutionResult: { output: '2' } }, { text }] }, finishReason: 'STOP' }] })
 vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
   const body = JSON.parse(opts.body)
-  const text = JSON.stringify(body.contents)
-  const kind = text.includes('Compare only the final results') ? 'compare' : text.includes('Solve this question independently') ? 'blind' : 'main'
-  calls.push({ kind, tools: !!body.tools, rules: JSON.stringify(body.system_instruction || '').includes('HOW TO SOLVE') })
-  const json = gem(kind === 'compare' ? `{"verdict":"${verdict}","differences":"DE differs"}` : 'The force in DE is 33.54 kN in compression.')
-  return String(url).includes('streamGenerateContent') ? new Response(`data: ${JSON.stringify(json)}\n\n`) : { ok: true, status: 200, json: async () => json }
+  const text = JSON.stringify(body.contents || body.messages || '')
+  const kind = text.includes('Compare only the final results') ? 'compare' : text.includes('Solve this question independently') ? 'blind' : text.includes('Two independent solutions') ? 'regen' : 'main'
+  const isGemini = String(url).includes('generativelanguage')
+  calls.push({ kind, tools: !!body.tools, rules: JSON.stringify(body.system_instruction || '').includes('HOW TO SOLVE'), gemini: isGemini })
+  const answer = kind === 'compare' ? `{"verdict":"${verdict}","differences":"DE differs"}` : 'The force in DE is 33.54 kN in compression.'
+  if (!isGemini) return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: answer } }] }) }
+  const json = gem(answer)
+  return String(url).includes('streamGenerateContent') ? new Response(`data: ${JSON.stringify(json)}\n\n`) : { ok: true, status: 200, headers: { get: () => null }, json: async () => json }
 }))
 
 async function ask(extra = {}) {
@@ -39,6 +42,9 @@ describe('solve and check through the real handler', () => {
       verdict = 'agree'
       const out = await ask({ stream })
       expect(calls.map((c) => c.kind).sort()).toEqual(['blind', 'compare', 'main'])
+      // Phase A: blind solve + comparator run off Gemini (independent family).
+      expect(calls.find((c) => c.kind === 'blind').gemini).toBe(false)
+      expect(calls.find((c) => c.kind === 'compare').gemini).toBe(false)
       expect(calls.find((c) => c.kind === 'main')).toMatchObject({ tools: true, rules: true })
       expect(out).toContain('33.54')
       expect(out).not.toContain('Checked:') // agree verdict is internal metadata, never shown

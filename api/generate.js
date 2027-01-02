@@ -5,7 +5,7 @@ import { parseLoose } from '../src/jsonLoose.js'
 import { splitReplyTag } from '../src/replyTag.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
 import { isAcademic, isHardAcademic, isStrongAcademic, academicModels, academicThinking, academicFirstWait, takesThinkingLevel } from './_academicRoute.js'
-import { SOLVE_RULES, secondCheck, needsSecondCheck, secondCheckModels, startBlindSolve } from './_secondCheck.js'
+import { SOLVE_RULES, secondCheckDetailed, regenerateOnDisagreement, needsSecondCheck, startBlindSolve } from './_secondCheck.js'
 import { getUserFromToken, signContinuation, verifyContinuation } from './_auth.js'
 import { resolvePlan } from './_plan.js'
 import { verifiedFacts, auditArithmetic, arithmeticNote, imageCheckNote } from './_mathGuard.js'
@@ -1677,9 +1677,14 @@ ${LEAN_PRESENTATION_RULES}`
     }
   }
 
-  // The second opinion starts now, so it runs alongside the answer instead of after it.
-  const blind = geminiKey && needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, env: process.env })
-    ? startBlindSolve({ key: geminiKey, models: secondCheckModels(process.env), question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
+  // The second opinion starts now, so it runs alongside the answer instead of
+  // after it. It runs on an independent provider family (never Gemini Flash),
+  // and is skipped when a deterministic solver will verify the numbers.
+  const deterministicLikely = (() => {
+    try { return !hasFiles && !!(checkHeat(guardQuestion) || checkOde(guardQuestion) || checkOdeSystem(guardQuestion)) } catch (e) { return false }
+  })()
+  const blind = needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, deterministicVerified: deterministicLikely, env: process.env })
+    ? startBlindSolve({ env: process.env, mainFamily: tier === 3 ? 'gemini' : 'groq', question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
 
   try {
@@ -2127,7 +2132,28 @@ ${LEAN_PRESENTATION_RULES}`
     if (solving && !trussSolved && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
       text = '**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.\n\n---\n\n' + text
     } else if (blind && !trussSolved && !wasPartial) {
-      const note = await secondCheck({ key: geminiKey, model: 'gemini-3.5-flash-lite', blind, reply: text, ms: DEADLINE - Date.now() - 2000 })
+      const check = await secondCheckDetailed({ env: process.env, blind, reply: text, ms: Math.max(3000, DEADLINE - Date.now() - 12000) })
+      let note = check.note
+      trail.push(`check-by:${check.provider || 'none'}`)
+      // Disagreement is no longer just an annotation: regenerate once with
+      // both results fed back, when there is time to do it properly.
+      if (check.verdict === 'disagree' && DEADLINE - Date.now() > 16000) {
+        const regenerated = await regenerateOnDisagreement({
+          env: process.env,
+          question: askedText,
+          reply: text,
+          blindText: check.blindText,
+          systemInstruction: backupSystemInstruction,
+          ms: DEADLINE - Date.now() - 3000,
+        }).catch(() => '')
+        const regenTagged = regenerated ? splitReplyTag(regenerated) : null
+        const regenText = regenTagged ? regenTagged.text.replace(/\[TYPE:\s*[A-Za-z_]+\s*\]\s*/gi, '').trim() : ''
+        if (regenText && !isJunk(regenText)) {
+          text = polishResponse(regenText, { stripClosings: true })
+          note = '**Checked:** a second, independent solution was used to correct this answer.'
+          trail.push('check:regenerated')
+        }
+      }
       // Presentation rule: internal verification stays internal. An "agree"
       // note is logged (trail below) but never shown; a disagreement or
       // different-assumptions warning is substantive, so it goes at the TOP
