@@ -57,6 +57,7 @@ const examples = {
   lever: { load: 40, loadDistance: 0.5, effort: 20, effortDistance: 1 },
   buoyancy: { objectDensity: 600, fluidDensity: 1000 },
   logic_gate: { gate: 'NAND', inputs: ['A', 'B'], output: 'Q' },
+  cross_section: { title: 'Cross-section', distanceUnit: 'km', elevationUnit: 'm', points: [{ d: 0, e: 120 }, { d: 5, e: 340 }, { d: 10, e: 210 }], layers: [{ label: 'Topsoil' }, { label: 'Bedrock' }] },
 }
 
 test('renders every registered diagram type, including pulley and 50m small-country maps', () => {

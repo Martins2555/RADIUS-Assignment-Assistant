@@ -19,6 +19,7 @@ import { inferType, renderDiagram } from './diagrams.js'
 import { aliasFor, KNOWN_TYPES, FALLBACK_ORDER } from './diagramRegistry.js'
 import { renderGraph, compileExpr } from './graphs.js'
 import { mapFromQuestion } from './diagramMaps.js'
+import { profileFromQuestion } from './diagramProfile.js'
 import { parseLoose } from './jsonLoose.js'
 
 const KNOWN = KNOWN_TYPES
@@ -28,7 +29,7 @@ const CODE_LANGS = new Set(['python', 'py', 'java', 'c', 'cpp', 'c++', 'csharp',
 // specs often start with "title", which used to slip past detection entirely
 // and reach the student as raw JSON text. Widening this is safe: readRegion
 // still checks isDrawingSpec and leaves non-drawings untouched.
-const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel|events|steps|stages|sets|parents|parent1|root|segments|angles|circles|bearings|bins|groups|demand|supply|frontier'
+const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel|events|steps|stages|sets|parents|parent1|root|segments|angles|circles|bearings|bins|groups|demand|supply|frontier|layers|overlay|routes'
 const DRAWING_START = new RegExp('["\']?(?:' + KEYS + ')["\']?\\s*:')
 // Same colours the exported image uses; only used to test that a drawing works.
 const CHECK_PAL = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }
@@ -177,6 +178,7 @@ function transformSpec(spec, ctx) {
       bohr: ['element', 'atomicNumber'],
       prism: ['angle', 'incidence', 'n', 'kind'],
       country_map: ['highlightStates', 'states', 'labels'],
+      cross_section: ['points', 'layers'],
     }[type] || []
     const merged = { ...o }
     let changed = false
@@ -382,7 +384,7 @@ export function canonicalizeDrawings(text, opts = {}) {
   const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [], question: opts.question || '', reply: text, replaced: false }
   let forcedCache
   ctx.forcedSpec = () => {
-    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question) || scienceFrom(ctx.question) || mapFromQuestion(ctx.question)) : null
+    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question) || scienceFrom(ctx.question) || profileFromQuestion(ctx.question) || mapFromQuestion(ctx.question)) : null
     return forcedCache
   }
   const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
@@ -894,6 +896,7 @@ export function autoDraw(question, reply, tool, needIntent = true) {
       lever: () => { const s = scienceFrom(q); return s?.type === 'lever' ? s : null },
       buoyancy: () => { const s = scienceFrom(q); return s?.type === 'buoyancy' ? s : null },
       logic_gate: () => { const s = scienceFrom(q); return s?.type === 'logic_gate' ? s : null },
+      cross_section: () => profileFromQuestion(q),
       country_map: () => mapFromQuestion(q),
       punnett: () => punnettFrom(q),
       timeline: () => timelineFrom(q, reply),
@@ -934,7 +937,7 @@ export function finalizeDrawings(text, { question = '', tool = '', diagramExpect
   // An incline can be worked out exactly from the question, so add it rather
   // than leaving the student with no diagram (other topics stay model-only).
   if (!drawn && diagramExpected) {
-    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question) || scienceFrom(question) || mapFromQuestion(question)
+    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question) || scienceFrom(question) || profileFromQuestion(question) || mapFromQuestion(question)
     if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1; events.push({ type: inferType(sure) || 'unknown', source: 'fallback' }) }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
