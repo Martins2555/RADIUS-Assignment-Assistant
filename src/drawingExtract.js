@@ -27,7 +27,7 @@ const CODE_LANGS = new Set(['python', 'py', 'java', 'c', 'cpp', 'c++', 'csharp',
 // specs often start with "title", which used to slip past detection entirely
 // and reach the student as raw JSON text. Widening this is safe: readRegion
 // still checks isDrawingSpec and leaves non-drawings untouched.
-const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel'
+const KEYS = 'type|layout|parts|source|supports|loads|forces|curves|series|functions|title|points|xlabel|ylabel|events|steps|stages|sets|parents|parent1|root|segments|angles|circles|bearings'
 const DRAWING_START = new RegExp('["\']?(?:' + KEYS + ')["\']?\\s*:')
 // Same colours the exported image uses; only used to test that a drawing works.
 const CHECK_PAL = { text: '#111827', sub: '#4b5563', accent: '#16a34a', bg: '#ffffff', grid: '#d1d5db' }
@@ -391,6 +391,37 @@ export function inclineFrom(question) {
   return spec
 }
 
+
+// A Punnett cross stated in the question ("Aa x aa", "AaBb × aabb", "cross
+// Aa with aa") can be drawn exactly: the square is computed in code.
+export function punnettFrom(question) {
+  const q = String(question || '')
+  if (!/\b(punnett|genetic\s*cross|monohybrid|dihybrid|cross(?:ed|ing)?|inheritance)\b/i.test(q)) return null
+  const valid = (g) => {
+    if (!/^[A-Za-z]{2}$/.test(g) && !/^[A-Za-z]{4}$/.test(g)) return false
+    for (let i = 0; i < g.length; i += 2) if (g[i].toLowerCase() !== g[i + 1].toLowerCase()) return false
+    return true
+  }
+  const pair = /(\b[A-Za-z]{2}(?:[A-Za-z]{2})?)\s*(?:x|×|✕|with|and)\s*(\b[A-Za-z]{2}(?:[A-Za-z]{2})?)\b/.exec(q)
+  if (pair && valid(pair[1]) && valid(pair[2]) && pair[1].length === pair[2].length) {
+    return { type: 'punnett', parents: [pair[1], pair[2]] }
+  }
+  return null
+}
+
+// A timeline the answer already lists as "YEAR – event" lines can be drawn
+// exactly from those lines (at least 3, only when a timeline was asked for).
+export function timelineFrom(question, reply) {
+  if (!/\b(timeline|chronolog\w*)\b/i.test(String(question || ''))) return null
+  const events = []
+  for (const lineText of String(reply || '').split('\n')) {
+    const m = /^\s*(?:[-*•]\s*)?(\d{3,4})\s*[-–—:]\s*(.+?)\s*$/.exec(lineText)
+    if (m && m[2].length >= 3) events.push({ date: m[1], label: m[2].replace(/\*+/g, '').slice(0, 60) })
+    if (events.length >= 10) break
+  }
+  return events.length >= 3 ? { type: 'timeline', events } : null
+}
+
 // Returns a drawing spec that is certain to match the question, or null.
 // needIntent: only answer when the student asked for (or the reply promised) a drawing.
 export function autoDraw(question, reply, tool, needIntent = true) {
@@ -401,6 +432,8 @@ export function autoDraw(question, reply, tool, needIntent = true) {
     // code can work out exactly from the words, never a guess.
     const builders = {
       incline: () => inclineFrom(q),
+      punnett: () => punnettFrom(q),
+      timeline: () => timelineFrom(q, reply),
       miller_plane: () => {
         if (!/miller|\(\s*h\s*k\s*l\s*\)|unit cell|crystal/i.test(q + ' ' + (reply || '').slice(0, 4000))) return null
         const hkl = millerFrom(q, reply)
