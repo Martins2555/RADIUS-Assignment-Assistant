@@ -79,7 +79,7 @@ function addTheme() {
   document.head.appendChild(el)
 }
 
-export function CodeBlock({ lang, code, c }) {
+export function CodeBlock({ lang, code, c, copyLocked = false }) {
   const [state, setState] = useState('idle') // idle | copied | failed
   const [html, setHtml] = useState(null)
   const [runState, setRunState] = useState('idle')
@@ -138,7 +138,9 @@ export function CodeBlock({ lang, code, c }) {
 
   const copied = state === 'copied'
   const failed = state === 'failed'
-  const label = copied ? 'Copied' : failed ? 'Could not copy, hold the code to select it' : lang ? `Copy ${name} code` : 'Copy code'
+  // Phase C H2: while the reply is being checked its code cannot be copied
+  // away either; the button re-enables as soon as the check settles.
+  const label = copyLocked ? 'Copy unlocks when checking finishes' : copied ? 'Copied' : failed ? 'Could not copy, hold the code to select it' : lang ? `Copy ${name} code` : 'Copy code'
 
   return (
     <div
@@ -212,6 +214,7 @@ export function CodeBlock({ lang, code, c }) {
 
       <button
         type="button"
+        disabled={copyLocked}
         onClick={onCopy}
         aria-label={label}
         style={{
@@ -223,7 +226,8 @@ export function CodeBlock({ lang, code, c }) {
           padding: '0.7rem 1rem',
           border: 'none',
           borderTop: `1px solid ${c.border}`,
-          cursor: 'pointer',
+          cursor: copyLocked ? 'not-allowed' : 'pointer',
+          opacity: copyLocked ? 0.55 : 1,
           fontSize: '0.84rem',
           fontWeight: 700,
           fontFamily: 'inherit',
