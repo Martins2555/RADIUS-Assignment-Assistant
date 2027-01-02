@@ -148,7 +148,17 @@ function transformSpec(spec, ctx) {
   const o = normalizeSpec(spec)
   const type = inferType(o)
   const forced = ctx.forcedSpec()
-  if (type === 'sketch' && forced) { ctx.replaced = true; return forced }
+  if (type === 'sketch' && forced) {
+    ctx.replaced = true
+    // A sketch of a labelled template (cell, leaf, apparatus) keeps the
+    // model's own label words: they are matched to the template's anchors
+    // and the fixed outline replaces the free-form coordinates.
+    if (['plant_cell', 'animal_cell', 'leaf_section'].includes(forced.type) && Array.isArray(o.items)) {
+      const texts = o.items.filter((i) => i && i.k === 'text' && i.text).map((i) => String(i.text))
+      if (texts.length) return { ...forced, labels: texts, caption: o.caption || forced.caption }
+    }
+    return forced
+  }
   if (type === 'supply_demand' && forced?.type === 'supply_demand' && forced.shift && !o.shift) {
     return { ...o, shift: forced.shift, caption: o.caption || forced.caption }
   }
@@ -332,7 +342,7 @@ export function canonicalizeDrawings(text, opts = {}) {
   const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [], question: opts.question || '', reply: text, replaced: false }
   let forcedCache
   ctx.forcedSpec = () => {
-    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text)) : null
+    if (forcedCache === undefined) forcedCache = ctx.final ? (supplyDemandFrom(ctx.question, text) || triangleFrom(ctx.question, text) || templateFrom(ctx.question)) : null
     return forcedCache
   }
   const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
@@ -631,6 +641,19 @@ export function vennAugment(spec, question, reply = '') {
   return o
 }
 
+// Labelled templates named outright in the question ("draw a plant cell",
+// "label the leaf cross-section") are unambiguous: the fixed outline with
+// its standard labels is exactly the school diagram asked for.
+export function templateFrom(question) {
+  const q = String(question || '')
+  if (/\bplant\s*cells?\b/i.test(q)) return { type: 'plant_cell', title: 'Plant cell' }
+  if (/\banimal\s*cells?\b/i.test(q)) return { type: 'animal_cell', title: 'Animal cell' }
+  if (/\bleaf\b[^.?!]{0,50}\b(cross[-\s]?section|structure|label\w*|diagram|draw\w*|sketch\w*)\b|\b(draw\w*|sketch\w*|label\w*|diagram|cross[-\s]?section|internal\s+structure)\b[^.?!]{0,50}\bleaf\b/i.test(q)) {
+    return { type: 'leaf_section', title: 'Leaf cross-section' }
+  }
+  return null
+}
+
 // Returns a drawing spec that is certain to match the question, or null.
 // needIntent: only answer when the student asked for (or the reply promised) a drawing.
 export function autoDraw(question, reply, tool, needIntent = true) {
@@ -643,6 +666,9 @@ export function autoDraw(question, reply, tool, needIntent = true) {
       incline: () => inclineFrom(q),
       supply_demand: () => supplyDemandFrom(q, reply),
       geometry: () => triangleFrom(q, reply),
+      plant_cell: () => { const s = templateFrom(q); return s?.type === 'plant_cell' ? s : null },
+      animal_cell: () => { const s = templateFrom(q); return s?.type === 'animal_cell' ? s : null },
+      leaf_section: () => { const s = templateFrom(q); return s?.type === 'leaf_section' ? s : null },
       punnett: () => punnettFrom(q),
       timeline: () => timelineFrom(q, reply),
       miller_plane: () => {
@@ -682,7 +708,7 @@ export function finalizeDrawings(text, { question = '', tool = '', diagramExpect
   // An incline can be worked out exactly from the question, so add it rather
   // than leaving the student with no diagram (other topics stay model-only).
   if (!drawn && diagramExpected) {
-    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out)
+    const sure = inclineFrom(question) || supplyDemandFrom(question, out) || triangleFrom(question, out) || templateFrom(question)
     if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1; events.push({ type: inferType(sure) || 'unknown', source: 'fallback' }) }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
