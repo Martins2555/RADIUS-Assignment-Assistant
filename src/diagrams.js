@@ -7,7 +7,7 @@ import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
 import { plantCell, animalCell, leafSection, titration, distillation, electrolysis } from './diagramTemplates.js'
-import { prism, bohr, molecule, pendulum, lever, buoyancy, logicGate, computePrism, resolveElement, bohrShellsFor } from './diagramScience.js'
+import { prism, bohr, molecule, pendulum, lever, buoyancy, logicGate, computePrism, resolveElement, bohrShellsFor, fmtAngle } from './diagramScience.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2740,8 +2740,14 @@ const SCHEMATIC_TYPES = new Set(['plant_cell', 'animal_cell', 'leaf_section', 't
 
 export function captionFor(spec) {
   const given = String(spec?.caption || spec?.note || '').trim()
-  if (given) {
-    const type = inferType(spec || {})
+  const type0 = inferType(spec || {})
+  // Computed-value diagrams keep the deterministic caption below even when
+  // the model wrote one: a model caption quoted deviation 37.2° against the
+  // footer's exact 37.4°, and "shifts left (downward)" for a supply decrease.
+  const deterministic = type0 === 'prism' || type0 === 'bohr'
+    || (type0 === 'supply_demand' && !!parseShift(spec))
+  if (given && !deterministic) {
+    const type = type0
     if (SCHEMATIC_TYPES.has(type) && !/schematic|not to scale|simplified/i.test(given)) {
       return `${given.slice(0, 180)} (Schematic, simplified and not to scale.)`
     }
@@ -2753,8 +2759,8 @@ export function captionFor(spec) {
   switch (type) {
     case 'supply_demand': {
       const shift = parseShift(spec)
-      if (shift?.curve === 'supply' && shift.direction === 'left') return "Supply shifts left from S to S′ (for example when production costs rise), so equilibrium moves from E to E′: price rises and quantity falls."
-      if (shift?.curve === 'supply') return "Supply shifts right from S to S′, so equilibrium moves from E to E′: price falls and quantity rises."
+      if (shift?.curve === 'supply' && shift.direction === 'left') return "Supply shifts left (upward) from S to S′ (for example when production costs rise), so equilibrium moves from E to E′: price rises and quantity falls."
+      if (shift?.curve === 'supply') return "Supply shifts right (downward) from S to S′, so equilibrium moves from E to E′: price falls and quantity rises."
       if (shift?.curve === 'demand' && shift.direction === 'right') return "Demand shifts right from D to D′, so equilibrium moves from E to E′: both price and quantity rise."
       if (shift?.curve === 'demand') return "Demand shifts left from D to D′, so equilibrium moves from E to E′: both price and quantity fall."
       return 'Demand (D) slopes down and supply (S) slopes up; they cross at equilibrium E, where quantity demanded equals quantity supplied.'
@@ -2867,8 +2873,8 @@ export function captionFor(spec) {
       }
       const c = computePrism(spec)
       return c.tir
-        ? `The ray refracts into the prism (r = ${Math.round(c.r * 10) / 10}°) then meets the second face beyond the critical angle, so it undergoes total internal reflection.`
-        : `The ray bends towards the normal entering the prism and away from it leaving, deviating by ${Math.round(c.deviation * 10) / 10}° towards the base.`
+        ? `The ray refracts into the prism (r = ${fmtAngle(c.r)}°) then meets the second face beyond the critical angle (${fmtAngle(c.critical)}°), so it undergoes total internal reflection.`
+        : `The ray bends towards the normal entering the prism (r = ${fmtAngle(c.r)}°) and away from it leaving (e = ${fmtAngle(c.e)}°), deviating by ${fmtAngle(c.deviation)}° towards the base.`
     }
     case 'bohr': {
       const el = resolveElement(spec)

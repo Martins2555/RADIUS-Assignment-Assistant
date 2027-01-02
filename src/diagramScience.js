@@ -22,6 +22,11 @@ function fmt(v, digits = 3) {
   if (Math.abs(v) < 1e-9) return '0'
   return String(Number(v.toPrecision(digits)))
 }
+// One rounding for every printed prism angle (ray labels, footer and the
+// caption in diagrams.js): 1 decimal place, trailing .0 dropped. The exact
+// unrounded values stay in computePrism; only display goes through here, so
+// r/e/deviation can never disagree between footer and caption.
+export const fmtAngle = (v) => (Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '?')
 const deg = (rad) => (rad * 180) / Math.PI
 const rad = (d) => (d * Math.PI) / 180
 
@@ -104,7 +109,7 @@ export function prism(spec, p) {
   const hit0 = vAdd(apexPt, vMul(vSub(bl, apexPt), 0.46))
   let d = [Math.cos(rad(-c.apex / 2 + c.incidence)), Math.sin(rad(-c.apex / 2 + c.incidence))]
   const start = vSub(hit0, vMul(d, 0.82))
-  const hits = [{ pt: hit0, normal: faces[0].normal, label: `i = ${fmt(c.incidence)}°` }]
+  const hits = [{ pt: hit0, normal: faces[0].normal, label: `i = ${fmtAngle(c.incidence)}°` }]
   let segments = [[start, hit0]]
   let pt = hit0
   let inside = true
@@ -126,7 +131,7 @@ export function prism(spec, p) {
     const hit = vAdd(pt, vMul(d, best.t))
     segments.push([pt, hit])
     const angleHere = deg(Math.acos(clamp(-vDot(d, vMul(best.face.normal, inside ? -1 : 1)), -1, 1)))
-    hits.push({ pt: hit, normal: best.face.normal, label: inside ? `${fmt(angleHere)}°` : null })
+    hits.push({ pt: hit, normal: best.face.normal, label: inside ? `${fmtAngle(angleHere)}°` : null })
     if (inside) {
       const out = refract(d, vMul(best.face.normal, -1), c.n, 1)
       if (out) {
@@ -156,13 +161,13 @@ export function prism(spec, p) {
     const [ex, ey] = S(emergent)
     body += T(clamp(ex - 4, 48, W - 48), ey + 20, 'Emergent ray', { size: 11.5, fill: p.sub })
   }
-  body += T(190, 74 + Math.cos(a) * 132 + 24, `Apex angle ${fmt(c.apex)}° · n = ${fmt(c.n)}`, { size: 11.5, fill: p.sub })
+  body += T(190, 74 + Math.cos(a) * 132 + 24, `Apex angle ${fmtAngle(c.apex)}° · n = ${fmt(c.n)}`, { size: 11.5, fill: p.sub })
   const baseY = 74 + Math.cos(a) * 132 + 48
   body += foot(p, baseY, c.tir
     ? [`Total internal reflection at the second face`,
-      `Internal angle ${fmt(c.internal)}° > critical angle ${fmt(c.critical)}° (r = ${fmt(c.r)}°)`]
-    : [`i = ${fmt(c.incidence)}°, r = ${fmt(c.r)}°, e = ${fmt(c.e)}°`,
-      `Deviation δ = i + e - A = ${fmt(c.deviation)}° · critical angle = ${fmt(c.critical)}°`])
+      `Internal angle ${fmtAngle(c.internal)}° > critical angle ${fmtAngle(c.critical)}° (r = ${fmtAngle(c.r)}°)`]
+    : [`i = ${fmtAngle(c.incidence)}°, r = ${fmtAngle(c.r)}°, e = ${fmtAngle(c.e)}°`,
+      `Deviation δ = i + e - A = ${fmtAngle(c.deviation)}° · critical angle = ${fmtAngle(c.critical)}°`])
   return wrap(baseY + 34, body)
 }
 
@@ -184,7 +189,7 @@ function prismTir(spec, p) {
   body += T(104, 138, 'Incident ray', { size: 11.5, fill: p.sub })
   body += T(262, 262, 'Emergent ray', { size: 11.5, fill: p.sub })
   body += foot(p, 300, [
-    `45° > critical angle ${fmt(critical)}°, so the ray reflects inside`,
+    `45° > critical angle ${fmtAngle(critical)}°, so the ray reflects inside`,
     `Total internal reflection (n = ${fmt(n)})`,
   ])
   return wrap(334, body)
@@ -246,8 +251,15 @@ export function bohr(spec, p) {
     body += T(cx + r + 13, cy + 4, String(count), { size: 12, weight: 700, fill: p.accent })
   })
   body += `<circle cx="${cx}" cy="${cy}" r="29" fill="${p.accent}" fill-opacity="0.16" stroke="${p.text}" stroke-width="1.8"/>`
-  body += T(cx, cy + (el ? 1 : 6), el ? el[1] : `${electrons}e-`, { size: 17, weight: 700, fill: p.text })
-  if (el) body += T(cx, cy + 17, `${el[0]}p+`, { size: 11, fill: p.sub })
+  // Centre is the nucleus: element symbol (+ proton count) when the element
+  // is known, otherwise just "Nucleus" — never the electron count ("20e-"
+  // in the middle teaches the wrong thing; the count is in the footer).
+  if (el) {
+    body += T(cx, cy + 1, el[1], { size: 17, weight: 700, fill: p.text })
+    body += T(cx, cy + 17, `${el[0]}p+`, { size: 11, fill: p.sub })
+  } else {
+    body += T(cx, cy + 5, 'Nucleus', { size: 13, weight: 700, fill: p.text })
+  }
   const outer = shells[shells.length - 1]
   body += foot(p, cy + radii[radii.length - 1] + 34, [
     `${el ? `${el[2]} (${el[1]}): ` : ''}electron arrangement ${shells.join(', ')}`,
