@@ -53,9 +53,15 @@ function SourceChips({ sources, c }) {
 // does not fill the whole screen.
 const COLLAPSED_USER_H = 180
 
-function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary, onResolveStorageRefs }) {
+function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, defaultOpen, checking, onLongPress, onCopy, onFeedback, onShare, onExportPdf, onExportWord, onExportPptx, onExportMarkdown, onReply, onSaveLibrary, onResolveStorageRefs }) {
   const c = getPalette(theme, accentColor)
   const isUser = role === 'user'
+  // Phase C H2: this reply is still streaming and its independent check is
+  // pending, so it may yet be corrected in place. Copy/share/export (and
+  // saving it away) stay locked until the check settles; reading, replying
+  // and feedback are unaffected. Saved messages never carry this flag.
+  const actionsLocked = !isUser && checking === true
+  const lockedBtnStyle = actionsLocked ? { ...styles.msgFeedbackBtn, opacity: 0.35, cursor: 'not-allowed' } : styles.msgFeedbackBtn
   const { text: displayText, deck, sources, kind } = isUser ? { text: content, deck: null, sources: [], kind: null } : splitStudy(content)
   // Attachment references are stored as paths (older messages: a long-lived
   // signed URL). Neither is rendered as-is: labels show first, then the
@@ -115,7 +121,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
       remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
       rehypePlugins={[[rehypeKatex, { errorColor: c.warn }]]}
       components={{
-        ...diagramComponents(c),
+        ...diagramComponents(c, false, actionsLocked),
         blockquote: ({ node, ...rest }) => (
           <blockquote {...rest} className="reply-quote" style={{ margin: '0 0 0.55rem 0', padding: '0.45rem 0.7rem', borderLeft: `4px solid ${isUser ? 'rgba(255,255,255,0.75)' : c.accent}`, backgroundColor: isUser ? 'rgba(0,0,0,0.14)' : c.surfaceAlt, borderRadius: '10px', fontSize: '0.82rem', lineHeight: 1.4 }} />
         ),
@@ -269,23 +275,28 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
       )}
       {!isUser && deck && <StudyDeck deck={deck} c={c} />}
       {!isUser && sources.length > 0 && <SourceChips sources={sources} c={c} />}
+      {actionsLocked && (
+        <p role="status" style={{ margin: '0.25rem 0 0 0.2rem', fontSize: '0.66rem', color: c.subtext, opacity: 0.75 }}>
+          Checking this answer… copy, share and download unlock when the check finishes.
+        </p>
+      )}
       {!isUser && <p style={{ margin: '0.25rem 0 0 0.2rem', fontSize: '0.66rem', color: c.subtext, opacity: 0.58 }}>RADIUS is AI and can make mistakes.</p>}
       {!isUser && (
         <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.3rem', paddingLeft: '0.2rem' }}>
           <button type="button" onClick={() => onReply(role, displayText)} style={styles.msgFeedbackBtn} aria-label="Reply">
             <ReplyIcon color={c.subtext} />
           </button>
-          <button type="button" onClick={() => onCopy(displayText)} style={styles.msgFeedbackBtn} aria-label="Copy">
+          <button type="button" disabled={actionsLocked} onClick={() => onCopy(displayText)} style={lockedBtnStyle} aria-label="Copy" title={actionsLocked ? 'Available once checking finishes' : undefined}>
             <CopyIcon color={c.subtext} />
           </button>
-          <button type="button" onClick={() => onShare(displayText)} style={styles.msgFeedbackBtn} aria-label="Share">
+          <button type="button" disabled={actionsLocked} onClick={() => onShare(displayText)} style={lockedBtnStyle} aria-label="Share" title={actionsLocked ? 'Available once checking finishes' : undefined}>
             <ShareIcon color={c.subtext} />
           </button>
           <div style={{ position: 'relative', display: 'inline-flex' }}>
-            <button type="button" onClick={() => { setExportOpen((o) => !o); if (exporting === 'failed') setExporting('') }} style={styles.msgFeedbackBtn} aria-label="Download">
-              <DownloadIcon color={exportOpen ? c.accent : c.subtext} />
+            <button type="button" disabled={actionsLocked} onClick={() => { setExportOpen((o) => !o); if (exporting === 'failed') setExporting('') }} style={lockedBtnStyle} aria-label="Download" title={actionsLocked ? 'Available once checking finishes' : undefined}>
+              <DownloadIcon color={exportOpen && !actionsLocked ? c.accent : c.subtext} />
             </button>
-            {exportOpen && (
+            {exportOpen && !actionsLocked && (
               <>
                 <div onClick={() => setExportOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
                 <div role="menu" aria-label="Download reply" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setExportOpen(false) } }} style={{ position: 'absolute', left: 0, bottom: '2rem', zIndex: 41, minWidth: '190px', padding: '0.3rem', borderRadius: '14px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--glass-strong)', WebkitBackdropFilter: 'blur(16px)', backdropFilter: 'blur(16px)', boxShadow: '0 8px 28px rgba(0,0,0,0.35)' }}>
@@ -305,7 +316,7 @@ function MessageBubbleImpl({ id, role, content, theme, accentColor, feedback, de
             )}
           </div>
           {onSaveLibrary && (
-            <button type="button" onClick={() => onSaveLibrary(displayText, kind, deck)} style={styles.msgFeedbackBtn} aria-label="Save to Study Library">
+            <button type="button" disabled={actionsLocked} onClick={() => onSaveLibrary(displayText, kind, deck)} style={lockedBtnStyle} aria-label="Save to Study Library" title={actionsLocked ? 'Available once checking finishes' : undefined}>
               <BookmarkIcon color={c.subtext} />
             </button>
           )}

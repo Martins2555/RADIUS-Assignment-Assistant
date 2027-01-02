@@ -27,7 +27,7 @@ import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 import { polishResponse, presentationRulesFor, leanPresentationRulesFor, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 import { buildLeanSystemInstruction } from './_leanPrompt.js'
-import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel, isFallbackServed } from './_routing.js'
+import { routingV2Enabled, classifyTier, isTrickyCalculative, orderAttemptsByTier, slotForProvider, slotForGeminiModel, isFallbackServed } from './_routing.js'
 import { recordAttempt, isCooling, queueWaitMs, parseRetryAfterMs, dayFraction } from './_providerBudget.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -1053,6 +1053,15 @@ ${nicknameLine}
 Today's date is ${todayText}. ${styleLine}
 ${leanPresentationRulesFor({ mode, tool: effTool })}`
   const solving = academic && (mode === 'calculative' || effTool === 'verify') && effTool !== 'graph'
+  // M6: short slip-prone calculative work (sin 37°, ln 5, integrate x^2) is
+  // not "academic" (that needs a hard/long question), so it never reached
+  // the code-execution body. It now gets code execution in the same Gemini
+  // call when a non-lite Flash model serves it (see geminiBodyFor), at the
+  // thinking level it already had: low for ordinary tricky calculative,
+  // the existing longer level for verify. No extra model call, and tier 2
+  // ordering still puts the strong backup pools before Gemini Flash, so
+  // the scarce Flash quota is not spent first on a short question.
+  const trickyCalculative = !lightMsg && !selfMsg && ['chat', 'pastq', 'tutor', 'verify'].includes(effTool) && isTrickyCalculative({ text: askedText, mode, tool: effTool })
   const systemInstruction = lightMsg ? leanSystemInstruction : solving ? `${fullSystemInstruction}\n\n${SOLVE_RULES}` : fullSystemInstruction
 
   const contents = []
@@ -1231,7 +1240,8 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   // Really hard assignments get the strong model a little longer to produce its first word.
   const academicHard = academic && isStrongAcademic({ text: assignmentText })
   const thinkFallback = new Set() // models that refused the higher setting
-  const buildGemini3Body = (level) => JSON.stringify({
+  const toolFallback = new Set() // models that refused the code-execution tool on the low body
+  const buildGemini3Body = (level, withCode = false) => JSON.stringify({
     system_instruction: { parts: [{ text: systemInstruction }] },
     contents,
     // Gemini 3 defaults to HIGH thinking when this is unset, which adds
@@ -1242,10 +1252,17 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
       maxOutputTokens: OUT_TOKENS,
     },
     // Calculations are run as real code. The plain "low" body has no tools, so a model that refuses them still answers.
-    ...(solving && level !== 'low' ? { tools: [{ code_execution: {} }] } : {}),
+    ...(withCode ? { tools: [{ code_execution: {} }] } : {}),
   })
   const geminiBodyGemini3 = buildGemini3Body('low')
-  const geminiBodyHard = strongLevel ? buildGemini3Body(strongLevel) : null
+  const geminiBodyHard = strongLevel ? buildGemini3Body(strongLevel, solving && strongLevel !== 'low') : null
+  // M6 bodies: code execution at the level the request already had. The low
+  // variant is the new coverage (short tricky calculative); the hard variant
+  // covers tricky verify / big-job requests that already think longer but
+  // were not "solving". THINK_HARD=low keeps its old meaning for the hard
+  // body (no code there), exactly as solving behaved before.
+  const geminiBodyCodeLow = trickyCalculative ? buildGemini3Body('low', true) : null
+  const geminiBodyHardCode = strongLevel && strongLevel !== 'low' && trickyCalculative && !solving ? buildGemini3Body(strongLevel, true) : null
   // Gemini 2.5 does not accept thinkingLevel, so it gets the same request without it.
   const geminiBodyOlder = (() => {
     const o = JSON.parse(geminiBodyGemini3)
@@ -1254,7 +1271,15 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   })()
   const geminiBodyFor = (model) => {
     // The small model is the quick safety net: no long thinking and no code, so it can answer in time.
-    const base = takesThinkingLevel(model) ? (academic && /lite/.test(model) ? geminiBodyGemini3 : geminiBodyHard && !thinkFallback.has(model) ? geminiBodyHard : geminiBodyGemini3) : geminiBodyOlder
+    // M6 code execution likewise goes only to a non-lite Flash-class model
+    // that takes a thinking level; lite and older models keep plain bodies.
+    const nonLiteFlash = takesThinkingLevel(model) && !/lite/i.test(model)
+    let base
+    if (!takesThinkingLevel(model)) base = geminiBodyOlder
+    else if (academic && /lite/.test(model)) base = geminiBodyGemini3
+    else if (thinkFallback.has(model) || toolFallback.has(model)) base = geminiBodyGemini3
+    else if (geminiBodyHard) base = geminiBodyHardCode && nonLiteFlash ? geminiBodyHardCode : geminiBodyHard
+    else base = geminiBodyCodeLow && nonLiteFlash ? geminiBodyCodeLow : geminiBodyGemini3
     if (!carry) return base
     const o = JSON.parse(base)
     o.contents = [...o.contents, { role: 'model', parts: [{ text: carry }] }, { role: 'user', parts: [{ text: CONTINUE_NOTE }] }]
@@ -1326,10 +1351,19 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
     if (typeof res.flushHeaders === 'function') res.flushHeaders()
   }
 
+  // Phase C H2: true while the independent second check (started below,
+  // before the answer streams) is still pending. Deltas carry it as an
+  // extra `checking: true` field so the app can show a subtle checking
+  // state and lock copy/share/export for that message until 'done' delivers
+  // the verified (possibly corrected) text. The answer itself streams
+  // exactly as before — no hold, no added reply time — and older clients
+  // ignore the unknown field.
+  let checkingPending = false
+
   function emit(obj) {
     if (obj && obj.t === 'delta' && !firstTokenAt) firstTokenAt = Date.now()
     startStream()
-    res.write(JSON.stringify(obj) + '\n')
+    res.write(JSON.stringify(checkingPending && obj && obj.t === 'delta' ? { ...obj, checking: true } : obj) + '\n')
   }
 
   // Sends an error in the right shape: as a normal HTTP error if nothing has
@@ -1613,6 +1647,7 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   const routingV2 = routingV2Enabled(process.env)
   const hasPdf = currentParts.some((part) => part.inline_data && /pdf/i.test(part.inline_data.mime_type || ''))
   const tier = classifyTier({ academic, strongAcademic: academicHard, mode, tool: effTool, hasFiles, hasPdf, text: askedText, lightMsg, selfMsg })
+  if (trickyCalculative) trail.push('tricky-calc')
   // FAST LANE (routing v1 only): plain written questions go to Groq first.
   // Routing v2 replaces it with tier-1 ordering, which no longer burns the
   // strongest Groq model on the easiest questions.
@@ -1706,6 +1741,10 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   const blind = needsSecondCheck({ academic, tool: effTool, mode, text: askedText, hasFiles, action, isContinuation, deterministicVerified: deterministicLikely, env: process.env })
     ? startBlindSolve({ env: process.env, mainFamily: tier === 3 ? 'gemini' : 'groq', question: `${(Array.isArray(history) ? history : []).slice(-2).map((h) => (h && typeof h.content === 'string' ? `EARLIER (${h.role}): ${h.content.slice(0, 2000)}\n` : '')).join('')}${askedText}`, files: currentParts.filter((p) => p.inline_data), ms: DEADLINE - Date.now() - 8000 })
     : null
+  // Only the server can tell whether verification will run (SECOND_CHECK
+  // flag, academic routing, deterministic solvers, ...), so it signals the
+  // pending check on the streamed deltas; see checkingPending above.
+  checkingPending = !!blind && wantStream
 
   try {
     let text = null
@@ -1800,9 +1839,13 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
         if (result.status === 429) sawRateLimit = true
         if (result.status === 503) sawOverload = true
         if (attempt.label.startsWith('gemini:') && !attempt.lastResort && geminiNeedsCooldown(result)) queueGeminiLastChance()
-        if (result.status === 400 && strongLevel && attempt.label.startsWith('gemini:')) {
-          const m = attempt.label.slice('gemini:'.length)
-          if (!thinkFallback.has(m)) { thinkFallback.add(m); if (i < maxTries - 1) continue }
+        if (result.status === 400 && attempt.label.startsWith('gemini:')) {
+          const m = attempt.label.slice('gemini:'.length).replace(/:last-resort$/, '')
+          if (strongLevel && !thinkFallback.has(m)) { thinkFallback.add(m); if (i < maxTries - 1) continue }
+          // M6: a model that refuses the code tool on the low body is retried
+          // once on the plain low body, mirroring thinkFallback above. The
+          // hard-body case is already covered by thinkFallback's plain retry.
+          else if (trickyCalculative && takesThinkingLevel(m) && !/lite/i.test(m) && !toolFallback.has(m)) { toolFallback.add(m); if (i < maxTries - 1) continue }
         }
         const busy = result.status === 429 || result.status === 503
         if (busy && i < maxTries - 1 && !attempt.label.startsWith('gemini:')) {

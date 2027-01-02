@@ -25,6 +25,7 @@ import { BackgroundLayer } from './backgroundEditor.jsx'
 import { getLocalBackground, saveLocalBackground, clearLocalBackground } from './background.js'
 import { markdownUrlTransform } from './urlSafety.js'
 import { STORAGE_BUCKET, isOwnStoragePath, makeStorageRef, normalizeStorageRefs, resolveStorageRefs, stripStorageRefs } from './storageRefs.js'
+import { anyMessageChecking, clearChecking, nextCheckingState, withChecking } from './checkingState.js'
 
 // Settings and About are only opened occasionally, so they load on demand.
 const SettingsScreen = lazy(() => import('./settings.jsx').then((m) => ({ default: m.SettingsScreen })))
@@ -450,6 +451,8 @@ export function Dashboard({ session, splashDone = true }) {
     conversations.find((cv) => cv.id === activeConversationId)?.title || lastQuestionText() || 'RADIUS chat'
 
   async function handleExportChatMarkdown() {
+    // Phase C H2: a whole-chat export would carry the still-checking reply.
+    if (anyMessageChecking(messages)) { showToast('Wait for checking to finish, then export the chat.'); return }
     try {
       const { exportChatMarkdown } = await import('./exportDocs.js')
       const res = exportChatMarkdown(messages, { title: currentChatExportTitle() })
@@ -460,6 +463,7 @@ export function Dashboard({ session, splashDone = true }) {
   }
 
   async function handleExportChatPdf() {
+    if (anyMessageChecking(messages)) { showToast('Wait for checking to finish, then export the chat.'); return }
     try {
       showToast('Preparing PDF for this chat...')
       const { exportChatPdf } = await import('./exportDocs.js')
@@ -1062,6 +1066,10 @@ export function Dashboard({ session, splashDone = true }) {
     }
     document.addEventListener('visibilitychange', onReturn)
     let streamText = ''
+    // Phase C H2: true while the server flags this reply's independent
+    // check as pending. Mirrored onto the streaming message so its bubble
+    // shows "Checking…" and locks copy/share/export until done/error/abort.
+    let checking = false
     let waitingMore = false // between two parts of a very long answer
     let roundNo = 0 // 0 = first request, 1 and up = continuation requests of a very long answer
     let placeholderAdded = false
@@ -1075,7 +1083,7 @@ export function Dashboard({ session, splashDone = true }) {
       if (streamClosed || pendingShown === null) return
       const v = pendingShown
       pendingShown = null
-      setMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, content: v } : m)))
+      setMessages((prev) => withChecking(prev.map((m) => (m.id === streamId ? { ...m, content: v } : m)), streamId, checking))
     }
     const closeStream = () => {
       streamClosed = true
@@ -1085,7 +1093,7 @@ export function Dashboard({ session, splashDone = true }) {
     const swapIn = (content, responseType, extra) => {
       setMessages((prev) => {
         const base = replaceId ? prev.filter((m) => m.id !== replaceId) : prev
-        return [...base, { id: streamId, role: 'assistant', content, responseType, ...(extra || {}) }]
+        return [...base, { id: streamId, role: 'assistant', content, responseType, ...(checking ? { checking: true } : {}), ...(extra || {}) }]
       })
     }
     const removePlaceholder = () => {
@@ -1098,10 +1106,14 @@ export function Dashboard({ session, splashDone = true }) {
 
     const finish = async (result, responseType, saved) => {
       closeStream()
+      // The check has settled and `result` is the verified (possibly
+      // corrected) text replacing the streamed text in place: unlock the
+      // actions. The flag is in-memory only and is never saved.
+      checking = nextCheckingState(checking, { t: 'done' })
       setStatusNote('')
       const stored = kind ? `<!--KIND:${kind}-->\n${result}` : result
       if (placeholderAdded) {
-        setMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, content: stored, responseType, fresh: true } : m)))
+        setMessages((prev) => withChecking(prev.map((m) => (m.id === streamId ? { ...m, content: stored, responseType, fresh: true } : m)), streamId, checking))
       } else {
         placeholderAdded = true
         swapIn(stored, responseType, { fresh: true })
@@ -1214,6 +1226,13 @@ export function Dashboard({ session, splashDone = true }) {
           if (ev.t === 'delta') {
             if (waitingMore) { waitingMore = false; setStreaming(true) }
             setStatusNote('')
+            // Server signal (H2): verification pending for this reply. The
+            // text still streams and shows exactly as before.
+            const wasChecking = checking
+            checking = nextCheckingState(checking, ev)
+            if (checking && !wasChecking && placeholderAdded) {
+              setMessages((prev) => withChecking(prev, streamId, true))
+            }
             streamText += ev.text
             const shown = cleanStreamText(streamText, true)
             if (!shown) return
@@ -1272,6 +1291,11 @@ export function Dashboard({ session, splashDone = true }) {
       }
     } catch (err) {
       closeStream()
+      // Error or abort: the check will not settle this message, so its
+      // actions re-enable right away (whatever partial text stays on screen
+      // is the student's to copy, exactly as before H2).
+      checking = nextCheckingState(checking, { t: err.name === 'AbortError' ? 'abort' : 'error' })
+      setMessages((prev) => withChecking(prev, streamId, checking))
       const alreadySaved = (stalled || err.name !== 'AbortError') && (await answerIsSaved())
       // A later part of a very long answer failed: keep the part that was already written
       // instead of throwing it away.
@@ -1952,6 +1976,9 @@ export function Dashboard({ session, splashDone = true }) {
     preflightRef.current.cancelled = true
     abortControllerRef.current?.abort()
     // Respond instantly; saving the partial answer continues in the background.
+    // H2: aborting ends the pending check, so unlock copy/share/export now
+    // rather than when the request cleanup finishes.
+    setMessages((prev) => clearChecking(prev))
     setStreaming(false)
     setLoading(false)
   }
