@@ -139,10 +139,13 @@ export const DIAGRAM_REGISTRY = [
     schema: '{title, nodes:[{text,kind}], edges:[{from,to,label}]} (1-based)',
   },
   {
-    id: 'country_map', recipe: 12, priority: 160, render: 'countryMap',
-    aliases: ['map'],
-    trigger: /\b(country\s*map|map\s+of|map\s+showing|outline\s*map)\b/i,
-    schema: '{country, title, locations:[{name,lon,lat}], highlight:[country]}',
+    id: 'country_map', recipe: 12, priority: 160, render: 'countryMap', fallback: true, forcePreset: true,
+    aliases: ['map', 'choropleth', 'choropleth_map', 'state_map', 'nigeria_map', 'world_map'],
+    // Verb forms count (highlighting/shading/locating/labelling/mapping),
+    // but only with a map/state/country context so "highlight the key
+    // points" never pulls the map recipe or withholds sketch.
+    trigger: /\b(choropleth\w*|country\s*map|world\s*map|outline\s*map|map\s+of|map\s+showing|states?\s+of\s+nigeria|nigerian\s+states?)\b|\b(highlight\w*|shade\w*|shading|locate\w*|locating|label\w*|mark\w*|mapping)\b[^.?!]{0,60}\b(on\s+(a\s+|the\s+)?map|map\s+of|\w+\s+states?|states?\s+of\s+nigeria|nigeria)\b|\bmap\s+(out\s+)?(nigeria|africa|europe|asia|the\s+world)\b/i,
+    schema: '{country, title, locations:[{name,lon,lat}|{name,state}], highlight:[country], states, highlightStates:[state], labels, values:{region:value}, unit, valueLabel}',
   },
   {
     id: 'network', recipe: 11, priority: 170, render: 'networkDiagram',
@@ -357,7 +360,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis', 'prism', 'bohr', 'molecule', 'pendulum', 'lever', 'buoyancy', 'logic_gate', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis', 'prism', 'bohr', 'molecule', 'pendulum', 'lever', 'buoyancy', 'logic_gate', 'country_map', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).

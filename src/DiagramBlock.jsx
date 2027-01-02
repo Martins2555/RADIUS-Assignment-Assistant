@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport } from './diagrams.js'
 import { mapNameKey, countryMatches, findMapRegion } from './mapRegions.js'
+import { needsAdmin1 } from './diagramMaps.js'
 import { renderGraph } from './graphs.js'
 import { parseLoose } from './jsonLoose.js'
 import { canonicalizeDrawings, normalizeSpec } from './drawingExtract.js'
@@ -327,11 +328,13 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
     try { return getCountryMapViewport(spec, countryOutlines, view) } catch (e) { return null }
   }, [spec, countryOutlines, view])
 
-  // Load Natural Earth admin-1 state/province geometry only after the user
-  // enters Explore and zooms in. Each country/LOD is a separate lazy chunk.
+  // Load Natural Earth admin-1 state/province geometry lazily: immediately
+  // when the spec asks for states/a state choropleth, otherwise only after
+  // the user enters Explore and zooms in. Each country is a separate chunk.
   useEffect(() => {
     const scale = view?.scale || 1
-    if (!explore || scale < 2.5 || !viewport || !Array.isArray(countryOutlines)) return
+    const wantStates = needsAdmin1(spec)
+    if ((!wantStates && (!explore || scale < 2.5)) || !viewport || !Array.isArray(countryOutlines)) return
     const region = findMapRegion(spec.country || spec.name)
     const selectedNames = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
     const selected = new Set(selectedNames.map(mapNameKey))
