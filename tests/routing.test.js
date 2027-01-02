@@ -78,3 +78,13 @@ test('daily fraction tracks the known free cap', () => {
   expect(dayFraction('gemini:gemini-3.8-flash', {}, now)).toBe(0.5)
   expect(dayFraction('mistral:mistral-small-latest', {}, now)).toBe(0)
 })
+
+import { isFallbackServed } from '../api/_routing.js'
+
+test('fallback flagging: only later attempts count', () => {
+  const attempts = [{ label: 'gemini:gemini-3.5-flash-lite' }, { label: 'groq:openai/gpt-oss-20b' }]
+  expect(isFallbackServed(attempts, 'gemini:gemini-3.5-flash-lite')).toBe(false)
+  expect(isFallbackServed(attempts, 'groq:openai/gpt-oss-20b')).toBe(true)
+  expect(isFallbackServed([{ label: 'instant' }], 'instant')).toBe(false)
+  expect(isFallbackServed(attempts, '')).toBe(false)
+})
