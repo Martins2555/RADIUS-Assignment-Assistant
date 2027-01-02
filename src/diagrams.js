@@ -5,7 +5,7 @@
 // match the light and dark themes and export cleanly as images.
 import { findMapRegion, countryMatches } from './mapRegions.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
-import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett } from './diagramPrimitives.js'
+import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc } from './diagramPrimitives.js'
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
@@ -2685,6 +2685,14 @@ export function renderDiagram(spec, p, context = {}) {
       return venn(spec, p)
     case 'punnett':
       return punnett(spec, p)
+    case 'histogram':
+      return histogram(spec, p)
+    case 'population_pyramid':
+      return populationPyramid(spec, p)
+    case 'supply_demand':
+      return supplyDemand(spec, p)
+    case 'ppc':
+      return ppc(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
