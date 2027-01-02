@@ -284,4 +284,22 @@ describe('handler: confidence and endings across question types', () => {
     expect(res.body.result).not.toContain('I think the answer is 5.3')
     expect(res.body.result).not.toContain('I hope this helps')
   })
+
+  it('farewells get a warm reply, never a bare echo, and the lean prompt carries the conversation rules', async () => {
+    stubReply = '[TYPE:GENERAL]\nGoodnight.'
+    const res = await ask('Goodnight', { mode: 'non-calculative' })
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('Rest well')
+    expect(res.body.result.trim()).not.toBe('Goodnight.')
+    expect(lastPrompt).toContain('echoing')
+    expect(lastPrompt).toContain('Talk like a real person')
+  })
+
+  it('a tired student is answered conversationally, not interrogated for the assignment', async () => {
+    stubReply = '[TYPE:GENERAL]\nThen sleep, you\'ve earned it. The assignment will keep; send it when you\'re ready and we\'ll sort it out quickly.'
+    const res = await ask("It's late and I want to sleep", { mode: 'non-calculative' })
+    expect(res.code).toBe(200)
+    expect(res.body.result).toContain('assignment will keep')
+    expect(res.body.result).not.toContain('specific question')
+  })
 })
