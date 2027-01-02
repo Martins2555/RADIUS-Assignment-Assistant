@@ -3,6 +3,7 @@
 export const MAP_REGIONS = [
   { name: 'World', aliases: ['the world', 'world map', 'global'], bounds: [-180, 180, -60, 85] },
   { name: 'Africa', aliases: ['African continent'], bounds: [-25, 52, -36, 38] },
+  { name: 'West Africa', aliases: ['Western Africa'], bounds: [-19, 16, 3, 37] },
   { name: 'Europe', aliases: ['European continent'], bounds: [-12, 45, 34, 72] },
   { name: 'Asia', aliases: ['Asian continent'], bounds: [25, 180, -12, 82] },
   { name: 'North America', aliases: ['North American continent'], bounds: [-170, -10, 5, 85] },

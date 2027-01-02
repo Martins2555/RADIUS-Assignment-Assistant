@@ -55,7 +55,9 @@ test('high-fidelity rings replace coarse outlines when loaded', () => {
     { countryOutlines: outlines, hiOutlines: new Map([['nigeria', detailed]]) },
   )
   const vertices = (svg) => (svg.match(/[ML] -?[\d.]+ -?[\d.]+/g) || []).length
-  expect(vertices(hi.svg)).toBeGreaterThan(vertices(coarse.svg) * 1.5)
+  // Neighbouring countries are drawn around Nigeria too, so compare the
+  // gain from the detailed ring rather than a whole-map ratio.
+  expect(vertices(hi.svg)).toBeGreaterThan(vertices(coarse.svg) + 40)
   expect(hi.svg).not.toMatch(/NaN|Infinity/)
   // Plain-object hiOutlines keyed by name also works (export path).
   const hiObject = renderDiagram(

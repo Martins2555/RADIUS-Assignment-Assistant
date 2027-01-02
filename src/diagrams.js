@@ -1405,14 +1405,11 @@ function mapBase(spec, outlines) {
   const region = findMapRegion(query)
   const country = outlines.find((c) => countryMatches(c, query))
   if (!region && !country) throw new Error(`No outline is available for "${query}".`)
-  const countries = region
-    ? outlines.filter((c) => {
-        const [lon, lat] = mapCountryCentroid(c)
-        const [west, east, south, north] = region.bounds
-        return lon >= west && lon <= east && lat >= south && lat <= north
-      })
-    : [country]
-  if (!countries.length) throw new Error(`No outlines are available for ${region.name}.`)
+  if (region && !outlines.some((c) => {
+    const [lon, lat] = mapCountryCentroid(c)
+    const [west, east, south, north] = region.bounds
+    return lon >= west && lon <= east && lat >= south && lat <= north
+  })) throw new Error(`No outlines are available for ${region.name}.`)
   const highlights = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
   const highlighted = new Set(highlights.map((name) => outlines.find((c) => countryMatches(c, name))).filter(Boolean))
   const all = region ? [] : country.rings.flat()
@@ -1429,6 +1426,18 @@ function mapBase(spec, outlines) {
   const cy = (south + north) / 2
   if (width / height > aspect) { const fittedH = width / aspect; south = cy - fittedH / 2; north = cy + fittedH / 2 }
   else { const fittedW = height * aspect; west = cx - fittedW / 2; east = cx + fittedW / 2 }
+  // Countries to draw: the region's countries, or for a single-country map
+  // the target plus its neighbours (centroid within the fitted extent
+  // padded by 40%), so zooming/panning reveals labelled context around the
+  // target instead of blank ocean. Neighbours draw in neutral land colour.
+  const pad = region ? 0.12 : 0.4
+  const padW = (east - west) * pad
+  const padH = (north - south) * pad
+  const countries = outlines.filter((c) => {
+    if (c === country) return true
+    const [lon, lat] = mapCountryCentroid(c)
+    return lon >= west - padW && lon <= east + padW && lat >= south - padH && lat <= north + padH
+  })
   return { query, region, country, countries, highlighted, west, east, south, north, cx, cy }
 }
 
@@ -1444,8 +1453,43 @@ export function getCountryMapViewport(spec, outlines, view = null) {
 
 let mapClipSequence = 0
 
+// Cached per-country centroid + largest-ring bbox, so label placement and
+// viewport loading never recompute ring geometry on every pan/zoom frame.
+const countryStatsCache = new WeakMap()
+export function mapCountryStats(country) {
+  let stats = countryStatsCache.get(country)
+  if (stats) return stats
+  let best = null
+  for (const ring of country.rings || []) {
+    if (!Array.isArray(ring) || ring.length < 3) continue
+    let west = Infinity
+    let east = -Infinity
+    let south = Infinity
+    let north = -Infinity
+    for (const [lon, lat] of ring) {
+      west = Math.min(west, lon); east = Math.max(east, lon)
+      south = Math.min(south, lat); north = Math.max(north, lat)
+    }
+    // Antimeridian rings span ~360 degrees; their bbox is useless for
+    // area/labelling, so cap the width at the ring's real extent guess.
+    const width = Math.min(east - west, 60)
+    const area = width * (north - south)
+    if (!best || area > best.area) best = { area, west, east, south, north }
+  }
+  stats = { centroid: mapCountryCentroid(country), ...(best || { area: 0, west: 0, east: 0, south: 0, north: 0 }) }
+  countryStatsCache.set(country, stats)
+  return stats
+}
+
 // Area-weighted centroid + bbox of a GeoJSON Polygon/MultiPolygon outer rings.
+const geometryStatsCache = new WeakMap()
 function geometryStats(geom) {
+  if (geom && typeof geom === 'object' && geometryStatsCache.has(geom)) return geometryStatsCache.get(geom)
+  const stats = computeGeometryStats(geom)
+  if (geom && typeof geom === 'object') geometryStatsCache.set(geom, stats)
+  return stats
+}
+function computeGeometryStats(geom) {
   const polygons = geom?.type === 'Polygon' ? [geom.coordinates] : (geom?.type === 'MultiPolygon' ? geom.coordinates : [])
   let best = null
   for (const polygon of polygons) {
@@ -1486,6 +1530,49 @@ function choroFill(p, binIdx, binCount) {
   return { fill: p.accent, opacity: CHORO_OPACITY[idx] }
 }
 
+// Populated places (Natural Earth, lazy chunks — see DiagramBlock):
+// arrays [name, lon, lat, minZoom, capitalTier, pop, country?] from the
+// static chunks, or plain objects in tests. capitalTier 2 = national
+// capital, 1 = state/province capital, 0 = town. Deduped by name+position
+// (a capital arrives in both capitals.json and its country chunk).
+export function normalizeMapPlaces(raw) {
+  const seen = new Set()
+  const out = []
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const place = Array.isArray(item)
+      ? { name: item[0], lon: item[1], lat: item[2], minZoom: item[3], tier: item[4], pop: item[5], country: item[6] }
+      : item
+    const name = String(place?.name || '').trim().slice(0, 40)
+    const lon = Number(place?.lon)
+    const lat = Number(place?.lat)
+    if (!name || !Number.isFinite(lon) || !Number.isFinite(lat)) continue
+    const key = `${mapNameKey(name)}|${lon.toFixed(2)}|${lat.toFixed(2)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      name, lon, lat,
+      minZoom: Number.isFinite(Number(place.minZoom)) ? Number(place.minZoom) : 7,
+      tier: [0, 1, 2].includes(place.tier) ? place.tier : 0,
+      pop: Number(place.pop) || 0,
+      country: place.country || '',
+    })
+  }
+  return out
+}
+
+// Map title that never truncates: shrink a little, then wrap to two (or
+// three) lines. Returns the lines, font size and the plot top that leaves
+// room for them, so "Africa — Mali, Mauritania, Senegal, Guinea
+// highlighted" is fully readable instead of clipped at both ends.
+function mapTitleLayout(title) {
+  const text = String(title || '').trim()
+  if (text.length <= 42) return { lines: [text], size: 14, top: 42 }
+  if (text.length <= 50) return { lines: [text], size: 12, top: 42 }
+  const two = wrapWords(text, 46)
+  if (two.length <= 2) return { lines: two, size: 12.5, top: 56 }
+  return { lines: wrapWords(text, 54).slice(0, 3), size: 11.5, top: 68 }
+}
+
 function countryMap(spec, p, outlines, context = {}) {
   const st = diagramStyle(p)
   const base = mapBase(spec, outlines)
@@ -1494,12 +1581,23 @@ function countryMap(spec, p, outlines, context = {}) {
   const W = 380
   const H = 300
   const left = 22
-  const top = 42
   const plotW = 336
-  const plotH = 208
-  const project = ([lon, lat]) => [left + (lon - view.west) / (view.east - view.west) * plotW, top + (view.north - lat) / (view.north - view.south) * plotH]
   const highlightTitle = [...highlighted].map((c) => c.name).join(', ')
   const title = spec.title || (region ? `${region.name}${highlighted.size ? ` — ${highlightTitle} highlighted` : ' — schematic map'}` : `${country.name} — schematic map`)
+  const titleLayout = mapTitleLayout(title)
+  const top = titleLayout.top
+  const plotH = 250 - top
+  const project = ([lon, lat]) => [left + (lon - view.west) / (view.east - view.west) * plotW, top + (view.north - lat) / (view.north - view.south) * plotH]
+  const pxPerDeg = plotW / Math.max(0.01, view.east - view.west)
+  // Context countries are neighbours outside the named region (or around a
+  // single-country target): drawn and labelled, but never counted as
+  // choropleth "no data" and never accent-filled.
+  const isContext = (c) => {
+    if (!region) return c !== country
+    const [lon, lat] = mapCountryStats(c).centroid
+    const [west, east, south, north] = region.bounds
+    return !(lon >= west && lon <= east && lat >= south && lat <= north)
+  }
   const clipId = `radius-map-clip-${++mapClipSequence}`
 
   // Choropleth: values come only from the spec; code bins + legends them.
@@ -1511,7 +1609,69 @@ function countryMap(spec, p, outlines, context = {}) {
   }
   const statesMode = needsAdmin1(spec)
   const hlStates = new Set(highlightedStates(spec).map(mapNameKey))
-  const details = (statesMode || context.mapView?.scale >= 2.5) && Array.isArray(context.mapRegions) ? context.mapRegions : []
+  // Admin-1 detail whenever it has been loaded (loading is viewport-based
+  // in DiagramBlock): boundaries for every visible country, not only the
+  // highlighted one. Labels are progressive by on-screen size below.
+  const details = Array.isArray(context.mapRegions) ? context.mapRegions : []
+  const places = normalizeMapPlaces(context.places)
+  const overlay = historicalOverlay(spec)
+  const hasOverlay = overlay.routes.length || overlay.regions.length || overlay.arrows.length
+
+  // Unified label declutter: every label (overlay, pin, highlighted,
+  // country, capital, state/province, town) competes in one greedy pass,
+  // highest priority first, so labels never overlap each other. Each
+  // candidate tries several offsets; a dropped label simply appears at a
+  // deeper zoom when there is room.
+  const labelQueue = []
+  const queueLabel = (item) => { if (item.text) labelQueue.push(item) }
+  const renderLabels = () => {
+    const placed = []
+    const collides = (r) => placed.some((q) => r.x < q.x + q.w + 1 && r.x + r.w + 1 > q.x && r.y < q.y + q.h + 1 && r.y + r.h + 1 > q.y)
+    const sorted = [...labelQueue].sort((a, b) => (a.priority - b.priority) || ((b.score || 0) - (a.score || 0)))
+    // Spiral of label-centre offsets around the anchor, nearest first, so
+    // a label slides to the nearest free space instead of being dropped
+    // because its few hand-picked spots were taken. Spread is wider for
+    // high-priority labels (overlay, pins, capitals, countries).
+    const offsetsFor = (item) => {
+      const spread = item.spread || (item.priority === 0 ? 52 : item.priority <= 2 ? 46 : 36)
+      const offsets = []
+      for (const dy of [0, -13, 13, -26, 26, -39, 39]) {
+        for (const dx of [0, 16, -16, 32, -32, 48, -48]) {
+          if (Math.hypot(dx, dy) <= spread) offsets.push([dx, dy])
+        }
+      }
+      return offsets.sort((a, b) => (Math.hypot(a[0], a[1]) + (a[1] < 0 ? 2 : 0)) - (Math.hypot(b[0], b[1]) + (b[1] < 0 ? 2 : 0)))
+    }
+    let svg = ''
+    for (const item of sorted) {
+      if (placed.length >= 72) break
+      const texts = [item.text, ...(item.alt && item.alt !== item.text ? [item.alt] : [])]
+      let done = false
+      for (const text of texts) {
+        if (done) break
+        const w = text.length * item.size * 0.62 + 4
+        const h = item.size + 3
+        for (const [dx, dy] of offsetsFor(item)) {
+          const cx = item.x + dx
+          const ly = item.y + dy
+          const rect = { x: cx - w / 2, y: ly - item.size, w, h }
+          if (rect.x < left + 1 || rect.x + w > left + plotW - 1 || rect.y < top + 1 || rect.y + h > top + plotH - 1) continue
+          if (collides(rect)) continue
+          placed.push(rect)
+          if (item.dot) svg += item.dot
+          if ((item.leader || item.dot) && Math.hypot(dx, dy) > 14) {
+            svg += line(item.x, item.y - 3, cx, ly - 3, p.sub, 0.7)
+          }
+          svg += T(cx, ly, text, { size: item.size, weight: item.weight || 600, fill: item.fill || p.text, halo: item.halo })
+          done = true
+          break
+        }
+      }
+      if (!done && item.dotAlways) svg += item.dot
+    }
+    return svg
+  }
+
   // Country-level choropleth (continent/region maps) fills countries; a
   // single-country choropleth fills its states once admin-1 data arrives.
   const countryChoro = !!binning && (!!region || !statesMode)
@@ -1534,11 +1694,12 @@ function countryMap(spec, p, outlines, context = {}) {
   let missingCount = 0
   for (const c of countries) {
     const entry = countryChoro ? valueFor(c.name) || (c.aliases || []).map(valueFor).find(Boolean) : null
-    if (countryChoro && !entry) missingCount++
-    const selected = !region || highlighted.has(c)
+    const contextCountry = isContext(c)
+    if (countryChoro && !entry && !contextCountry) missingCount++
+    const selected = highlighted.has(c) || (!region && c === country)
     const d = ringPath(hiRingsFor(c) || c.rings, project, view)
     if (!d) continue
-    if (countryChoro) {
+    if (countryChoro && !contextCountry) {
       const f = entry ? choroFill(p, choroplethBinIndex(entry.value, binning.bins), binning.bins.length) : choroFill(p, -1, 0)
       shapes += `<path d="${d}" fill-rule="evenodd" fill="${f.fill}" fill-opacity="${f.opacity}" stroke="${p.sub}" stroke-opacity="0.7" stroke-width="0.6" stroke-linejoin="round"/>`
     } else if (statesMode && details.length && selected) {
@@ -1550,11 +1711,14 @@ function countryMap(spec, p, outlines, context = {}) {
     }
   }
 
-  // Admin-1 states/provinces. In states mode they are the map: highlighted
-  // states in accent, choropleth bins by value, the rest neutral. In Explore
-  // zoom (no states request) they stay as outline detail, as before.
-  const labelCandidates = []
+  // Admin-1 states/provinces for EVERY loaded country. In states mode the
+  // target country's states are the map: highlighted states in accent,
+  // choropleth bins by value, the rest neutral. Otherwise (Explore zoom,
+  // region maps) they are outline detail with progressive labels: a
+  // state/province name appears when its on-screen size can carry it, in
+  // every country, not only the highlighted one.
   const detailByKey = new Map()
+  const admin1Names = new Set()
   for (const detail of details) {
     const selectedCountry = region
       ? [...highlighted].some((c) => String(c.id) === String(detail.countryNumeric) || countryMatches(c, detail.countryName))
@@ -1565,7 +1729,7 @@ function countryMap(spec, p, outlines, context = {}) {
     const displayName = state ? state.name : detail.name
     detailByKey.set(mapNameKey(displayName), { detail, stats, displayName })
     const isHl = hlStates.has(mapNameKey(displayName))
-    const entry = binning && statesMode ? valueFor(displayName) : null
+    const entry = binning && statesMode && selectedCountry ? valueFor(displayName) : null
     if (binning && statesMode && selectedCountry && !entry) missingCount++
     for (const polygon of stats.polygons) {
       const ring = polygon?.[0]
@@ -1582,20 +1746,52 @@ function countryMap(spec, p, outlines, context = {}) {
         else { fill = p.sub; opacity = 0.07 }
         shapes += `<path d="${d}" fill="${fill}" fill-opacity="${opacity}" stroke="${isHl ? p.accent : p.sub}" stroke-opacity="${isHl ? '1' : '0.65'}" stroke-width="${isHl ? '1.4' : '0.6'}" stroke-linejoin="round"/>`
       } else {
-        shapes += `<path d="${d}" fill="none" stroke="${selectedCountry ? p.accent : p.sub}" stroke-opacity="${selectedCountry ? '0.9' : '0.72'}" stroke-width="${selectedCountry ? '0.72' : '0.48'}" stroke-linejoin="round"/>`
+        shapes += `<path d="${d}" fill="none" stroke="${selectedCountry ? p.accent : p.sub}" stroke-opacity="${selectedCountry ? '0.85' : '0.66'}" stroke-width="${selectedCountry ? '0.72' : '0.48'}" stroke-linejoin="round"/>`
       }
     }
-    if (selectedCountry && (statesMode || context.mapView?.scale >= 9)) {
-      labelCandidates.push({ name: displayName, abbr: state?.abbr || '', stats, isHl, entry })
+    if (spec.labels === false) continue
+    const [cx, cy] = project(stats.centroid)
+    const bboxW = Math.abs(stats.east - stats.west) * pxPerDeg
+    const bboxH = Math.abs(stats.north - stats.south) * pxPerDeg
+    if (cx < left - 30 || cx > left + plotW + 30 || cy < top - 20 || cy > top + plotH + 20) continue
+    const statesOverview = statesMode && selectedCountry
+    const size = isHl ? 9.5 : view.scale >= 4 ? 9.5 : 8.5
+    const showValue = entry && choro.values.size <= 15
+    const full = showValue ? `${displayName} ${formatMapValue(entry.value)}` : displayName
+    const fullW = full.length * size * 0.62
+    // Progressive reveal: full name when it fits (or in states mode, where
+    // labels are the point), abbreviation for small Nigerian states, and
+    // nothing yet for tiny provinces — they label themselves on zoom.
+    let text = null
+    let alt = null
+    if (statesOverview || isHl || entry || bboxW >= fullW + 6 || (view.scale >= 3 && bboxW >= 24 && bboxH >= 14)) {
+      text = full
+      alt = state?.abbr || null
+    } else if (state?.abbr && bboxW >= 16 && bboxH >= 12) {
+      text = state.abbr
+    } else if (bboxW >= 36 && bboxH >= 20) {
+      text = full
     }
+    if (!text) continue
+    if (bboxH < 11 && !statesOverview && !isHl) continue
+    admin1Names.add(mapNameKey(displayName))
+    const darkFill = isHl || (entry && binning && choroFill(p, choroplethBinIndex(entry.value, binning.bins), binning.bins.length).opacity > 0.6)
+    queueLabel({
+      text, alt, x: cx, y: cy + size * 0.35, size,
+      weight: isHl ? 700 : 600,
+      fill: darkFill ? p.bg : p.text,
+      halo: darkFill ? undefined : p.bg,
+      priority: isHl || entry ? 1 : statesOverview ? 3 : 4,
+      score: (selectedCountry ? 1000 : 0) + Math.min(900, stats.area * pxPerDeg * pxPerDeg / 40),
+      leader: isHl || !!entry,
+    })
   }
 
   // Historical schematic overlay: approximate routes / regions / arrows
-  // over the real boundaries. Labels are collected and drawn last so they
-  // sit above state labels and pins.
-  const overlay = historicalOverlay(spec)
-  let overlayLabels = ''
-  if (overlay.regions.length || overlay.routes.length || overlay.arrows.length) {
+  // over the real boundaries. Its labels enter the same declutter queue at
+  // the highest priority, with halo + offset tries, so they never sit on
+  // top of each other at overview zoom.
+  if (hasOverlay) {
     const hatchId = `${clipId}-hatch`
     shapes += `<defs><pattern id="${hatchId}" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="${p.accent}" fill-opacity="0.13"/><line x1="0" y1="0" x2="0" y2="9" stroke="${p.accent}" stroke-opacity="0.4" stroke-width="2"/></pattern></defs>`
     const smooth = (pts) => {
@@ -1616,17 +1812,22 @@ function countryMap(spec, p, outlines, context = {}) {
       const py = size * 0.42 * Math.cos(angle)
       return `<polygon points="${r1(x)},${r1(y)} ${r1(bx + px)},${r1(by - py)} ${r1(bx - px)},${r1(by + py)}" fill="${colour}" stroke="${p.bg}" stroke-width="1.2" stroke-linejoin="round"/>`
     }
-    const overlayLabel = (x, y, label) => {
+    const overlayLabel = (x, y, label, score = 0) => {
       if (!label) return
-      overlayLabels += T(clamp(x, left + 34, left + plotW - 34), clamp(y, top + 10, top + plotH - 6), label, { size: 10.5, weight: 700, fill: p.text, halo: p.bg })
+      queueLabel({
+        text: label, x, y, size: 10.5, weight: 700, fill: p.text, halo: p.bg,
+        priority: 0, score,
+      })
     }
     for (const regionShape of overlay.regions) {
       const pts = regionShape.polygon.map(project)
       const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'} ${r1(x)} ${r1(y)}`).join(' ') + ' Z'
       shapes += `<path d="${d}" fill="url(#${hatchId})" stroke="${p.accent}" stroke-width="1.8" stroke-dasharray="7 4" stroke-linejoin="round"/>`
-      const cx = pts.reduce((sum, q) => sum + q[0], 0) / pts.length
-      const cy = pts.reduce((sum, q) => sum + q[1], 0) / pts.length
-      overlayLabel(cx, cy, regionShape.label)
+      const [cx, cy] = regionShape.labelAt
+        ? project(regionShape.labelAt)
+        : [pts.reduce((sum, q) => sum + q[0], 0) / pts.length,
+          pts.reduce((sum, q) => sum + q[1], 0) / pts.length]
+      overlayLabel(cx, cy, regionShape.label, 100)
     }
     for (const route of overlay.routes) {
       const pts = route.points.map(project)
@@ -1642,7 +1843,7 @@ function countryMap(spec, p, outlines, context = {}) {
       const mid = pts[Math.floor(pts.length / 2)]
       const prev = pts[Math.max(0, Math.floor(pts.length / 2) - 1)]
       const angle = Math.atan2(mid[1] - prev[1], mid[0] - prev[0])
-      overlayLabel(mid[0] - Math.sin(angle) * 13, mid[1] + Math.cos(angle) * 13 - 4, route.label)
+      overlayLabel(mid[0] - Math.sin(angle) * 14, mid[1] + Math.cos(angle) * 14 - 4, route.label, 50)
     }
     for (const move of overlay.arrows) {
       const [x1, y1] = project(move.from)
@@ -1659,67 +1860,77 @@ function countryMap(spec, p, outlines, context = {}) {
       shapes += `<path d="${d}" fill="none" stroke="${p.bg}" stroke-opacity="0.85" stroke-width="6" stroke-linecap="round"/>`
       shapes += `<path d="${d}" fill="none" stroke="${p.accent}" stroke-width="3.2" stroke-linecap="round"/>`
       shapes += head(x2, y2, Math.atan2(y2 - cy, x2 - cx), p.accent)
-      overlayLabel((mx + cx) / 2, (my + cy) / 2 - 6, move.label)
+      overlayLabel((mx + cx) / 2, (my + cy) / 2 - 6, move.label, 40)
     }
   }
 
-  // State labels: full name where it fits, abbreviation where it does not,
-  // greedy collision avoidance (highlighted states first, then largest).
-  // A highlighted label that cannot sit inside its state is offset with a
-  // leader line instead of being dropped or overlapping a neighbour.
-  if (labelCandidates.length && spec.labels !== false) {
-    const placed = []
-    const collides = (r) => placed.some((q) => r.x < q.x + q.w && r.x + r.w > q.x && r.y < q.y + q.h && r.y + r.h > q.y)
-    const sorted = [...labelCandidates].sort((a, b) =>
-      (Number(b.isHl) - Number(a.isHl))
-      || (Number(!!b.entry) - Number(!!a.entry))
-      || (Number(b.stats.area < 0.4) - Number(a.stats.area < 0.4))
-      || (b.stats.area - a.stats.area))
-    let labelsSvg = ''
-    for (const cand of sorted) {
-      const [cx, cy] = project(cand.stats.centroid)
-      const [bbx1, bby1] = project([cand.stats.west, cand.stats.north])
-      const [bbx2, bby2] = project([cand.stats.east, cand.stats.south])
-      if (view.scale < 3 && (bbx2 < left || bbx1 > left + plotW || bby2 < top || bby1 > top + plotH)) continue
-      const [bx] = project([cand.stats.west, cand.stats.centroid[1]])
-      const [ex] = project([cand.stats.east, cand.stats.centroid[1]])
-      const bboxW = Math.abs(ex - bx)
-      const showValue = cand.entry && choro.values.size <= 15
-      const full = showValue ? `${cand.name} ${formatMapValue(cand.entry.value)}` : cand.name
-      const size = cand.isHl ? 9.5 : 8.5
-      const estW = (t) => t.length * size * 0.64
-      const text = (cand.isHl || view.scale >= 3 || bboxW >= estW(full) + 4 || !cand.abbr) ? full : cand.abbr
-      const w = estW(text) + 4
-      const h = size + 3
-      const bboxH = Math.abs(project([cand.stats.centroid[0], cand.stats.south])[1] - project([cand.stats.centroid[0], cand.stats.north])[1])
-      const offsets = cand.isHl || cand.entry
-        ? (bboxH < 14 ? [[14, -12], [0, -13], [18, 10], [0, 0], [26, 4]] : [[0, 0], [18, -10], [0, -13], [0, 15], [-16, -8], [16, -8], [-16, 12], [16, 12]])
-        : [[0, 0]]
-      const darkFill = cand.isHl || (cand.entry && binning && choroFill(p, choroplethBinIndex(cand.entry.value, binning.bins), binning.bins.length).opacity > 0.6)
-      const labelFillFor = (dx, dy) => (darkFill && dx === 0 && dy === 0 ? p.bg : p.text)
-      let done = false
-      for (const [dx, dy] of offsets) {
-        const lx = view.scale >= 3 ? cx + dx : clamp(cx + dx, left + w / 2, left + plotW - w / 2)
-        const ly = view.scale >= 3 ? cy + dy : clamp(cy + dy, top + h / 2, top + plotH - h / 2)
-        const rect = { x: lx - w / 2, y: ly - h / 2, w, h }
-        if (view.scale < 3 && (rect.y < top - 2 || rect.y + h > top + plotH + 2)) continue
-        if (view.scale < 3 && collides(rect)) continue
-        placed.push(rect)
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4 || Math.abs(lx - cx) > 4) labelsSvg += line(cx, cy, lx, ly - 3, p.sub, 0.8)
-        labelsSvg += T(lx, ly + size * 0.35, text, { size, weight: cand.isHl ? 700 : 600, fill: labelFillFor(dx, dy) })
-        done = true
-        break
-      }
-      if (!done && cand.abbr && text !== cand.abbr) {
-        const w2 = estW(cand.abbr) + 4
-        const rect = { x: cx - w2 / 2, y: cy - h / 2, w: w2, h }
-        if (!collides(rect)) {
-          placed.push(rect)
-          labelsSvg += T(cx, cy + size * 0.35, cand.abbr, { size, weight: 600, fill: p.text })
-        }
-      }
+  // Country names across every continent in view, progressive by size:
+  // highlighted/target first, then large countries, then smaller ones as
+  // zoom gives them room. In states mode the target's own name is skipped
+  // (its states are labelled) and neighbours yield to state labels; under
+  // a historical overlay country names yield to the overlay.
+  if (spec.labels !== false) {
+    for (const c of countries) {
+      const stats = mapCountryStats(c)
+      const [cx, cy] = project(stats.centroid)
+      if (cx < left - 10 || cx > left + plotW + 10 || cy < top - 6 || cy > top + plotH + 6) continue
+      const isTarget = !region && c === country
+      const isHl = highlighted.has(c)
+      if (statesMode && isTarget) continue
+      const bboxW = Math.min(Math.abs(stats.east - stats.west), 70) * pxPerDeg
+      const bboxH = Math.abs(stats.north - stats.south) * pxPerDeg
+      const entry = countryChoro && !isContext(c) ? valueFor(c.name) || (c.aliases || []).map(valueFor).find(Boolean) : null
+      const showValue = entry && choro.values.size <= 15
+      const shortName = { 'United States of America': 'United States', 'Russian Federation': 'Russia', 'Democratic Republic of the Congo': 'DR Congo', 'United Republic of Tanzania': 'Tanzania', 'Republic of the Congo': 'Congo', 'Central African Republic': 'Central African Rep.', 'Bosnia and Herzegovina': 'Bosnia & Herz.', 'Dominican Republic': 'Dominican Rep.' }[c.name] || c.name
+      const text = showValue ? `${shortName} ${formatMapValue(entry.value)}` : shortName
+      const size = isHl || isTarget ? 10 : bboxW > 90 ? 9.5 : 8.5
+      const textW = text.length * size * 0.62
+      if (!isHl && !isTarget && !entry && (bboxW < Math.max(24, textW * 0.62) || bboxH < 13)) continue
+      queueLabel({
+        text, x: cx, y: cy + size * 0.35, size,
+        weight: isHl || isTarget ? 700 : 600,
+        fill: p.text, halo: p.bg,
+        priority: isHl || isTarget || entry ? 1 : hasOverlay ? 6 : statesMode ? 6 : 3,
+        score: Math.min(2000, bboxW * bboxH / 30),
+      })
     }
-    shapes += labelsSvg
+  }
+
+  // Populated places: national capitals first, then state/province
+  // capitals, then major towns, revealed progressively by zoom using
+  // Natural Earth's own min_zoom guidance calibrated to screen scale.
+  // Zooming into Nigeria (or anywhere) fills in towns inside the states;
+  // a world map labels capitals on every continent as it zooms.
+  if (spec.labels !== false && places.length && !hasOverlay) {
+    const effZoom = Math.log2(Math.max(0.2, pxPerDeg))
+    const sortedPlaces = [...places].sort((a, b) => (b.tier - a.tier) || (a.minZoom - b.minZoom) || (b.pop - a.pop))
+    let queued = 0
+    for (const place of sortedPlaces) {
+      if (queued >= 140) break
+      if (place.lon < view.west || place.lon > view.east || place.lat < view.south || place.lat > view.north) continue
+      const threshold = effZoom + (place.tier === 2 ? 2.9 : place.tier === 1 ? 1.9 : 1.3)
+      if (place.minZoom > threshold) continue
+      if (statesMode && view.scale < 2 && place.tier < 2) continue
+      const [x, y] = project([place.lon, place.lat])
+      const size = place.tier === 2 ? 9.5 : 8.5
+      const dot = `<circle cx="${r1(x)}" cy="${r1(y)}" r="${place.tier === 2 ? 3.1 : 2.3}" fill="${place.tier === 2 ? p.accent : p.text}" stroke="${p.bg}" stroke-width="1.4"/>`
+      // A town sharing its state's name (Lagos, Kano...) needs no second
+      // label at overview; the dot still marks the city.
+      const duplicateState = admin1Names.has(mapNameKey(place.name)) && view.scale < 4
+      if (duplicateState) {
+        if (place.tier >= 1) shapes += dot
+        continue
+      }
+      queued++
+      queueLabel({
+        text: place.name, x, y: y + 3, size,
+        weight: place.tier === 2 ? 700 : 600,
+        fill: p.text, halo: p.bg,
+        priority: statesMode && place.tier === 2 ? 2 : statesMode ? 7 : place.tier === 2 ? 2 : place.tier === 1 ? 4 : 6,
+        score: place.tier * 500 + Math.log10(Math.max(10, place.pop)) * 40 - place.minZoom * 10,
+        dot, dotAlways: place.tier === 2,
+      })
+    }
   }
 
   // Pins: explicit lon/lat, or by state/region name (pin at its centroid).
@@ -1737,18 +1948,15 @@ function countryMap(spec, p, outlines, context = {}) {
     const [x, y] = project([lon, lat])
     const label = String(loc.label || loc.name || loc.state || '').slice(0, 40)
     shapes += `<circle cx="${r1(x)}" cy="${r1(y)}" r="4.6" fill="${st.sphere}" stroke="${p.bg}" stroke-width="2"/>`
-    if (label) shapes += T(x + 7, y - 7, label, { size: 11, weight: 700, anchor: 'start', fill: p.text })
-  }
-  if (!statesMode) {
-    for (const c of highlighted) {
-      if (!countries.includes(c)) continue
-      const [x, y] = project(mapCountryCentroid(c))
-      shapes += T(x, y, c.name, { size: 9, weight: 700, fill: p.text, halo: p.bg })
+    if (label) {
+      queueLabel({
+        text: label, x, y: y - 7, size: 11, weight: 700, fill: p.text, halo: p.bg,
+        priority: hasOverlay ? 0 : 1, score: hasOverlay ? 60 : 500,
+      })
     }
   }
-
-  shapes += overlayLabels
-  let body = st.defs + T(W / 2, 22, String(title), { size: 14, weight: 700, fill: p.text })
+  shapes += renderLabels()
+  let body = st.defs + titleLayout.lines.map((ln, i) => T(W / 2, 22 + i * (titleLayout.size + 3) - (titleLayout.lines.length - 1) * 4, ln, { size: titleLayout.size, weight: 700, fill: p.text })).join('')
   body += `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}" rx="6" fill="${st.ocean}"/><g clip-path="url(#${clipId})">${shapes}</g><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}" rx="6" fill="none" stroke="${p.sub}" stroke-opacity="0.45" stroke-width="1"/>`
 
   // Choropleth legend: one swatch per bin plus a neutral "No data" swatch
@@ -1767,8 +1975,10 @@ function countryMap(spec, p, outlines, context = {}) {
       body += T(x + 16, y + 4, item.label, { size: 8.5, anchor: 'start', fill: p.text })
     })
   }
-  const attribution = details.length ? 'Natural Earth (public domain) boundaries' : 'Natural Earth (public domain) boundaries'
-  const overlayNote = overlay.routes.length || overlay.regions.length || overlay.arrows.length ? ' • historical overlay schematic' : ''
+  const attribution = places.length
+    ? 'Natural Earth (public domain) boundaries & places'
+    : 'Natural Earth (public domain) boundaries'
+  const overlayNote = hasOverlay ? ' • historical overlay schematic' : ''
   body += T(W / 2, H - 12, `Schematic map • ${attribution}${overlayNote}`, { size: 9, fill: p.sub })
   return wrap(W, H, body)
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport, mapCountryCentroid } from './diagrams.js'
-import { mapNameKey, countryMatches, findMapRegion } from './mapRegions.js'
+import { renderDiagram, prepareFreeSvg, inferType, DIAGRAM_TYPES, getCountryMapViewport, mapCountryStats } from './diagrams.js'
+import { mapNameKey, countryMatches } from './mapRegions.js'
 import { needsAdmin1 } from './diagramMaps.js'
 import { renderGraph } from './graphs.js'
 import { parseLoose } from './jsonLoose.js'
@@ -302,11 +302,51 @@ const loadAdmin1Index = () => {
   if (!admin1IndexPromise) admin1IndexPromise = fetch(`${import.meta.env.BASE_URL}admin1/index.json`).then((r) => {
     if (!r.ok) throw new Error('Admin-1 index unavailable')
     return r.json()
-  })
+  }).catch((e) => { admin1IndexPromise = undefined; throw e })
   return admin1IndexPromise
+}
+// Country name/alias -> ISO code, built once from the admin-1 index; the
+// same codes name the countries/, admin1/ and places/ chunks.
+let codeByNamePromise
+const loadCodeByName = () => {
+  if (!codeByNamePromise) {
+    codeByNamePromise = loadAdmin1Index().then((byCode) => {
+      const map = new Map()
+      for (const [code, info] of Object.entries(byCode)) map.set(mapNameKey(info.name), code)
+      return map
+    }).catch((e) => { codeByNamePromise = undefined; throw e })
+  }
+  return codeByNamePromise
+}
+const codeForCountry = (codeByName, country) => {
+  for (const name of [country.name, ...(country.aliases || [])]) {
+    const code = codeByName.get(mapNameKey(name))
+    if (code) return code
+  }
+  return null
 }
 const admin1DataCache = new Map()
 const countryOutlineCache = new Map()
+const placesDataCache = new Map()
+let capitalsPromise
+const loadCapitals = () => {
+  if (!capitalsPromise) capitalsPromise = fetch(`${import.meta.env.BASE_URL}places/capitals.json`).then((r) => {
+    if (!r.ok) throw new Error('Capitals unavailable')
+    return r.json()
+  }).then((data) => data?.places || []).catch((e) => { capitalsPromise = undefined; throw e })
+  return capitalsPromise
+}
+const fetchChunk = (cache, code, path) => {
+  let request = cache.get(code)
+  if (!request) {
+    request = fetch(`${import.meta.env.BASE_URL}${path}/${code}.json`).then((r) => {
+      if (!r.ok) throw new Error(`${path} unavailable for ${code}`)
+      return r.json()
+    }).catch((e) => { cache.delete(code); throw e })
+    cache.set(code, request)
+  }
+  return request
+}
 
 function CountryMapView({ spec, c, print, countryOutlines }) {
   const pal = useMemo(() => paletteFrom(c), [c.text, c.subtext, c.accent, c.surfaceAlt, c.border])
@@ -314,6 +354,7 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
   const [view, setView] = useState(null)
   const [mapRegions, setMapRegions] = useState([])
   const [hiOutlines, setHiOutlines] = useState(() => new Map())
+  const [places, setPlaces] = useState([])
   const [detailStatus, setDetailStatus] = useState('')
   const boxRef = useRef(null)
   const viewRef = useRef(view)
@@ -322,32 +363,50 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
   const pinchDistance = useRef(0)
   const requested = useRef(new Set())
   const requestedHi = useRef(new Set())
+  const requestedPlaces = useRef(new Set())
+  const requestedCapitals = useRef(false)
 
   const out = useMemo(() => {
-    try { return { ok: renderDiagram(spec, pal, { countryOutlines, mapView: view, mapRegions, hiOutlines }) } }
+    try { return { ok: renderDiagram(spec, pal, { countryOutlines, mapView: view, mapRegions, hiOutlines, places }) } }
     catch (e) { return { err: e.message || 'Map could not be drawn.' } }
-  }, [spec, pal, countryOutlines, view, mapRegions, hiOutlines])
+  }, [spec, pal, countryOutlines, view, mapRegions, hiOutlines, places])
   const viewport = useMemo(() => {
     try { return getCountryMapViewport(spec, countryOutlines, view) } catch (e) { return null }
   }, [spec, countryOutlines, view])
 
-  // Countries whose detailed geometry is worth loading for this view:
-  // the target country and highlighted countries first, then countries
-  // whose centroid is inside the viewport (largest first).
+  // Countries whose detailed geometry is worth loading for this view: the
+  // target and highlighted countries first, then every country whose
+  // bounding box intersects the viewport (not just centroid-inside, which
+  // missed large countries at the edge), ordered by how much of the
+  // viewport they cover. This is what makes admin-1 states and towns
+  // appear inside EVERY visible country when zooming — previously the
+  // first few countries in list order filled the cap and the rest of the
+  // continent stayed blank. Caps keep each zoom step to a handful of
+  // small cached chunks; panning loads the next set.
   const countriesForDetail = (cap, includeVisible) => {
     if (!viewport || !Array.isArray(countryOutlines)) return []
-    const region = findMapRegion(spec.country || spec.name)
     const selectedNames = Array.isArray(spec.highlight) ? spec.highlight : (Array.isArray(spec.countries) ? spec.countries : [])
     const selected = new Set(selectedNames.map(mapNameKey))
     const target = countryOutlines.find((country) => countryMatches(country, spec.country || spec.name))
     const isSelected = (country) => country === target
       || [country.name, ...(country.aliases || [])].some((n) => selected.has(mapNameKey(n)))
-    return countryOutlines.filter((country) => {
-      if (isSelected(country)) return true
-      if (!includeVisible || !region) return false
-      const [lon, lat] = mapCountryCentroid(country)
-      return lon >= viewport.west && lon <= viewport.east && lat >= viewport.south && lat <= viewport.north
-    }).sort((a, b) => Number(isSelected(b)) - Number(isSelected(a))).slice(0, cap)
+    const scored = []
+    for (const country of countryOutlines) {
+      const sel = isSelected(country)
+      if (!sel && !includeVisible) continue
+      const stats = mapCountryStats(country)
+      const overlapW = Math.min(stats.east, viewport.east) - Math.max(stats.west, viewport.west)
+      const overlapH = Math.min(stats.north, viewport.north) - Math.max(stats.south, viewport.south)
+      const overlap = overlapW > 0 && overlapH > 0 ? overlapW * overlapH : 0
+      if (!sel && overlap <= 0) continue
+      const [lon, lat] = stats.centroid
+      const centreDist = Math.hypot(lon - viewport.cx, lat - viewport.cy)
+      scored.push({ country, sel, overlap, centreDist })
+    }
+    return scored
+      .sort((a, b) => (Number(b.sel) - Number(a.sel)) || (b.overlap - a.overlap) || (a.centreDist - b.centreDist))
+      .slice(0, cap)
+      .map((entry) => entry.country)
   }
 
   // High-fidelity country boundaries (Natural Earth 1:10m outer rings in
@@ -358,32 +417,24 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
   // outlines draw instantly and are replaced as chunks arrive; a failed
   // chunk simply leaves the coarse outline in place.
   useEffect(() => {
-    if (!viewport || !Array.isArray(countryOutlines)) return
+    if (!viewport || !Array.isArray(countryOutlines)) return undefined
     const scale = view?.scale || 1
-    const visible = countriesForDetail(14, explore && scale >= 1.8)
-    if (!visible.length) return
+    const visible = countriesForDetail(16, explore && scale >= 1.6)
+    if (!visible.length) return undefined
+    let live = true
     const load = async () => {
-      const byName = await loadAdmin1Index()
+      const codeByName = await loadCodeByName()
       const jobs = visible.map((country) => {
-        const names = [country.name, ...(country.aliases || [])]
-        const match = Object.entries(byName).find(([, info]) => names.some((name) => mapNameKey(name) === mapNameKey(info.name)))
-        if (!match) return null
-        const [code] = match
-        if (requestedHi.current.has(code)) return null
+        const code = codeForCountry(codeByName, country)
+        if (!code || requestedHi.current.has(code)) return null
         requestedHi.current.add(code)
-        let request = countryOutlineCache.get(code)
-        if (!request) {
-          request = fetch(`${import.meta.env.BASE_URL}countries/${code}.json`).then((r) => {
-            if (!r.ok) throw new Error(`Country outline unavailable for ${code}`)
-            return r.json()
-          })
-          countryOutlineCache.set(code, request)
-        }
-        return request.then((data) => ({ country, rings: data?.rings })).catch(() => null)
+        return fetchChunk(countryOutlineCache, code, 'countries')
+          .then((data) => ({ country, rings: data?.rings }))
+          .catch(() => { requestedHi.current.delete(code); return null })
       }).filter(Boolean)
       if (!jobs.length) return
       const result = (await Promise.all(jobs)).filter((x) => Array.isArray(x?.rings) && x.rings.length)
-      if (!result.length) return
+      if (!live || !result.length) return
       setHiOutlines((prev) => {
         const next = new Map(prev)
         result.forEach(({ country, rings }) => next.set(mapNameKey(country.name), rings))
@@ -391,61 +442,94 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
       })
     }
     load().catch(() => {})
+    return () => { live = false }
   }, [explore, view?.scale, view?.cx, view?.cy, viewport, countryOutlines, spec])
 
-  // Load Natural Earth admin-1 state/province geometry lazily: immediately
-  // when the spec asks for states/a state choropleth, otherwise only after
-  // the user enters Explore and zooms in. Each country is a separate chunk.
+  // Natural Earth admin-1 state/province geometry, lazily: immediately for
+  // the target/highlighted countries when the spec asks for states, and
+  // for every visible country (viewport-capped) once the student zooms in
+  // Explore — states inside all countries on screen, not only highlighted
+  // ones. Each country is a separate cached chunk.
   useEffect(() => {
     const scale = view?.scale || 1
     const wantStates = needsAdmin1(spec)
-    if ((!wantStates && (!explore || scale < 2.5)) || !viewport || !Array.isArray(countryOutlines)) return
-    const visible = countriesForDetail(8, true)
+    if ((!wantStates && (!explore || scale < 1.8)) || !viewport || !Array.isArray(countryOutlines)) return undefined
+    const visible = countriesForDetail(12, explore)
+    if (!visible.length) return undefined
+    let live = true
     const load = async () => {
-      const byName = await loadAdmin1Index()
+      const codeByName = await loadCodeByName()
       const jobs = visible.map((country) => {
-        const names = [country.name, ...(country.aliases || [])]
-        const match = Object.entries(byName).find(([, info]) => names.some((name) => mapNameKey(name) === mapNameKey(info.name)))
-        if (!match) return null
-        const [code, info] = match
-        const key = code
-        if (requested.current.has(key)) return null
-        requested.current.add(key)
-        let request = admin1DataCache.get(code)
-        if (!request) {
-          request = fetch(`${import.meta.env.BASE_URL}admin1/${code}.json`).then((r) => {
-            if (!r.ok) throw new Error(`Admin-1 data unavailable for ${code}`)
-            return r.json()
-          })
-          admin1DataCache.set(code, request)
-        }
-        return request.then((collection) => ({ collection, country, info })).catch(() => null)
+        const code = codeForCountry(codeByName, country)
+        if (!code || requested.current.has(code)) return null
+        requested.current.add(code)
+        return fetchChunk(admin1DataCache, code, 'admin1')
+          .then((collection) => ({ collection, country, code, name: country.name }))
+          .catch(() => { requested.current.delete(code); return null })
       }).filter(Boolean)
       if (!jobs.length) return
-      setDetailStatus('Loading state and province boundaries…')
+      if (explore) setDetailStatus('Loading state and province boundaries…')
       const result = (await Promise.all(jobs)).filter((x) => x?.collection?.features?.length)
+      if (!live) return
       if (!result.length) {
-        setDetailStatus('Detailed state/province boundaries are not available for this view.')
+        if (explore) setDetailStatus('')
         return
       }
       setMapRegions((prev) => {
         const keyed = new Map(prev.map((r) => [`${r.countryCode}:${r.id}`, r]))
-        result.forEach(({ collection, country, info }) => collection.features.forEach((feature, index) => {
-          const id = feature.properties?.i || `${info.name}-${index}`
-          keyed.set(`${info.name}:${id}`, {
+        result.forEach(({ collection, country, code, name }) => collection.features.forEach((feature, index) => {
+          const id = feature.properties?.i || `${name}-${index}`
+          keyed.set(`${code}:${id}`, {
             id,
             name: feature.properties?.n || feature.properties?.name || id,
-            countryCode: info.name,
-            countryName: info.name,
+            countryCode: code,
+            countryName: name,
             countryNumeric: country.id,
             geometry: feature.geometry,
           })
         }))
         return [...keyed.values()]
       })
-      setDetailStatus(`Loaded detailed boundaries for ${result.map((x) => x.info.name).join(', ')}.`)
+      if (explore) setDetailStatus('')
     }
-    load().catch(() => setDetailStatus('Could not load detailed boundaries. Try zooming again.'))
+    load().catch(() => { if (live && explore) setDetailStatus('Could not load detailed boundaries. Try zooming again.') })
+    return () => { live = false }
+  }, [explore, view?.scale, view?.cx, view?.cy, viewport, countryOutlines, spec])
+
+  // Populated places (Natural Earth): one small capitals chunk labels
+  // national capitals on every continent; per-country town chunks load
+  // for the target/highlighted countries straight away and for visible
+  // countries as the student zooms, so towns appear inside states.
+  useEffect(() => {
+    if (!viewport || !Array.isArray(countryOutlines)) return undefined
+    const scale = view?.scale || 1
+    let live = true
+    const addPlaces = (incoming) => {
+      if (!live || !incoming.length) return
+      setPlaces((prev) => [...prev, ...incoming])
+    }
+    if (!requestedCapitals.current) {
+      requestedCapitals.current = true
+      loadCapitals().then(addPlaces).catch(() => { requestedCapitals.current = false })
+    }
+    const visible = countriesForDetail(10, explore && scale >= 1.4)
+    if (visible.length) {
+      const load = async () => {
+        const codeByName = await loadCodeByName()
+        const jobs = visible.map((country) => {
+          const code = codeForCountry(codeByName, country)
+          if (!code || requestedPlaces.current.has(code)) return null
+          requestedPlaces.current.add(code)
+          return fetchChunk(placesDataCache, code, 'places')
+            .then((data) => data?.places || [])
+            .catch(() => { requestedPlaces.current.delete(code); return [] })
+        }).filter(Boolean)
+        if (!jobs.length) return
+        addPlaces((await Promise.all(jobs)).flat())
+      }
+      load().catch(() => {})
+    }
+    return () => { live = false }
   }, [explore, view?.scale, view?.cx, view?.cy, viewport, countryOutlines, spec])
 
   const zoomAt = (factor, fx = 0.5, fy = 0.5) => {
@@ -503,7 +587,7 @@ function CountryMapView({ spec, c, print, countryOutlines }) {
     setView({ scale: viewport.scale, cx: viewport.cx - dx, cy: viewport.cy + dy })
   }
   const onPointerUp = (e) => { pointers.current.delete(e.pointerId); pinchDistance.current = 0 }
-  const getOut = () => renderDiagram(spec, EXPORT_PAL, { countryOutlines, mapView: view, mapRegions, hiOutlines })
+  const getOut = () => renderDiagram(spec, EXPORT_PAL, { countryOutlines, mapView: view, mapRegions, hiOutlines, places })
   if (out.err) return <Note c={c} text={out.err} />
   return (
     <Frame c={c}>
