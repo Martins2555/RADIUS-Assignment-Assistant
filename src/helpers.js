@@ -2,6 +2,7 @@ import { fixText } from './textFix.js'
 import { normalizeDrawings, stripDiagrams } from './DiagramBlock.jsx'
 import { tidyStreaming } from './streamClean.js'
 import { stripReplyTag } from './replyTag.js'
+import { stripCitationMarkers } from './citationMarkers.js'
 import { readPptxTextMarkers, renderPptxContext, stripPptxTextMarkers } from './pptxText.js'
 
 // While a reply is streaming in, hide the hidden type tag at the start and the
@@ -72,6 +73,13 @@ export function splitStudy(content) {
   }
   // Replies saved before the tag was cleaned properly.
   raw = stripFallbackNotes(stripReplyTag(raw))
+  // Answers stored before citation markers were banned still carry [5],
+  // [3, 4] etc. in the prose. A Sources marker proves search was used, so
+  // strip them for display, copy and history. Research answers keep theirs:
+  // their markers reference the numbered source list in the answer itself.
+  if (sources.length && !/##\s*(Key Findings|Credible Sources)/i.test(raw)) {
+    raw = stripCitationMarkers(raw)
+  }
   const m = raw.match(STUDY_RE)
   if (!m) return { text: fixText(normalizeDrawings(raw.trim())), deck: null, sources, kind }
   let deck = null

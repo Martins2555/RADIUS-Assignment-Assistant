@@ -18,6 +18,7 @@ import { RADIUS_GUIDE, SELF_RULES, isSelfConversation } from './_radiusGuide.js'
 import COUNTRY_OUTLINES from '../src/countryOutlines.js'
 import { findMapRegion, mapNameKey } from '../src/mapRegions.js'
 import { closeOpenSyntax } from '../src/closeSyntax.js'
+import { stripCitationMarkers, citedSourceIndexes } from '../src/citationMarkers.js'
 import { checkTruss } from './_trussCheck.js'
 import { checkHeat } from './_heatCheck.js'
 import { checkOde, looksLikeOdeQuestion, normalise, problemIdFor } from './_odeCheck.js'
@@ -1029,7 +1030,7 @@ ${actionLine}
 
 Answer length preference: ${styleLine}
 
-CURRENT INFORMATION: Today's date is ${todayText}. Your built-in knowledge stops at an earlier date, so newer products, events, releases, prices, rules and research may exist that you do not know about. Never tell the student that something does not exist, has not been released, or has not happened just because you do not recognise it. If a WEB SEARCH RESULTS block is included in the student's message, treat it as newer than your training and base your answer on it, referring to a result as [1], [2] and so on only when you actually used it, and never mentioning the search at all when it was not relevant to what the student said. If it does not answer the question, say so. If there are no search results, say you cannot confirm the very latest details and give your best understanding without denying anything. Never present rumours or guesses as confirmed facts, and never describe a past year as the present.
+CURRENT INFORMATION: Today's date is ${todayText}. Your built-in knowledge stops at an earlier date, so newer products, events, releases, prices, rules and research may exist that you do not know about. Never tell the student that something does not exist, has not been released, or has not happened just because you do not recognise it. If a WEB SEARCH RESULTS block is included in the student's message, treat it as newer than your training and base your answer on it, but never put bracketed citation numbers like [1] or [3, 4] in your answer (the app shows the sources separately under the answer, so markers in the text are unwanted), unless a tool instruction explicitly asks you to mark sources that way; and never mention the search at all when it was not relevant to what the student said. If it does not answer the question, say so. If there are no search results, say you cannot confirm the very latest details and give your best understanding without denying anything. Never present rumours or guesses as confirmed facts, and never describe a past year as the present.
 
 ${closingLine}`
   // Light messages get a short prompt: far fewer words to read means a much faster first word.
@@ -1104,7 +1105,7 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
     }
   }
   const searchBlock = searchResults.length
-    ? `\n\n[WEB SEARCH RESULTS fetched just now (today is ${todayText}). They are newer than your training data. Base your answer on them for anything recent, put the matching [1], [2] marker right after every fact you take from them, never add a name, office or date that they do not state, and if they do not answer the question, say so instead of guessing.]\n` +
+    ? `\n\n[WEB SEARCH RESULTS fetched just now (today is ${todayText}). They are newer than your training data. Base your answer on them for anything recent, ${tool === 'research' ? 'mark facts taken from them with the matching [1], [2] marker as the research format requires' : 'but do NOT put bracketed citation numbers like [1] or [3, 4] anywhere in your answer: the app shows the sources separately under the answer'}, never add a name, office or date that they do not state, and if they do not answer the question, say so instead of guessing.]\n` +
       searchResults.map((r, i) => `[${i + 1}] ${r.title} (${r.url})\n${r.content}`).join('\n\n')
     : ''
 
@@ -2265,15 +2266,20 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
     // Added last, after the drawing and number checks, so none of them can pull it into a code box.
     if (wasPartial) text = closeOpenSyntax(text.trimEnd()) + '\n\n_This reply was cut off. Tap Regenerate to get the full answer._'
 
-    // Only show sources the answer actually used (cited as [1], [2]...). They
-    // go out as a hidden marker; the app shows them as small site logos.
+    // Sources go out as a hidden marker; the app shows them as small site
+    // logos under the answer. Ordinary answers must not carry bracketed
+    // citation numbers in the text itself (the prompt says so; strip any a
+    // model added anyway, before the final text is streamed as done or
+    // saved). The research tool is the exception: its format marks findings
+    // [1], [2] against its own numbered source list, so markers stay there.
     if (searchResults.length) {
-      const used = new Set()
-      for (const m of text.matchAll(/\[(\d{1,2})\]/g)) {
-        const n = Number(m[1])
-        if (n >= 1 && n <= searchResults.length) used.add(n - 1)
-      }
-      const list = Array.from(used).sort((a, b) => a - b).slice(0, 5).map((i) => ({ u: searchResults[i].url, t: searchResults[i].title }))
+      const cited = citedSourceIndexes(text, searchResults.length)
+      if (tool !== 'research') text = stripCitationMarkers(text, searchResults.length)
+      // Prefer the sources the answer actually cited; when the model obeyed
+      // the no-markers rule there is nothing to scan, so show the fetched
+      // sources the answer was based on instead of losing the Sources row.
+      const indexes = cited.length ? cited : searchResults.map((_, i) => i)
+      const list = indexes.slice(0, 5).map((i) => ({ u: searchResults[i].url, t: searchResults[i].title }))
       if (list.length) text += `\n\n<!--SRC:${encodeURIComponent(JSON.stringify(list))}-->`
     }
 
