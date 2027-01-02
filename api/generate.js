@@ -25,6 +25,8 @@ import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 import { polishResponse, PRESENTATION_RULES, LEAN_PRESENTATION_RULES, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 import { buildLeanSystemInstruction } from './_leanPrompt.js'
+import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel } from './_routing.js'
+import { recordAttempt, isCooling, queueWaitMs, parseRetryAfterMs, dayFraction } from './_providerBudget.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
 // frontend for login — just to verify the incoming JWT belongs to a real,
@@ -54,7 +56,24 @@ const OPENAI_COMPAT_PROVIDERS = [
   // openrouter/free auto-picker, which can route to weak or safety-classifier
   // models. Free rosters rotate: override from Vercel if one retires.
   { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_MODEL || 'z-ai/glm-5.3:free' },
+  // Cloudflare Workers AI (10,000 Neurons/day free, no training on content).
+  // Inert until Martins adds CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN to
+  // Vercel; model IDs are env-overridable because the catalog rotates.
+  { name: 'cloudflare', url: cloudflareUrl(), keyEnv: 'CLOUDFLARE_API_TOKEN', model: process.env.CLOUDFLARE_MODEL || '@cf/openai/gpt-oss-120b', ready: cloudflareReady },
+  { name: 'cloudflare', url: cloudflareUrl(), keyEnv: 'CLOUDFLARE_API_TOKEN', model: process.env.CLOUDFLARE_SMALL_MODEL || '@cf/zai-org/glm-4.7-flash', ready: cloudflareReady },
 ]
+
+function cloudflareUrl() {
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID
+  return account ? `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions` : ''
+}
+function cloudflareReady() {
+  return !!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)
+}
+// A provider joins the chain only when everything it needs is configured.
+function providerReady(provider) {
+  return typeof provider.ready === 'function' ? provider.ready() : !!process.env[provider.keyEnv]
+}
 
 // Backups that can also read photos. Used after Gemini, only when every attachment is an image
 // (see api/_vision.js). Change the models from Vercel env vars if a provider retires one.
@@ -64,6 +83,7 @@ const VISION_PROVIDERS = [
   { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', keyEnv: 'GROQ_API_KEY', model: process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b' },
   { name: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', keyEnv: 'MISTRAL_API_KEY', model: process.env.MISTRAL_VISION_MODEL || 'mistral-small-latest' },
   { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', keyEnv: 'OPENROUTER_API_KEY', model: process.env.OPENROUTER_VISION_MODEL || 'google/gemma-4-31b-it:free' },
+  { name: 'cloudflare', url: cloudflareUrl(), keyEnv: 'CLOUDFLARE_API_TOKEN', model: process.env.CLOUDFLARE_VISION_MODEL || '@cf/meta/llama-3.2-11b-vision-instruct', ready: cloudflareReady },
 ]
 
 // ---------------------------------------------------------------------------
@@ -1264,7 +1284,7 @@ ${LEAN_PRESENTATION_RULES}`
     const data = await response.json().catch(() => null)
     chunkAt = Date.now()
     if (!response.ok) {
-      return { ok: false, status: response.status, detail: data?.error?.message }
+      return { ok: false, status: response.status, detail: data?.error?.message, retryAfterMs: parseRetryAfterMs(response.headers) }
     }
     if (data?.usageMetadata) usage = data.usageMetadata
     const parts = data?.candidates?.[0]?.content?.parts || []
@@ -1430,7 +1450,7 @@ ${LEAN_PRESENTATION_RULES}`
     )
     if (!response.ok) {
       const data = await response.json().catch(() => null)
-      return { ok: false, status: response.status, detail: data?.error?.message }
+      return { ok: false, status: response.status, detail: data?.error?.message, retryAfterMs: parseRetryAfterMs(response.headers) }
     }
 
     const reader = response.body.getReader()
@@ -1499,7 +1519,7 @@ ${LEAN_PRESENTATION_RULES}`
       })
       if (!response.ok) {
         const data = await response.json().catch(() => null)
-        return { ok: false, status: response.status, detail: data?.error?.message }
+        return { ok: false, status: response.status, detail: data?.error?.message, retryAfterMs: parseRetryAfterMs(response.headers) }
       }
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
@@ -1560,7 +1580,7 @@ ${LEAN_PRESENTATION_RULES}`
     const data = await response.json().catch(() => null)
     chunkAt = Date.now()
     if (!response.ok) {
-      return { ok: false, status: response.status, detail: data?.error?.message }
+      return { ok: false, status: response.status, detail: data?.error?.message, retryAfterMs: parseRetryAfterMs(response.headers) }
     }
     const text = data?.choices?.[0]?.message?.content
     return text ? { ok: true, text } : { ok: false, status: 502, detail: 'empty reply' }
@@ -1568,12 +1588,16 @@ ${LEAN_PRESENTATION_RULES}`
 
   const attempts = []
   const compatRun = (provider) => () => (wantStream ? tryCompatStream(provider) : tryCompat(provider))
-  // FAST LANE: plain written questions (non-calculative chat, no files) go to Groq
-  // first, which starts answering in well under a second. This includes answers that
-  // use web search results: the search results carry the facts, so speed wins.
-  // Maths, files, Study Pack and Project mode stay on Gemini, which is stronger at those. Set FAST_LANE=false in Vercel to turn
-  // this off.
+  // Difficulty tier for routing v2 (api/_routing.js). PDFs and verify are
+  // reserve-tier; routine work must not burn the ~20/day Gemini Flash pool.
+  const routingV2 = routingV2Enabled(process.env)
+  const hasPdf = currentParts.some((part) => part.inline_data && /pdf/i.test(part.inline_data.mime_type || ''))
+  const tier = classifyTier({ academic, strongAcademic: academicHard, mode, tool: effTool, hasFiles, hasPdf, text: askedText, lightMsg, selfMsg })
+  // FAST LANE (routing v1 only): plain written questions go to Groq first.
+  // Routing v2 replaces it with tier-1 ordering, which no longer burns the
+  // strongest Groq model on the easiest questions.
   const fastLane =
+    !routingV2 &&
     process.env.FAST_LANE !== 'false' &&
     process.env.GROQ_API_KEY &&
     !academic && tool === 'chat' && !action && (mode !== 'calculative' || lightMsg) &&
@@ -1583,6 +1607,7 @@ ${LEAN_PRESENTATION_RULES}`
   if (instantText) {
     attempts.push({
       label: 'instant',
+      slot: 'instant',
       retryOnBusy: false,
       run: async () => {
         if (wantStream) emit({ t: 'delta', text: instantText })
@@ -1592,39 +1617,52 @@ ${LEAN_PRESENTATION_RULES}`
   }
   if (fastLane) {
     const groq = OPENAI_COMPAT_PROVIDERS.find((x) => x.name === 'groq')
-    attempts.push({ label: `groq:${groq.model}`, retryOnBusy: false, run: compatRun(groq) })
+    attempts.push({ label: `groq:${groq.model}`, slot: slotForProvider(groq), retryOnBusy: false, run: compatRun(groq) })
   }
   if (geminiKey) {
     let order = academic ? academicModels(process.env) : lightMsg ? ['gemini-3.5-flash-lite', ...GEMINI_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')] : GEMINI_MODELS
+    if (routingV2 && !order.includes('gemini-3.5-flash-lite')) order = [...order, 'gemini-3.5-flash-lite']
     if (shortPlain) order = [...order.filter((m) => !recentlySilent(m)), ...order.filter((m) => recentlySilent(m))]
     geminiPrimary = order[0]
     for (const model of order) {
-      attempts.push({ label: `gemini:${model}`, retryOnBusy: true, run: () => (wantStream ? tryGeminiStream(model) : tryGemini(model)) })
+      attempts.push({ label: `gemini:${model}`, slot: slotForGeminiModel(model), retryOnBusy: true, run: () => (wantStream ? tryGeminiStream(model) : tryGemini(model)) })
     }
   }
   // Text-only backups. If the message has attachments they are skipped: photos go to the
   // vision backups above, and PDFs can only be read by Gemini.
   if (hasFiles && visionMessages) {
     for (const provider of VISION_PROVIDERS) {
-      if (process.env[provider.keyEnv]) {
-        attempts.push({ label: `${provider.name}-vision:${provider.model}`, retryOnBusy: false, run: compatRun({ ...provider, messages: visionMessages }) })
+      if (providerReady(provider)) {
+        attempts.push({ label: `${provider.name}-vision:${provider.model}`, slot: slotForProvider(provider, { vision: true }), retryOnBusy: false, run: compatRun({ ...provider, messages: visionMessages }) })
       }
     }
   }
   if (!hasFiles) {
     for (const provider of OPENAI_COMPAT_PROVIDERS) {
       // The fast lane has already queued the first Groq model; the other Groq models still follow.
-      if (process.env[provider.keyEnv] && !(fastLane && provider === OPENAI_COMPAT_PROVIDERS[0])) {
-        attempts.push({ label: `${provider.name}:${provider.model}`, retryOnBusy: false, run: compatRun(provider) })
+      if (providerReady(provider) && !(fastLane && provider === OPENAI_COMPAT_PROVIDERS[0])) {
+        attempts.push({ label: `${provider.name}:${provider.model}`, slot: slotForProvider(provider), retryOnBusy: false, run: compatRun(provider) })
       }
     }
+  }
+
+  if (routingV2 && !instantText) {
+    // Tier order first; pools this instance knows are cooling (Retry-After)
+    // or nearly spent for the day sink to the back instead of wasting the
+    // student's first-word wait on a certain 429.
+    const tierKey = hasFiles && visionMessages ? `vision-${tier}` : tier
+    const ordered = orderAttemptsByTier(attempts, tierKey)
+    const ready = ordered.filter((a) => !isCooling(a.label) && dayFraction(a.label, process.env) < 1)
+    const sunk = ordered.filter((a) => !ready.includes(a))
+    attempts.splice(0, attempts.length, ...ready, ...sunk)
+    trail.push(`tier:${tier}`)
   }
 
   // During a recent Gemini overload, start text-only requests with Groq and
   // the other text backups. Gemini remains last-resort, and attachments always
   // keep Gemini first because several backup models cannot read them.
   // Study work never skips the strong models just because one of them was busy: each has its own quota.
-  const geminiCoolingAtStart = !academic && !hasFiles && isGeminiCooling()
+  const geminiCoolingAtStart = !routingV2 && !academic && !hasFiles && isGeminiCooling()
   if (geminiCoolingAtStart) attempts.splice(0, attempts.length, ...orderTextAttempts(attempts, true))
   const firstGeminiAttempt = attempts.find((a) => a.label.startsWith('gemini:'))
   let geminiCooldownTriggered = false
@@ -1676,6 +1714,21 @@ ${LEAN_PRESENTATION_RULES}`
         if (!skippedGemini) { trail.push('gemini skipped; backups first'); skippedGemini = true }
         continue
       }
+      // Provider budget: a pool known to be throttled (Retry-After) is
+      // skipped while any other pool is ready. When every remaining pool is
+      // throttled but one frees up soon, queue briefly with an honest status
+      // instead of failing the student with a 429 (FIX-PLAN §3.5).
+      if (routingV2 && attempt.label !== 'instant' && isCooling(attempt.label)) {
+        const laterReady = attempts.slice(attemptIdx + 1).some((a) => !isCooling(a.label))
+        const waitMs = queueWaitMs(attempt.label)
+        const queueCapMs = Number(process.env.QUEUE_MAX_WAIT_MS) || 20000
+        if (laterReady) { trail.push(`${attempt.label}=cooling`); continue }
+        if (waitMs > 0 && waitMs <= queueCapMs && DEADLINE - Date.now() > waitMs + 8000) {
+          trail.push(`queue:${Math.ceil(waitMs / 1000)}s`)
+          if (wantStream) emit({ t: 'status', text: `RADIUS is busy right now. You are in line; solving starts in about ${Math.max(1, Math.ceil(waitMs / 1000))} seconds.` })
+          await new Promise((resolve) => setTimeout(resolve, waitMs + 250))
+        } else { trail.push(`${attempt.label}=cooling`); continue }
+      }
       const maxTries = attempt.retryOnBusy ? 2 : 1
       for (let i = 0; i < maxTries && text === null; i++) {
         let result
@@ -1705,6 +1758,11 @@ ${LEAN_PRESENTATION_RULES}`
           }
           trail.push(`${attempt.label.replace('gemini:gemini-', 'g')}=${silent ? 'silent' : 'error'} ${ranFor}s`)
           break
+        }
+        recordAttempt(attempt.label.replace(/:last-resort$/, ''), { status: result.ok ? 200 : result.status, retryAfterMs: result.retryAfterMs || 0 })
+        if (process.env.PROVIDER_BUDGET_DB === 'on' && attempt.label !== 'instant') {
+          // Shared budget mirror (fire-and-forget; see _providerBudget.js).
+          planAdmin.rpc('radius_provider_touch', { p_label: attempt.label.replace(/:last-resort$/, ''), p_status: result.ok ? 200 : result.status || 0 }).then(() => {}, () => {})
         }
         if (result.ok) {
           text = result.text

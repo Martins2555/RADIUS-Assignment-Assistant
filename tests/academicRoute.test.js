@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { isAcademic, isHardAcademic, academicModels, academicThinking, takesThinkingLevel } from '../api/_academicRoute.js'
+import { _resetBudgetForTests } from '../api/_providerBudget.js'
 
 // A database that says yes to everything, so the real handler can run.
 const chain = () => {
@@ -59,7 +60,7 @@ async function ask(assignmentText, extra = {}) {
 const TRUSS = 'Determine the force in every member of a truss with span 8 m and loads of 30 kN and 20 kN.'
 
 describe('routing through the real handler', () => {
-  beforeEach(() => { replies = {} })
+  beforeEach(() => { replies = {}; _resetBudgetForTests() })
   it('hard maths goes to the strongest model with high thinking', async () => {
     const res = await ask(TRUSS)
     expect(res.code).toBe(200)
@@ -73,9 +74,11 @@ describe('routing through the real handler', () => {
       expect(calls[0].level).not.toBe('medium')
     }
   })
-  it('simple chat keeps the fast lane', async () => {
+  it('simple chat takes tier 1, not the strongest Groq model', async () => {
+    // Routing v2: routine chat goes to the Flash-Lite pool first; the old
+    // fast lane burned gpt-oss-120b (100/day free) on the easiest questions.
     await ask('tell me a joke', { mode: 'non-calculative' })
-    expect(calls[0].model).toBe('openai/gpt-oss-120b')
+    expect(calls[0].model).toBe('gemini-3.5-flash-lite')
   })
   it('a busy strong model hands over to the next Gemini, not to a small one', async () => {
     replies = { 'gemini-3.8-flash': 429 }
@@ -83,7 +86,9 @@ describe('routing through the real handler', () => {
     expect(res.code).toBe(200)
     expect(calls.map((c) => c.model).slice(0, 2)).toEqual(['gemini-3.8-flash', 'gemini-helium'])
     await ask(TRUSS)
-    expect(calls[0].model).toBe('gemini-3.8-flash') // no cooldown carried into the next request
+    // Provider budget: the 429 cools that pool, so the next request starts
+    // with the next strong model instead of wasting its wait on a known 429.
+    expect(calls[0].model).toBe('gemini-helium')
   })
   it('an unavailable model is skipped', async () => {
     replies = { 'gemini-3.8-flash': 404 }
@@ -110,7 +115,7 @@ describe('routing through the real handler', () => {
   it('an ODE question the solver cannot read carries an unverified-working warning', async () => {
     const res = await ask('Using RK4, solve dy/dt = y - t^2 + 1 with y(0) = 0.5 up to t = 2')
     expect(res.code).toBe(200)
-    expect(res.body.result).toContain('A complete test answer')
+    expect(res.body.result).toMatch(/A complete (test|backup) answer/)
     expect(res.body.result).toContain('Please verify every numerical step')
     expect(res.body.result).toContain('NOT been verified by code')
   })
@@ -225,8 +230,8 @@ describe('routing through the real handler', () => {
     const text = res.body.result
     expect(text.startsWith('**Please verify every numerical step')).toBe(true)
     expect(text).toContain('NOT been verified by code')
-    expect(text).toContain('A complete test answer') // AI text still present, below the banner
-    expect(text.indexOf('NOT been verified')).toBeLessThan(text.indexOf('A complete test answer'))
+    expect(text).toMatch(/A complete (test|backup) answer/) // AI text still present, below the banner
+    expect(text.indexOf('NOT been verified')).toBeLessThan(text.search(/A complete (test|backup) answer/))
   })
 
   it('the prompt forbids verification claims only when the ODE parser declines', async () => {
@@ -265,6 +270,7 @@ describe('routing rules', () => {
 
 describe('streaming: time allowed to think', () => {
   async function stream(delayFor) {
+    _resetBudgetForTests()
     vi.useFakeTimers()
     const original = globalThis.fetch
     const tried = []
@@ -294,6 +300,7 @@ describe('streaming: time allowed to think', () => {
 // What happened on 27 December: the strong models answered 503 and the backup never got a fair turn.
 describe('when Google is busy', () => {
   async function outage(gemini, groqDelay) {
+    _resetBudgetForTests()
     vi.useFakeTimers()
     const original = globalThis.fetch
     const tried = []
