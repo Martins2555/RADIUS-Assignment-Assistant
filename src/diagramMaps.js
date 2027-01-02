@@ -225,3 +225,65 @@ export function mapFromQuestion(question) {
   }
   return null
 }
+
+// ---------------------------------------------------------------------------
+// Historical schematic overlay on a country/region map: trade/migration
+// routes, approximate historical regions and movement arrows, drawn over
+// the real Natural Earth boundaries. Coordinates are the model's own
+// approximate lon/lat for places it names in the answer; the renderer and
+// caption always label the overlay schematic, so an approximate route or
+// region is never presented as a surveyed historical border.
+// ---------------------------------------------------------------------------
+function overlayPoint(item) {
+  let lon = null
+  let lat = null
+  if (Array.isArray(item)) { lon = Number(item[0]); lat = Number(item[1]) }
+  else if (item && typeof item === 'object') { lon = Number(item.lon ?? item.lng ?? item.x); lat = Number(item.lat ?? item.y) }
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null
+  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) return null
+  return [lon, lat]
+}
+const overlayPoints = (raw, cap) => (Array.isArray(raw) ? raw.slice(0, cap).map(overlayPoint).filter(Boolean) : [])
+const overlayLabel = (item) => String(item?.label || item?.name || '').trim().slice(0, 44)
+
+export function historicalOverlay(spec) {
+  const host = spec?.overlay && typeof spec.overlay === 'object' ? spec.overlay
+    : spec?.historical && typeof spec.historical === 'object' ? spec.historical : {}
+  const pick = (...keys) => {
+    for (const key of keys) {
+      if (Array.isArray(host[key])) return host[key]
+      if (Array.isArray(spec?.[key])) return spec[key]
+    }
+    return []
+  }
+  const routes = pick('routes', 'historicalRoutes', 'tradeRoutes')
+    .slice(0, 6)
+    .map((item) => ({
+      label: overlayLabel(item),
+      points: overlayPoints(item?.points ?? item?.path ?? item?.via, 24),
+      dashed: item?.dashed === true,
+      arrow: item?.arrow !== false,
+    }))
+    .filter((route) => route.points.length >= 2)
+  const regions = pick('regions', 'historicalRegions', 'areas')
+    .slice(0, 6)
+    .map((item) => ({
+      label: overlayLabel(item),
+      polygon: overlayPoints(item?.polygon ?? item?.points ?? item?.outline, 40),
+    }))
+    .filter((region) => region.polygon.length >= 3)
+  const arrows = pick('arrows', 'movements')
+    .slice(0, 8)
+    .map((item) => ({
+      label: overlayLabel(item),
+      from: overlayPoint(item?.from),
+      to: overlayPoint(item?.to),
+    }))
+    .filter((arrow) => arrow.from && arrow.to)
+  return { routes, regions, arrows }
+}
+
+export const hasHistoricalOverlay = (spec) => {
+  const overlay = historicalOverlay(spec)
+  return overlay.routes.length + overlay.regions.length + overlay.arrows.length > 0
+}

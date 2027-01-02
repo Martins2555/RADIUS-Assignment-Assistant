@@ -4,7 +4,8 @@
 // { svg, width, height }. Colours come from the palette passed in, so diagrams
 // match the light and dark themes and export cleanly as images.
 import { findMapRegion, countryMatches, mapNameKey } from './mapRegions.js'
-import { choroplethValues, choroplethBins, choroplethBinIndex, highlightedStates, findNigeriaState, needsAdmin1, formatMapValue } from './diagramMaps.js'
+import { choroplethValues, choroplethBins, choroplethBinIndex, highlightedStates, findNigeriaState, needsAdmin1, formatMapValue, historicalOverlay, hasHistoricalOverlay } from './diagramMaps.js'
+import { crossSection, profilePoints, profileLayers, exaggerationFor } from './diagramProfile.js'
 import { DIAGRAM_TYPES, inferDiagramType } from './diagramRegistry.js'
 import { timeline, cycleDiagram, hierarchy, geometry, venn, punnett, histogram, populationPyramid, supplyDemand, ppc, parseShift } from './diagramPrimitives.js'
 import { plantCell, animalCell, leafSection, titration, distillation, electrolysis } from './diagramTemplates.js'
@@ -57,7 +58,11 @@ function rich(label, size) {
 }
 
 function T(x, y, label, { size = 13, anchor = 'middle', weight = 400, fill, italic, halo } = {}) {
-  return `<text x="${r1(x)}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${halo ? ` stroke="${halo}" stroke-width="${r1(Math.min(3.2, size * 0.32))}" stroke-linejoin="round" paint-order="stroke"` : ''} fill="${fill}" font-family="${FONT}">${rich(label, size)}</text>`
+  const attrs = `x="${r1(x)}" y="${r1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''} font-family="${FONT}"`
+  // Halo as a stroked copy underneath: paint-order is not honoured by
+  // every SVG renderer, and a stroke over the fill would hide the text.
+  const under = halo ? `<text ${attrs} stroke="${halo}" stroke-width="${r1(Math.min(3.6, size * 0.36))}" stroke-linejoin="round" fill="${halo}">${rich(label, size)}</text>` : ''
+  return `${under}<text ${attrs} fill="${fill}">${rich(label, size)}</text>`
 }
 
 function line(x1, y1, x2, y2, stroke, w = 1.5, dash) {
@@ -1486,6 +1491,79 @@ function countryMap(spec, p, outlines, context = {}) {
     }
   }
 
+  // Historical schematic overlay: approximate routes / regions / arrows
+  // over the real boundaries. Labels are collected and drawn last so they
+  // sit above state labels and pins.
+  const overlay = historicalOverlay(spec)
+  let overlayLabels = ''
+  if (overlay.regions.length || overlay.routes.length || overlay.arrows.length) {
+    const hatchId = `${clipId}-hatch`
+    shapes += `<defs><pattern id="${hatchId}" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="${p.accent}" fill-opacity="0.13"/><line x1="0" y1="0" x2="0" y2="9" stroke="${p.accent}" stroke-opacity="0.4" stroke-width="2"/></pattern></defs>`
+    const smooth = (pts) => {
+      if (pts.length < 3) return pts.map(([x, y], i) => `${i ? 'L' : 'M'} ${r1(x)} ${r1(y)}`).join(' ')
+      let d = `M ${r1(pts[0][0])} ${r1(pts[0][1])}`
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i][0] + pts[i + 1][0]) / 2
+        const my = (pts[i][1] + pts[i + 1][1]) / 2
+        d += ` Q ${r1(pts[i][0])} ${r1(pts[i][1])} ${r1(mx)} ${r1(my)}`
+      }
+      return d + ` L ${r1(pts[pts.length - 1][0])} ${r1(pts[pts.length - 1][1])}`
+    }
+    const head = (x, y, angle, colour) => {
+      const size = 10
+      const bx = x - size * Math.cos(angle)
+      const by = y - size * Math.sin(angle)
+      const px = size * 0.42 * Math.sin(angle)
+      const py = size * 0.42 * Math.cos(angle)
+      return `<polygon points="${r1(x)},${r1(y)} ${r1(bx + px)},${r1(by - py)} ${r1(bx - px)},${r1(by + py)}" fill="${colour}" stroke="${p.bg}" stroke-width="1.2" stroke-linejoin="round"/>`
+    }
+    const overlayLabel = (x, y, label) => {
+      if (!label) return
+      overlayLabels += T(clamp(x, left + 34, left + plotW - 34), clamp(y, top + 10, top + plotH - 6), label, { size: 10.5, weight: 700, fill: p.text, halo: p.bg })
+    }
+    for (const regionShape of overlay.regions) {
+      const pts = regionShape.polygon.map(project)
+      const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'} ${r1(x)} ${r1(y)}`).join(' ') + ' Z'
+      shapes += `<path d="${d}" fill="url(#${hatchId})" stroke="${p.accent}" stroke-width="1.8" stroke-dasharray="7 4" stroke-linejoin="round"/>`
+      const cx = pts.reduce((sum, q) => sum + q[0], 0) / pts.length
+      const cy = pts.reduce((sum, q) => sum + q[1], 0) / pts.length
+      overlayLabel(cx, cy, regionShape.label)
+    }
+    for (const route of overlay.routes) {
+      const pts = route.points.map(project)
+      const d = smooth(pts)
+      shapes += `<path d="${d}" fill="none" stroke="${p.bg}" stroke-opacity="0.85" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`
+      shapes += `<path d="${d}" fill="none" stroke="${p.accent}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"${route.dashed ? ' stroke-dasharray="8 5"' : ''}/>`
+      shapes += `<circle cx="${r1(pts[0][0])}" cy="${r1(pts[0][1])}" r="3.6" fill="${p.bg}" stroke="${p.accent}" stroke-width="2.2"/>`
+      if (route.arrow) {
+        const [x2, y2] = pts[pts.length - 1]
+        const [x1, y1] = pts[pts.length - 2]
+        shapes += head(x2, y2, Math.atan2(y2 - y1, x2 - x1), p.accent)
+      }
+      const mid = pts[Math.floor(pts.length / 2)]
+      const prev = pts[Math.max(0, Math.floor(pts.length / 2) - 1)]
+      const angle = Math.atan2(mid[1] - prev[1], mid[0] - prev[0])
+      overlayLabel(mid[0] - Math.sin(angle) * 13, mid[1] + Math.cos(angle) * 13 - 4, route.label)
+    }
+    for (const move of overlay.arrows) {
+      const [x1, y1] = project(move.from)
+      const [x2, y2] = project(move.to)
+      const mx = (x1 + x2) / 2
+      const my = (y1 + y2) / 2
+      const dx = x2 - x1
+      const dy = y2 - y1
+      const len = Math.hypot(dx, dy) || 1
+      const bend = Math.min(34, len * 0.22)
+      const cx = mx - (dy / len) * bend
+      const cy = my + (dx / len) * bend
+      const d = `M ${r1(x1)} ${r1(y1)} Q ${r1(cx)} ${r1(cy)} ${r1(x2)} ${r1(y2)}`
+      shapes += `<path d="${d}" fill="none" stroke="${p.bg}" stroke-opacity="0.85" stroke-width="6" stroke-linecap="round"/>`
+      shapes += `<path d="${d}" fill="none" stroke="${p.accent}" stroke-width="3.2" stroke-linecap="round"/>`
+      shapes += head(x2, y2, Math.atan2(y2 - cy, x2 - cx), p.accent)
+      overlayLabel((mx + cx) / 2, (my + cy) / 2 - 6, move.label)
+    }
+  }
+
   // State labels: full name where it fits, abbreviation where it does not,
   // greedy collision avoidance (highlighted states first, then largest).
   // A highlighted label that cannot sit inside its state is offset with a
@@ -1570,6 +1648,7 @@ function countryMap(spec, p, outlines, context = {}) {
     }
   }
 
+  shapes += overlayLabels
   let body = T(W / 2, 22, String(title), { size: 14, weight: 700, fill: p.text })
   body += `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs><g clip-path="url(#${clipId})">${shapes}</g>`
 
@@ -1589,8 +1668,9 @@ function countryMap(spec, p, outlines, context = {}) {
       body += T(x + 16, y + 4, item.label, { size: 8.5, anchor: 'start', fill: p.text })
     })
   }
-  const attribution = details.length ? 'Natural Earth (public domain) state + country boundaries' : 'Natural Earth (public domain) country boundaries'
-  body += T(W / 2, H - 12, `Schematic map • ${attribution}${region ? ' • simplified at low zoom' : ''}`, { size: 9, fill: p.sub })
+  const attribution = details.length ? 'Natural Earth (public domain) boundaries' : 'Natural Earth (public domain) boundaries'
+  const overlayNote = overlay.routes.length || overlay.regions.length || overlay.arrows.length ? ' • historical overlay schematic' : ''
+  body += T(W / 2, H - 12, `Schematic map • ${attribution}${overlayNote}`, { size: 9, fill: p.sub })
   return wrap(W, H, body)
 }
 
@@ -2896,6 +2976,8 @@ function renderDiagramInner(spec, p, context = {}) {
       return buoyancy(spec, p)
     case 'logic_gate':
       return logicGate(spec, p)
+    case 'cross_section':
+      return crossSection(spec, p)
     default:
       throw new Error(`Unknown diagram type "${spec.type}".`)
   }
@@ -2930,6 +3012,16 @@ export function captionFor(spec) {
     // when the model wrote its own caption.
     if ((type === 'country_map' || type === 'map') && choroplethValues(spec).values.size && !/darker|no data|shading/i.test(given)) {
       return `${given.slice(0, 150)} Darker shading means a higher value; grey regions have no data.`
+    }
+    // A historical overlay is always called schematic, even when the
+    // model wrote its own caption: routes/regions are approximate.
+    if ((type === 'country_map' || type === 'map') && hasHistoricalOverlay(spec) && !/schematic|approximate/i.test(given)) {
+      return `${given.slice(0, 140)} The historical overlay is schematic: routes, regions and arrows are approximate, drawn over modern Natural Earth boundaries.`
+    }
+    if (type === 'cross_section' && !/exaggerat|not to scale|schematic/i.test(given)) {
+      const ve = exaggerationFor(spec)
+      const note = ve && ve >= 1.5 ? `Vertical scale exaggerated about ${fmt(ve, 2)}× so the relief can be seen.` : 'Layers are schematic and not to scale.'
+      return `${given.slice(0, 150)} ${note}`
     }
     return given.slice(0, 220)
   }
@@ -3032,8 +3124,21 @@ export function captionFor(spec) {
     case 'network':
     case 'concept_map':
       return 'Each box is a part of the system and each line shows how the parts connect.'
+    case 'cross_section': {
+      const pts = profilePoints(spec)
+      const layers = profileLayers(spec)
+      const ve = exaggerationFor(spec)
+      const layerText = layers.length ? `, with ${layers.map((l) => l.label.toLowerCase()).join(', ')} labelled underneath (layer thicknesses are schematic)` : ''
+      if (pts.length >= 2) {
+        return `Cross-section profile: elevation plotted against distance from the given points${layerText}.${ve && ve >= 1.5 ? ` The vertical scale is exaggerated about ${fmt(ve, 2)}× so the relief can be seen.` : ''}`
+      }
+      return `Schematic cross-section${layerText || ' of the labelled layers'}; layer thicknesses are not to scale.`
+    }
     case 'country_map':
     case 'map': {
+      if (hasHistoricalOverlay(spec)) {
+        return 'Schematic historical map: the routes, regions and arrows are approximate and drawn over modern Natural Earth (public domain) boundaries, so they show the pattern, not exact historical borders.'
+      }
       const choro = choroplethValues(spec)
       if (choro.values.size) {
         return `Choropleth map${choro.label ? ` of ${choro.label.toLowerCase()}` : ''}: darker shading means a higher value${choro.unit ? ` (${choro.unit})` : ''}, and grey regions have no data — values are exactly as given, from Natural Earth (public domain) boundaries.`

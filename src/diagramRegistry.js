@@ -144,8 +144,8 @@ export const DIAGRAM_REGISTRY = [
     // Verb forms count (highlighting/shading/locating/labelling/mapping),
     // but only with a map/state/country context so "highlight the key
     // points" never pulls the map recipe or withholds sketch.
-    trigger: /\b(choropleth\w*|country\s*map|world\s*map|outline\s*map|map\s+of|map\s+showing|states?\s+of\s+nigeria|nigerian\s+states?)\b|\b(highlight\w*|shade\w*|shading|locate\w*|locating|label\w*|mark\w*|mapping)\b[^.?!]{0,60}\b(on\s+(a\s+|the\s+)?map|map\s+of|\w+\s+states?|states?\s+of\s+nigeria|nigeria)\b|\bmap\s+(out\s+)?(nigeria|africa|europe|asia|the\s+world)\b/i,
-    schema: '{country, title, locations:[{name,lon,lat}|{name,state}], highlight:[country], states, highlightStates:[state], labels, values:{region:value}, unit, valueLabel}',
+    trigger: /\b(choropleth\w*|country\s*map|world\s*map|outline\s*map|map\s+of|map\s+showing|states?\s+of\s+nigeria|nigerian\s+states?)\b|\b(highlight\w*|shade\w*|shading|locate\w*|locating|label\w*|mark\w*|mapping)\b[^.?!]{0,60}\b(on\s+(a\s+|the\s+)?map|map\s+of|\w+\s+states?|states?\s+of\s+nigeria|nigeria)\b|\bmap\s+(out\s+)?(nigeria|africa|europe|asia|the\s+world)\b|\b(historical\s+map|trade\s+routes?|migration\s+routes?|slave\s+trade\s+routes?)\b[^.?!]{0,60}\b(map|route|africa|europe|asia|nigeria|world)\b|\b(map|showing|tracing|drawing)\b[^.?!]{0,50}\b(trade|migration|invasion|empire|kingdom)\b[^.?!]{0,30}\b(routes?|map|extent|territory)\b/i,
+    schema: '{country, title, locations:[{name,lon,lat}|{name,state}], highlight:[country], states, highlightStates:[state], labels, values:{region:value}, unit, valueLabel, overlay:{routes:[{label,points:[[lon,lat]]}], regions:[{label,polygon:[[lon,lat]]}], arrows:[{label,from:[lon,lat],to:[lon,lat]}]}}',
   },
   {
     id: 'network', recipe: 11, priority: 170, render: 'networkDiagram',
@@ -222,6 +222,15 @@ export const DIAGRAM_REGISTRY = [
     trigger: /\b(production\s*possibilit\w*|ppc|ppf)\b/i,
     infer: (o) => Array.isArray(o.frontier),
     schema: '{title, xlabel, ylabel, frontier:[[x,y]] or maxX/maxY, shade, point:{at,label}}',
+  },
+  {
+    id: 'cross_section', recipe: 45, priority: 159, render: 'crossSection', fallback: true, forcePreset: true,
+    aliases: ['crosssection', 'profile', 'elevation_profile', 'relief_profile', 'long_profile', 'geological_cross_section', 'soil_profile', 'transect'],
+    // Verb forms count (profiling, cross-sectioning, transecting), but a
+    // leaf cross-section is its own template (recipe 34) and is excluded.
+    trigger: /^(?![\s\S]*\bleaf\b)[\s\S]*\b(cross[-\s]?section\w*|elevation\s+profile|relief\s+profile|long\s+profile|soil\s+profile|profiling|transect\w*)\b/i,
+    infer: (o) => (Array.isArray(o.points) && o.points[0] && typeof o.points[0] === 'object' && !Array.isArray(o.points[0]) && ('elevation' in o.points[0] || 'distance' in o.points[0])) || (Array.isArray(o.layers) && o.layers.length > 0 && !o.parts),
+    schema: '{title, distanceUnit, elevationUnit, points:[{d,e,label}], layers:[{label,thickness}], features:[{at,label,kind}]} — points plotted exactly, layers schematic',
   },
   {
     id: 'plant_cell', recipe: 32, priority: 162, render: 'plantCell', fallback: true, forcePreset: true,
@@ -360,7 +369,7 @@ export const KNOWN_TYPES = new Set(ALIASES.keys())
 
 // Types code can draw exactly from the question/answer words, in the order
 // autoDraw should try them (most specific first).
-export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'titration', 'distillation', 'electrolysis', 'prism', 'bohr', 'molecule', 'pendulum', 'lever', 'buoyancy', 'logic_gate', 'country_map', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
+export const FALLBACK_ORDER = ['incline', 'supply_demand', 'geometry', 'plant_cell', 'animal_cell', 'leaf_section', 'cross_section', 'titration', 'distillation', 'electrolysis', 'prism', 'bohr', 'molecule', 'pendulum', 'lever', 'buoyancy', 'logic_gate', 'country_map', 'punnett', 'timeline', 'miller_plane', 'graph'].filter((id) => registryEntry(id)?.fallback)
 
 // Recognise a spec with no usable "type" from its shape. The order preserves
 // the historical inferType precedence (graph curves first, Miller last).
