@@ -15,11 +15,12 @@
 //     the question (a Miller plane, a plotted equation) or removed quietly;
 //   - if the student asked for a drawing and none came, one is added when it
 //     can be worked out exactly (see autoDraw).
-import { inferType, DIAGRAM_TYPES, renderDiagram } from './diagrams.js'
+import { inferType, renderDiagram } from './diagrams.js'
+import { aliasFor, KNOWN_TYPES, FALLBACK_ORDER } from './diagramRegistry.js'
 import { renderGraph, compileExpr } from './graphs.js'
 import { parseLoose } from './jsonLoose.js'
 
-const KNOWN = new Set([...DIAGRAM_TYPES, 'miller', 'free_body', 'graph'])
+const KNOWN = KNOWN_TYPES
 const PLAIN = new Set(['', 'json', 'jsonc', 'json5', 'javascript', 'js', 'text', 'plaintext', 'txt', 'diagram', 'graph', 'draw', 'drawing'])
 const CODE_LANGS = new Set(['python', 'py', 'java', 'c', 'cpp', 'c++', 'csharp', 'cs', 'go', 'rust', 'php', 'ruby', 'sql', 'bash', 'sh', 'shell', 'html', 'css', 'xml', 'yaml', 'yml', 'matlab', 'r', 'kotlin', 'swift', 'latex', 'tex', 'markdown', 'md', 'ts', 'typescript', 'tsx', 'jsx', 'scala', 'dart', 'lua', 'perl'])
 // First keys that can start a drawing object written without a fence. Graph
@@ -64,30 +65,13 @@ export function normalizeSpec(spec) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return spec
   const o = { ...spec }
   if (typeof o.type === 'string') {
-    let t = o.type.trim().toLowerCase().replace(/[\s-]+/g, '_')
-    if (/^(truss|truss_diagram|frame|structure_diagram)$/.test(t)) t = 'structure'
-    else if (/^(miller|miller_plane|miller_planes|miller_indices|crystal_plane|crystal|unit_cell|plane|lattice_plane)$/.test(t)) t = 'miller_plane'
-    else if (/^(fbd|free_body|free_body_diagram|force_diagram|forces)$/.test(t)) t = 'fbd'
-    else if (/^(beam|beam_diagram|loaded_beam|simply_supported_beam|cantilever|cantilever_beam)$/.test(t)) t = 'beam'
-    else if (/^(circuit|circuit_diagram|electric_circuit)$/.test(t)) t = 'circuit'
-    else if (/^(lens|lens_diagram|ray_diagram|thin_lens|convex_lens|concave_lens)$/.test(t)) t = 'lens'
-    else if (/^(wave|waves|wave_diagram|transverse_wave|longitudinal_wave|standing_wave|sine_wave|parts_of_a_wave|wave_parts)$/.test(t)) {
-      if (/longitudinal/.test(t) && !o.kind) o.kind = 'longitudinal'
-      if (/standing/.test(t) && !o.kind) o.kind = 'standing'
-      t = 'wave'
-    } else if (/^(projectile|projectile_motion|trajectory|projectile_path)$/.test(t)) t = 'projectile'
-    else if (/^(mirror|concave_mirror|convex_mirror|spherical_mirror|mirror_diagram|mirror_ray_diagram)$/.test(t)) {
-      if (/convex/.test(t) && !o.kind) o.kind = 'convex'
-      t = 'mirror'
-    } else if (/^(sfd|bmd|sfd_bmd|sfd_and_bmd|shear_moment|shear_and_moment|shear_force|shear_force_diagram|bending_moment|bending_moment_diagram|shear_force_and_bending_moment)$/.test(t)) t = 'sfd'
-    else if (/^(pulley|pulleys|pulley_system|pulley_diagram|atwood|atwood_machine|block_and_tackle|tackle|pulley_and_mass|pulley_incline|pulley_table)$/.test(t)) {
-      if (/atwood/.test(t) && !o.kind) o.kind = 'atwood'
-      if (/tackle/.test(t) && !o.kind) o.kind = 'tackle'
-      t = 'pulley'
-    } else if (/^(sketch|drawing|illustration|scene|figure|free_drawing)$/.test(t)) t = 'sketch'
-    else if (/^(flow|flowchart|flow_chart|process_flow|algorithm|flow_diagram)$/.test(t)) t = 'flow'
-    else if (/^(graph|plot|chart|function|function_plot|line_graph)$/.test(t)) t = 'graph'
-    o.type = t
+    const alias = aliasFor(o.type)
+    if (alias) {
+      if (alias.kind && !o.kind) o.kind = alias.kind
+      o.type = alias.id
+    } else {
+      o.type = o.type.trim().toLowerCase().replace(/[\s-]+/g, '_')
+    }
   }
   const isMiller = inferType(o) === 'miller_plane' || inferType(o) === 'miller'
   if (isMiller) {
@@ -114,7 +98,16 @@ function validate(spec) {
   else if (t === 'country_map' || t === 'map') {
     if (typeof (o.country || o.name) !== 'string' || !(o.country || o.name).trim()) throw new Error('country map needs a country name')
     if (o.locations !== undefined && !Array.isArray(o.locations)) throw new Error('country map locations must be a list')
-  } else renderDiagram(o, CHECK_PAL)
+  } else {
+    const out = renderDiagram(o, CHECK_PAL)
+    // Quality gate: a drawing with non-finite geometry or a broken canvas
+    // must never reach the student; treat it as undrawable so the fallback /
+    // retry path takes over instead.
+    if (!out || typeof out.svg !== 'string' || !out.svg.startsWith('<svg')) throw new Error('drawing did not render')
+    if (!Number.isFinite(out.width) || !Number.isFinite(out.height) || out.width <= 0 || out.height <= 0) throw new Error('drawing has no size')
+    if (/(?:x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|width|height)="(?:[^"]*\b)?(?:NaN|Infinity|-Infinity)\b/.test(out.svg)) throw new Error('drawing has non-finite geometry')
+    if (/points="[^"]*\b(?:NaN|Infinity)\b/.test(out.svg)) throw new Error('drawing has non-finite geometry')
+  }
   return o
 }
 
@@ -155,20 +148,22 @@ function readRegion(raw, ctx, canRepair) {
   if (o === null) return DRAWING_START.test(raw.slice(0, 300)) ? { failed: true } : { other: true }
   if (!isDrawingSpec(normalizeSpec(o))) return { other: true }
   if (!ctx.check) return { spec: normalizeSpec(o) }
-  try { return { spec: validate(o) } } catch (e) { return { failed: true } }
+  try { return { spec: validate(o) } } catch (e) { return { failed: true, type: inferType(normalizeSpec(o)) || 'unknown' } }
 }
 
 // What goes in the place of a drawing that could not be read or drawn.
-function replacement(ctx) {
+function replacement(ctx, hintType) {
   if (ctx.fallback && !ctx.usedFallback) {
     try {
       const spec = validate(ctx.fallback)
       ctx.usedFallback = true
       ctx.drawn++
+      ctx.events.push({ type: inferType(spec) || 'unknown', source: 'fallback' })
       return drawingBlock(spec)
     } catch (e) { /* fall through */ }
   }
   ctx.dropped++
+  ctx.events.push({ type: hintType || 'unknown', source: 'dropped' })
   return '\n\n'
 }
 
@@ -181,10 +176,10 @@ function processFence(seg, ctx) {
   const raw = seg.bodyLines.join('\n').trim()
   if (!raw.startsWith('{')) return keep
   const r = readRegion(raw, ctx, ctx.final || seg.closed)
-  if (r.spec) { ctx.drawn++; return drawingBlock(r.spec) }
+  if (r.spec) { ctx.drawn++; ctx.events.push({ type: inferType(r.spec) || 'unknown', source: 'model' }); return drawingBlock(r.spec) }
   if (r.failed) {
     if (!ctx.final && !seg.closed) return '\n\n```diagram\n' + raw // still streaming: the app shows a placeholder
-    return replacement(ctx)
+    return replacement(ctx, r.type)
   }
   return keep
 }
@@ -227,7 +222,7 @@ function processText(text, ctx) {
     out += before.slice(0, cut)
     const tail = /^[ \t]*`+/.exec(text.slice(e))
     if (tail) e += tail[0].length
-    if (r.spec) { ctx.drawn++; out += drawingBlock(r.spec) } else out += replacement(ctx)
+    if (r.spec) { ctx.drawn++; ctx.events.push({ type: inferType(r.spec) || 'unknown', source: 'model' }); out += drawingBlock(r.spec) } else out += replacement(ctx, r.type)
     pos = e
   }
   return out + text.slice(pos)
@@ -312,10 +307,10 @@ function segments(text) {
 //  stats    - object that receives { drawn, dropped }
 export function canonicalizeDrawings(text, opts = {}) {
   const src = String(text || '')
-  if (!src.includes('{')) { if (opts.stats) { opts.stats.drawn = 0; opts.stats.dropped = 0 } return src }
-  const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0 }
+  if (!src.includes('{')) { if (opts.stats) { opts.stats.drawn = 0; opts.stats.dropped = 0; opts.stats.events = [] } return src }
+  const ctx = { final: !!opts.final, check: opts.check != null ? !!opts.check : !!opts.final, fallback: opts.fallback || null, usedFallback: false, drawn: 0, dropped: 0, events: [] }
   const out = segments(splitGluedFences(src)).map((seg) => (seg.fence ? processFence(seg, ctx) : processText(seg.text, ctx))).join('\n')
-  if (opts.stats) { opts.stats.drawn = ctx.drawn; opts.stats.dropped = ctx.dropped }
+  if (opts.stats) { opts.stats.drawn = ctx.drawn; opts.stats.dropped = ctx.dropped; opts.stats.events = ctx.events }
   return out.replace(/\n{3,}/g, '\n\n')
 }
 
@@ -402,21 +397,31 @@ export function autoDraw(question, reply, tool, needIntent = true) {
   try {
     const q = String(question || '')
     if (needIntent && !wantsDrawing(q, reply, tool)) return null
-    const incline = inclineFrom(q)
-    if (incline) return incline
-    if (/miller|\(\s*h\s*k\s*l\s*\)|unit cell|crystal/i.test(q + ' ' + (reply || '').slice(0, 4000))) {
-      const hkl = millerFrom(q, reply)
-      if (hkl && hkl.every((n) => Math.abs(n) <= 6)) return { type: 'miller_plane', h: hkl[0], k: hkl[1], l: hkl[2] }
+    // Registry fallback order (most specific first); each entry is a drawing
+    // code can work out exactly from the words, never a guess.
+    const builders = {
+      incline: () => inclineFrom(q),
+      miller_plane: () => {
+        if (!/miller|\(\s*h\s*k\s*l\s*\)|unit cell|crystal/i.test(q + ' ' + (reply || '').slice(0, 4000))) return null
+        const hkl = millerFrom(q, reply)
+        return hkl && hkl.every((n) => Math.abs(n) <= 6) ? { type: 'miller_plane', h: hkl[0], k: hkl[1], l: hkl[2] } : null
+      },
+      graph: () => {
+        if (tool !== 'graph' && !ASK.test(q)) return null
+        const curves = curvesFrom(q)
+        return curves.length ? { type: 'graph', title: curves.map((c) => c.label).join(' and '), xlabel: 'x', ylabel: 'y', curves } : null
+      },
     }
-    if (tool === 'graph' || ASK.test(q)) {
-      const curves = curvesFrom(q)
-      if (curves.length) return { type: 'graph', title: curves.map((c) => c.label).join(' and '), xlabel: 'x', ylabel: 'y', curves }
+    for (const id of FALLBACK_ORDER) {
+      const spec = builders[id] && builders[id]()
+      if (spec) return spec
     }
   } catch (e) { /* no safety net this time */ }
   return null
 }
 
-// The server's last step. Returns { text, drawn, wanted }.
+// The server's last step. Returns { text, drawn, wanted, events } where
+// events lists { type, source: model|fallback|dropped } for the trail log.
 //  drawn  - how many drawings the final text holds
 //  wanted - the student wanted a drawing but there is none (the server may try once more)
 export function finalizeDrawings(text, { question = '', tool = '', diagramExpected = false } = {}) {
@@ -424,17 +429,18 @@ export function finalizeDrawings(text, { question = '', tool = '', diagramExpect
   const loose = autoDraw(question, text, tool, false) // used in place of a broken drawing
   let out = canonicalizeDrawings(text, { final: true, fallback: loose, stats })
   let drawn = stats.drawn
+  const events = [...(stats.events || [])]
   if (!drawn) {
     const sure = autoDraw(question, out, tool, true)
-    if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1 }
+    if (sure) { out = out.trimEnd() + drawingBlock(sure); drawn = 1; events.push({ type: inferType(sure) || 'unknown', source: 'fallback' }) }
   }
   // The diagram rules were sent for this question but the model drew nothing.
   // An incline can be worked out exactly from the question, so add it rather
   // than leaving the student with no diagram (other topics stay model-only).
   if (!drawn && diagramExpected) {
     const incline = inclineFrom(question)
-    if (incline) { out = out.trimEnd() + drawingBlock(incline); drawn = 1 }
+    if (incline) { out = out.trimEnd() + drawingBlock(incline); drawn = 1; events.push({ type: 'incline', source: 'fallback' }) }
   }
   const wanted = drawn === 0 && wantsDrawing(question, out, tool) && (stats.dropped > 0 || ASK.test(String(question || '')) || tool === 'graph')
-  return { text: out.replace(/\n{3,}/g, '\n\n'), drawn, wanted }
+  return { text: out.replace(/\n{3,}/g, '\n\n'), drawn, wanted, events }
 }

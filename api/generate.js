@@ -1,6 +1,8 @@
 import { createServerClient as createClient } from './_supabase.js'
 import { sendPushToUser } from './_push.js'
 import { finalizeDrawings, drawingBlock, checkSpec } from '../src/drawingExtract.js'
+import { selectDiagramRecipes } from '../src/diagramRegistry.js'
+import { inferType } from '../src/diagrams.js'
 import { parseLoose } from '../src/jsonLoose.js'
 import { splitReplyTag } from '../src/replyTag.js'
 import { checkGraph, reconcileValues, requiredPlots, placePlots } from '../src/graphCheck.js'
@@ -170,31 +172,15 @@ const DIAGRAM_RECIPES = (firstRecipe >= 0 ? diagramCatalogOnly.slice(firstRecipe
 const recipeIds = (ids) => DIAGRAM_RECIPES.filter((s) => ids.includes(Number(/^([0-9]+)/.exec(s)?.[1])))
 
 function diagramRulesFor(question) {
-  const q = String(question || '')
-  const groups = []
-  const add = (ids) => groups.push(...recipeIds(ids))
-  if (/\b(graph|plot|function|equation|curve|data points?)\b/i.test(q)) groups.push(GRAPH_SPEC_HELP)
-  if (/\b(circuit|resistor|capacitor|inductor|voltage|current|ohm|battery)\b/i.test(q)) add([4])
-  if (/\b(lens|mirror|optics|focal|ray diagram)\b/i.test(q)) add([5, 8])
-  if (/\b(wave|wavelength|amplitude|crest|trough|standing wave)\b/i.test(q)) add([6])
-  if (/\b(projectile|trajectory|launch angle)\b/i.test(q)) add([7])
-  if (/\b(miller|crystal|lattice|unit cell)\b/i.test(q)) add([1])
-  if (/\b(free.?body|fbd|force diagram|forces on|inclined plane|incline|slope|ramp|friction|sliding|slides? down)\b/i.test(q)) add([2, 21])
-  if (/\b(beam|cantilever|truss|shear force|bending moment|support reaction|udl)\b/i.test(q)) add([3, 11])
-  if (/\b(truss|frame|linkage|joints?|members?|coordinates?)\b/i.test(q)) add([20])
-  if (/\b(stress.?strain|yield point|ultimate tensile|elastic limit)\b/i.test(q)) add([14])
-  if (/\b(mohr|principal stress|maximum shear)\b/i.test(q)) add([15])
-  if (/\b(otto|diesel|carnot|brayton|p.?v cycle)\b/i.test(q)) add([16])
-  if (/\b(fatigue|s.?n curve|endurance limit)\b/i.test(q)) add([17])
-  if (/\b(pulley|atwood|block and tackle|tension system)\b/i.test(q)) add([18])
-  if (/\b(flowchart|flow chart|algorithm diagram)\b/i.test(q)) add([10])
-  if (/\b(country map|map of|map showing|outline map)\b/i.test(q)) add([12])
-  if (/\b(computer architecture|computer network|network topology|cpu|microprocessor|microcontroller|concept map|mind map|entity relationship|database schema)\b/i.test(q)) add([11])
-  // If the question requested a drawing but no specific recipe matched, use
-  // the generic sketch and safe-SVG fallback—not the entire catalogue.
-  if (!groups.length) add([9, 19, 20])
-  const unique = [...new Set(groups)]
-  return `${DIAGRAM_COMMON}\n\n${DIAGRAM_CATALOG_HEAD}\n${unique.join('\n')}`
+  // Recipe selection lives in the diagram registry (src/diagramRegistry.js):
+  // matched topic recipes in priority order, capped at MAX_TOPIC_RECIPES,
+  // with the sketch/SVG last-resort recipes always included so an unfamiliar
+  // drawing request still has a safe way to draw. This fixed the old regex
+  // chain, which sent the network recipe for beams/trusses and never sent
+  // the SFD/BMD recipe (13) at all.
+  const { recipeIds: ids, graph } = selectDiagramRecipes(question)
+  const groups = [...(graph ? [GRAPH_SPEC_HELP] : []), ...recipeIds(ids)]
+  return `${DIAGRAM_COMMON}\n\n${DIAGRAM_CATALOG_HEAD}\n${groups.join('\n')}`
 }
 
 // ---------------------------------------------------------------------------
@@ -231,32 +217,40 @@ function needsDiagramRules({ question, history, tool, mode, hasAttachments, alwa
 // model for ONLY the drawing spec in JSON mode (the reply is guaranteed to be
 // JSON), checks it by really drawing it, and returns it or null. Never throws.
 async function aiDrawingSpec({ question, reply }) {
-  try {
-    const key = process.env.GEMINI_API_KEY
-    if (!key) return null
-    const model = 'gemini-3.7-flash'
-    const prompt = `${diagramRulesFor(question)}\n\nIGNORE the instructions above about code fences and about writing text. Your whole reply must be ONE raw JSON object: the spec of the single best drawing for the student's request. Use one of the types listed (never the "svg" kind). Use exactly the numbers from the answer already given.\n\nSTUDENT'S REQUEST:\n${String(question || '').slice(0, 2000)}\n\nANSWER ALREADY GIVEN:\n${String(reply || '').slice(0, 6000)}`
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
-      {
+  // Tier-1 pools only (Groq gpt-oss-20b class / Cloudflare small, via the
+  // same slot classification as the main routing): a drawing-spec retry must
+  // never burn the scarce Gemini Flash quota. If neither pool is configured
+  // or both fail, the student simply keeps the text answer.
+  const prompt = `${diagramRulesFor(question)}\n\nIGNORE the instructions above about code fences and about writing text. Your whole reply must be ONE raw JSON object: the spec of the single best drawing for the student's request. Use one of the types listed (never the "svg" kind). Use exactly the numbers from the answer already given.\n\nSTUDENT'S REQUEST:\n${String(question || '').slice(0, 2000)}\n\nANSWER ALREADY GIVEN:\n${String(reply || '').slice(0, 6000)}`
+  const providers = OPENAI_COMPAT_PROVIDERS.filter(
+    (provider) => ['groq-small', 'cloudflare-small'].includes(slotForProvider(provider)) && providerReady(provider)
+  )
+  for (const provider of providers) {
+    try {
+      const response = await fetch(provider.url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env[provider.keyEnv]}`,
+        },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1500, thinkingConfig: { thinkingLevel: 'low' } },
+          model: provider.model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.1,
+          max_tokens: 1500,
         }),
         signal: AbortSignal.timeout(8000),
-      }
-    )
-    const data = await response.json().catch(() => null)
-    if (!response.ok) { console.error('Drawing retry failed:', response.status); return null }
-    const raw = (data?.candidates?.[0]?.content?.parts || []).filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('')
-    const spec = checkSpec(parseLoose(raw))
-    return spec
-  } catch (e) {
-    console.error('Drawing retry error:', e?.message)
-    return null
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) { console.error('Drawing retry failed:', provider.name, response.status); continue }
+      const raw = data?.choices?.[0]?.message?.content
+      if (typeof raw !== 'string' || !raw.trim()) continue
+      return checkSpec(parseLoose(raw))
+    } catch (e) {
+      console.error('Drawing retry error:', provider.name, e?.message)
+    }
   }
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -1941,11 +1935,17 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
       const drawQuestion = guardQuestion
       const fin = finalizeDrawings(text, { question: drawQuestion, tool: effTool, diagramExpected: diagramOn })
       text = removeUnknownCountryMapBlocks(fin.text)
+      for (const event of (fin.events || []).slice(0, 4)) trail.push(`diagram:${event.type}:${event.source}`)
       // Only explicit drawing requests get the extra drawing-model retry.
       // "Always draw" is already represented in the first-answer instructions.
       if (fin.wanted && DEADLINE - Date.now() > 14000) {
         const spec = await aiDrawingSpec({ question: drawQuestion, reply: text })
-        if (spec) text = text.trimEnd() + drawingBlock(spec)
+        if (spec) {
+          text = text.trimEnd() + drawingBlock(spec)
+          trail.push(`diagram:${inferType(spec) || 'unknown'}:retry`)
+        } else {
+          trail.push('diagram:unknown:dropped')
+        }
       }
     } catch (e) { console.error('Drawing clean-up failed:', e?.message) }
 
@@ -2439,4 +2439,4 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
   }
 }
 
-export { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry, OPENAI_COMPAT_PROVIDERS, VISION_PROVIDERS }
+export { diagramRulesFor, needsDiagramRules, removeUnknownCountryMapBlocks, isKnownCountry, OPENAI_COMPAT_PROVIDERS, VISION_PROVIDERS, aiDrawingSpec }
