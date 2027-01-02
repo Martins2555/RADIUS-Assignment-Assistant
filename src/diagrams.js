@@ -892,7 +892,7 @@ function projectile(spec, p) {
     const myp = groundY - Hm * s
     body += line(mxp, myp, mxp, groundY, p.sub, 1.2, '4 3')
     body += `<circle cx="${r1(mxp)}" cy="${r1(myp)}" r="4" fill="${p.accent}" stroke="${p.bg}" stroke-width="1.5"/>`
-    body += T(mxp, myp - 11, `H = ${fmt(Hm)} ${unit}`, { size: 12, weight: 700, fill: p.text, halo: p.bg })
+    body += T(mxp, myp - 11, `H = ${fmt(Hm, 4)} ${unit}`, { size: 12, weight: 700, fill: p.text, halo: p.bg })
   }
   // landing point and range
   const lx = left + R * s
@@ -902,8 +902,8 @@ function projectile(spec, p) {
   body += line(lx, groundY + 4, lx, ry + 5, p.sub, 1, '3 3')
   body += arrow((left + lx) / 2 + 0.01, ry, lx, ry, p.text, 1.6, 7)
   body += arrow((left + lx) / 2 - 0.01, ry, left, ry, p.text, 1.6, 7)
-  body += T((left + lx) / 2, ry + 16, `Range R = ${fmt(R)} ${unit}`, { size: 12, weight: 600, fill: p.text })
-  body += T(W / 2, H - 10, `Time of flight T = ${fmt(Tf)} s   (g = ${fmt(g)} ${unit}/s^2)`, { size: 12, fill: p.sub })
+  body += T((left + lx) / 2, ry + 16, `Range R = ${fmt(R, 4)} ${unit}`, { size: 12, weight: 600, fill: p.text })
+  body += T(W / 2, H - 10, `Time of flight T = ${fmt(Tf, 4)} s   (g = ${fmt(g)} ${unit}/s^2)`, { size: 12, fill: p.sub })
   return wrap(W, H, body)
 }
 

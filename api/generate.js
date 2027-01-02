@@ -26,7 +26,7 @@ import { checkOdeSystem } from './_odeSystemCheck.js'
 import { coolGemini, geminiNeedsCooldown, isGeminiCooling, orderTextAttempts, hasPendingFallback, shouldReserveFallbackTime, compatFirstWaitMs } from './_providerRouting.js'
 import { polishResponse, presentationRulesFor, leanPresentationRulesFor, CONVERSATION_RULES, CONVERSATION_RULES_LEAN } from './_responseStyle.js'
 import { buildLeanSystemInstruction } from './_leanPrompt.js'
-import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel, isFallbackServed, FALLBACK_FOOTER } from './_routing.js'
+import { routingV2Enabled, classifyTier, orderAttemptsByTier, slotForProvider, slotForGeminiModel, isFallbackServed } from './_routing.js'
 import { recordAttempt, isCooling, queueWaitMs, parseRetryAfterMs, dayFraction } from './_providerBudget.js'
 
 // Uses the anon/publishable key — same key already used successfully by the
@@ -2131,7 +2131,9 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
     }
 
     if (solving && !trussSolved && !wasPartial && (servedBy.includes('lite') || (servedBy && !servedBy.startsWith('gemini'))) && (hasFiles || (askedText.match(/\d+(?:\.\d+)?/g) || []).length >= 2)) {
-      text = '**Please verify:** the stronger models were busy, so a backup model answered this. Check the working before you use it.\n\n---\n\n' + text
+      // Which pool answered is internal plumbing: logged in the trail below,
+      // never announced to the student.
+      trail.push('check:skipped-weak-model')
     } else if (blind && !trussSolved && !wasPartial) {
       const check = await secondCheckDetailed({ env: process.env, blind, reply: text, ms: Math.max(3000, DEADLINE - Date.now() - 12000) })
       let note = check.note
@@ -2164,15 +2166,9 @@ ${leanPresentationRulesFor({ mode, tool: effTool })}`
       trail.push(`check:${note.slice(2, note.indexOf(':'))}`)
     }
 
-    // M5/L8: flag any fallback-served answer with a subtle footer and mark
-    // the trail, so fallback rate is visible in request_logs. Skipped when a
-    // stronger warning already sits at the top of the reply.
-    if (isFallbackServed(attempts, servedBy) && !wasPartial) {
-      trail.push('fallback:yes')
-      if (!text.includes('backup model answered') && !text.includes(FALLBACK_FOOTER)) {
-        text = `${text.trimEnd()}\n\n${FALLBACK_FOOTER}`
-      }
-    }
+    // Fallback rate is measured from the trail in request_logs only; the
+    // student never sees which pool answered.
+    if (isFallbackServed(attempts, servedBy) && !wasPartial) trail.push('fallback:yes')
 
     // With DEBUG_ERRORS=true in Vercel, each reply ends with the provider that wrote it.
     if (process.env.DEBUG_ERRORS === 'true' && servedBy) text += `\n\n_[served by ${servedBy}]_`
