@@ -47,6 +47,9 @@ const examples = {
   plant_cell: { title: 'Plant cell' },
   animal_cell: { title: 'Animal cell' },
   leaf_section: { title: 'Leaf cross-section' },
+  titration: { title: 'Titration apparatus' },
+  distillation: { title: 'Simple distillation' },
+  electrolysis: { title: 'Electrolysis', electrolyte: 'Copper sulfate solution' },
 }
 
 test('renders every registered diagram type, including pulley and 50m small-country maps', () => {
